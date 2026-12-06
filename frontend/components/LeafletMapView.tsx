@@ -36,7 +36,6 @@ export default function LeafletMapView({ jobs, mode, radarCenter, radarRadiusKm,
   useEffect(() => {
     if (!containerRef.current) return;
     const map = L.map(containerRef.current, { minZoom: 9, maxZoom: 17, zoomControl: false, attributionControl: false, preferCanvas: true }).setView(INITIAL_CENTER, INITIAL_ZOOM);
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", { attribution: "© OpenStreetMap contributors © CARTO", maxZoom: 19 }).addTo(map);
     mapRef.current = map;
     loadDistrictGeoJson()
         .then((payload) => {
@@ -51,19 +50,23 @@ export default function LeafletMapView({ jobs, mode, radarCenter, radarRadiusKm,
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    map.eachLayer((layer) => { if (!(layer instanceof L.TileLayer)) map.removeLayer(layer); });
+    map.eachLayer((layer) => map.removeLayer(layer));
     const counts = jobsByDistrict(jobs);
     const maxCount = Math.max(0, ...Array.from(counts.values()));
 
-    if (mode === "heatmap" && districtsRef.current) {
+    if (districtsRef.current) {
+      const interactive = mode === "heatmap";
       L.geoJSON(districtsRef.current, {
+        interactive,
         style: (feature) => {
+          if (!interactive) return { color: "#555555", weight: 0.8, fill: false };
           const raw = String(feature?.properties?.distrito2 || feature?.properties?.distrito || "");
           const key = districtKey(raw);
           const selected = key !== null && key === selectedDistrictKey;
           return { color: selected ? "#f4f4f4" : "#737373", weight: selected ? 3.2 : 0.8, fillColor: colorForCount(key ? counts.get(key) || 0 : 0, maxCount), fillOpacity: selected ? 0.86 : 0.62 };
         },
         onEachFeature: (feature, layer) => {
+          if (!interactive) return;
           const raw = String(feature.properties?.distrito2 || feature.properties?.distrito || "");
           const key = districtKey(raw);
           const count = key ? counts.get(key) || 0 : 0;

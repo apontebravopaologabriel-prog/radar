@@ -24,6 +24,7 @@
 | --- | --- |
 | Map is blank but the offer list loads | Console says `Worker failed to load`: the MapLibre worker is missing. Rebuild (`cd frontend && npm run build` runs the `prebuild` copy to `public/maplibre/`), then restart the API (it mounts `/maplibre` at start) and check that `http://127.0.0.1:8100/maplibre/maplibre-gl-worker.mjs` answers 200 |
 | Map shows a WebGL error | MapLibre needs WebGL2. The frontend switches to `LeafletMapView` automatically; reload `/radar`. If it persists, check the browser console and `http://127.0.0.1:8100/api/health` |
+| Map shows `API KEY REQUIRED` across the background | A previous build of the Leaflet fallback requested unauthenticated CARTO tiles. Rebuild the frontend and reopen Radar. The current fallback uses bundled district boundaries. |
 | Not opening as a Chromium app | The launcher must run Chromium with `--app`, not `xdg-open`. Validate with `desktop-file-validate ~/.local/share/applications/radar.desktop` and `gtk-launch radar`. Close a window left in another browser and relaunch. Logs: `~/.local/state/radar/` |
 | Interface does not load | FastAPI serves `frontend/out` on port 8100 (the launcher no longer uses the Next.js server). Rebuild with `cd frontend && npm run build`, check `frontend.log`, confirm `/radar` answers after `/api/health` |
 | Explorer bottom hidden | The sidebar has its own scroll. During `npm run dev`, hard-reload. On small screens the offer list also scrolls internally |
@@ -48,3 +49,4 @@
 | `Shift+Tab` shows nothing | The footer shows the mode (`manual`, `auto`, `plan`) and, separately, `· read-only` |
 | Chat refuses | The agent is off (Settings → Agent) or the monthly token cap was reached |
 | Provider errors | 401 bad key, 402 no credit, 429 rate limit; transient failures (network, 429, 5xx) are retried once; bad key or no credit show a clear message |
+| LinkedIn returns HTTP 429 during refresh | LinkedIn rate-limits scrapers. Radar detects the 429 logged by JobSpy and skips LinkedIn for `RADAR_LINKEDIN_COOLDOWN_HOURS` (default 12; state in `linkedin-cooldown.json` under the state folder) while Indeed and the native portals continue. No proxy or evasion is used. Delete the file to retry sooner, or set `RADAR_JOBSPY_SITES=indeed` to drop LinkedIn |

@@ -23,7 +23,7 @@ Radar reads public job postings and stores them in a local SQLite file. Nothing 
 - **Portal requests** while capturing offers (the search terms of your career pack).
 - **LLM provider**, only if you enable the agent: your messages, the tool results it reads (offers, market data) and,
   when a question needs it, your CV (`get_my_cv`). Use a provider you trust, or a local model (Ollama) to keep it local.
-- **Map tiles** are requested by your browser while you use the map: OpenFreeMap on the desktop (`tiles.openfreemap.org`) and OpenStreetMap on mobile. They see your IP and the area you view, not your data.
+- **Map tiles** are requested from OpenFreeMap (`tiles.openfreemap.org`) in browsers with WebGL2. The provider sees your IP and the area you view. The Leaflet fallback draws bundled Lima/Callao district boundaries without external tile requests.
 - Nothing else: no analytics, no telemetry, no crash reports.
 
 ## What stays local
