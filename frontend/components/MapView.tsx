@@ -29,7 +29,8 @@ const INITIAL_ZOOM = 10.7;
 function supportsWebGL2(): boolean {
   try {
     const canvas = document.createElement("canvas");
-    return Boolean(canvas.getContext("webgl2"));
+    const gl = canvas.getContext("webgl2");
+    return Boolean(gl && !gl.isContextLost());
   } catch {
     return false;
   }
@@ -197,13 +198,30 @@ export default function MapView(props: MapViewProps) {
     if (webglAvailable !== true) return;
     if (!containerRef.current) return;
     maplibregl.setWorkerUrl(`${window.location.origin}/maplibre/maplibre-gl-worker.mjs`); // ver scripts/copy-maplibre-worker.mjs
-    const map = new maplibregl.Map({ container: containerRef.current, style: "https://tiles.openfreemap.org/styles/dark", center: INITIAL_CENTER, zoom: INITIAL_ZOOM, minZoom: 9, maxZoom: 17, fadeDuration: 0, renderWorldCopies: false, maxTileCacheSize: 60, pixelRatio: Math.min(window.devicePixelRatio || 1, 2), attributionControl: false });
+    let map: MapLibreMap;
+    try {
+      map = new maplibregl.Map({ container: containerRef.current, style: "https://tiles.openfreemap.org/styles/dark", center: INITIAL_CENTER, zoom: INITIAL_ZOOM, minZoom: 9, maxZoom: 17, fadeDuration: 0, renderWorldCopies: false, maxTileCacheSize: 60, pixelRatio: Math.min(window.devicePixelRatio || 1, 2), attributionControl: false });
+    } catch {
+      setWebglAvailable(false);
+      return;
+    }
     mapRef.current = map;
+    let loaded = false;
+    const canvas = map.getCanvas();
+    const handleContextLost = (event: Event) => {
+      event.preventDefault();
+      setWebglAvailable(false);
+    };
+    canvas.addEventListener("webglcontextlost", handleContextLost);
+    map.on("error", () => {
+      if (!loaded) setWebglAvailable(false);
+    });
     const setMoving = (moving: boolean) => document.body.classList.toggle("is-map-moving", moving);
     map.on("movestart", () => setMoving(true));
     map.on("moveend", () => setMoving(false));
 
     map.on("load", () => {
+      loaded = true;
       map.addSource("districts", { type: "geojson", data: { type: "FeatureCollection", features: [] }, promoteId: "district_key", tolerance: 0.5, buffer: 32 });
       map.addLayer({
         id: "district-fill",
@@ -288,6 +306,7 @@ export default function MapView(props: MapViewProps) {
       map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
     }
     return () => {
+      canvas.removeEventListener("webglcontextlost", handleContextLost);
       document.body.classList.remove("is-map-moving");
       map.remove();
       mapRef.current = null;

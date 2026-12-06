@@ -63,7 +63,8 @@ SQLite (source of truth)  +  local files next to it (cv_master.json, targets/, p
 
 - `/radar`: Next.js static export. `RadarClient.tsx` holds filters, offer list, selection and views;
   `MapView.tsx` renders MapLibre (districts choropleth, clusters, radar radii); `LeafletMapView.tsx` is the
-  automatic fallback when WebGL2 is missing. Detection happens before MapLibre is created.
+  automatic fallback when WebGL2 is missing. It draws bundled Lima/Callao district boundaries on a
+  dark background without requesting external tiles. Detection happens before MapLibre is created.
 - `/ajustes`: settings page (career, profile, agent, access, data).
 - Map controls use opaque graphite surfaces. The district selector replaces the permanent ranking.
   Filters show market, search, area and period first, with advanced criteria collapsed. Loading is shown

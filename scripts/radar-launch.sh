@@ -101,10 +101,6 @@ CHROMIUM_PROFILE="$STATE_DIR/chromium"
     --class=Radar \
     --name=Radar \
     --ozone-platform=wayland \
-    --enable-features=VaapiVideoDecodeLinuxGL,TouchpadOverscrollHistoryNavigation \
-    --ignore-gpu-blocklist \
-    --enable-gpu-rasterization \
-    --enable-zero-copy \
     --user-data-dir="$CHROMIUM_PROFILE"
 
 # radar-api queda activo para que una ventana reutilizada de Chromium no pierda

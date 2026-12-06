@@ -220,3 +220,30 @@ def test_bumeran_silence_is_a_source_failure_not_an_empty_market(monkeypatch):
     with pytest.raises(bumeran.BumeranUnavailable) as failure:
         bumeran.BumeranSource().search("analista de datos reportes Excel", "Lima", 10)
     assert failure.value.status_code == 403
+
+
+def test_linkedin_cooldown_skips_site_after_429(tmp_path, monkeypatch):
+    import logging
+    import sys
+    import types
+
+    from radar.sources import jobspy as module
+
+    monkeypatch.setenv("RADAR_STATE_DIR", str(tmp_path))
+    calls: list[list[str]] = []
+
+    def fake_scrape(site_name, **kwargs):
+        import pandas
+
+        calls.append(list(site_name))
+        if "linkedin" in site_name:
+            logging.getLogger("jobspy.linkedin").error("response status code 429 (blocked: use a proxy)")
+        return pandas.DataFrame([])
+
+    monkeypatch.setitem(sys.modules, "jobspy", types.SimpleNamespace(scrape_jobs=fake_scrape))
+    source = module.JobSpySource(sites=["indeed", "linkedin"])
+    assert not module.linkedin_blocked()
+    source.search("analista")
+    assert module.linkedin_blocked()
+    source.search("analista")
+    assert calls == [["indeed", "linkedin"], ["indeed"]]

@@ -33,7 +33,7 @@ MCP_INSTRUCTIONS = (
     "responded, interview, offer, rejected, or ignored; only call `list_job_applications(compact=true, query=...)` "
     "to disambiguate. Ask confirmation before writes.\n"
     "For interview prep or STAR scripts, call `get_interview_dossier` once and save prep Markdowns in "
-    "`/home/paolo/Documents/Work/prep/<company>.md` (`kebab-case`, H1 `# <Company> — <Role Title>`, adapting `prep/narrativa.md`). Rely on Radar scores/evidence and real CV facts."
+    "`/home/paolo/Documents/worker/prep/<company>.md` (`kebab-case`, H1 `# <Company> — <Role Title>`, adapting `prep/narrativa.md`). Rely on Radar scores/evidence and real CV facts."
 )
 
 mcp = FastMCP("radar", instructions=MCP_INSTRUCTIONS)
