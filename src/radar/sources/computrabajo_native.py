@@ -28,6 +28,11 @@ def _slug(text):
 
 def fetch(client, url):
     with client.stream("GET", url) as response:
+        # El portal renombra slugs (301): se siguen los redirects solo dentro de
+        # computrabajo.com; cualquier otro destino es una desviación sospechosa.
+        final_host = urlsplit(str(response.url)).hostname or ""
+        if not final_host.endswith("computrabajo.com"):
+            raise ValueError(f"Computrabajo redirigió fuera de su dominio: {final_host}")
         response.raise_for_status()
         chunks, size = [], 0
         for chunk in response.iter_bytes():
@@ -77,21 +82,44 @@ def detail(payload):
             "salary": offer.get("lss"), "contractType": offer.get("lsj"), "workday": offer.get("lset")}
 
 
-def search(query, location, limit, enrich=True):
-    url = BASE + "/trabajo-de-" + _slug(query)
+def _enrich_item(client, item):
+    offer_id = str(item.get("offerId") or "")
+    if not re.fullmatch(r"[a-fA-F0-9]{32}", offer_id):
+        return item
+    try:
+        data = detail(json.loads(fetch(client, DETAIL+offer_id+"/d/j?ipo=3&iapo=1")))
+        # Keep publication date, identity, location and public URL from the search card.
+        item.update({k: v for k, v in data.items() if v})
+    except (httpx.HTTPError, ValueError):
+        pass
+    return item
+
+
+def search(query, location, limit, enrich=True, offset=0):
+    base_url = BASE + "/trabajo-de-" + _slug(query)
     if location:
-        url += "-en-" + _slug(location)
-    with httpx.Client(timeout=30, headers=HEADERS, follow_redirects=False) as client:
-        selected = cards(fetch(client, url))[:max(0, min(limit, 50))]
-        if enrich:
-            for item in selected:
-                offer_id = str(item.get("offerId") or "")
-                if not re.fullmatch(r"[a-fA-F0-9]{32}", offer_id):
-                    continue
-                try:
-                    data = detail(json.loads(fetch(client, DETAIL+offer_id+"/d/j?ipo=3&iapo=1")))
-                    # Keep publication date, identity, location and public URL from the search card.
-                    item.update({k: v for k, v in data.items() if v})
-                except (httpx.HTTPError, ValueError):
-                    continue
+        base_url += "-en-" + _slug(location)
+    wanted = max(0, int(limit)) + max(0, int(offset))
+    collected: list[dict] = []
+    seen: set[str] = set()
+    with httpx.Client(timeout=30, headers=HEADERS, follow_redirects=True) as client:
+        page = 1
+        while len(collected) < wanted:
+            url = base_url if page == 1 else f"{base_url}?p={page}"
+            batch = cards(fetch(client, url))
+            fresh = [i for i in batch if str(i.get("offerId")) not in seen]
+            if not fresh:
+                break
+            for item in fresh:
+                seen.add(str(item.get("offerId")))
+            collected.extend(fresh)
+            page += 1
+        selected = collected[max(0, int(offset)):][:max(0, int(limit))]
+        if enrich and selected:
+            # El detalle es 1 HTTP por oferta: en paralelo acotado (el cliente httpx
+            # sincronico comparte el pool entre hilos) en vez de secuencial.
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                selected = list(pool.map(lambda item: _enrich_item(client, item), selected))
         return selected

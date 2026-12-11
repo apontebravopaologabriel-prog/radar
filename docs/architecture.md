@@ -18,7 +18,7 @@ dashboard and does not replace the user's notes, knowledge base, project tracker
 Optional external agent (Claude Code, Antigravity, Hermes, ...)
   | MCP stdio
 Radar MCP server (FastMCP) ---------+
-                                    |   shared registry: src/radar/tools.py
+                                    |   shared registry: src/radar/tools/registry.py
 Browser (/radar)                    |
   | HTTP                            |
 Radar API (FastAPI, :8100) -- chat agent loop (optional) -+
@@ -26,7 +26,7 @@ Radar API (FastAPI, :8100) -- chat agent loop (optional) -+
   |
 Python core: pipeline (sources -> normalize -> classify -> dedupe -> enrich -> score)
   |
-SQLite (source of truth)  +  local files next to it (cv_master.json, targets/, photo.jpg, secrets.json)
+SQLite (source of truth)  +  local files next to it (cv_master.json, cv_imports/, secrets.json)
 ```
 
 - The web UI talks only to the HTTP API, never to MCP or SQLite directly.
@@ -83,7 +83,7 @@ SQLite (source of truth)  +  local files next to it (cv_master.json, targets/, p
   current lists). Tracking: `GET/PUT/DELETE /api/applications[/{job_id}]` (`DELETE` removes only your tracking record).
   `ProcessesView.tsx` puts actionable responses first, followed by `ApplicationsView.tsx` with eight recent submissions and searchable history. Both use one page scroll and share one application list. While visible, the page refreshes tracking roughly every second to pick up writes from external MCP clients. Responses, interviews and offers update the application and linked process in the same transaction. The pin records an interview. Returning a linked process to submissions sets its application status to applied and preserves the process data for future follow-up. The summary opens the earliest dated active commitment. Archived counts and lists the last seven Lima calendar days without deleting records. Search older archives through a paginated endpoint. The tracking snapshot uses daily counts from the full application history for its activity chart. Its application timestamps come from status events. Process closures keep their archive timestamp across edits, with a last-update fallback for legacy closures. Selecting a row shows the saved description and the same offer facts as the map, with the title linking to the original listing. The chat opens offers through the `radar:open-job` window event
   (`Markdown.tsx` -> `RadarClient.tsx`).
-  The map's `✓ Postulé` action records an application and removes its offer from active map listings without leaving the map. The personal screen tracks Postulé, Respondieron, Entrevista, Oferta and Cerradas; a process with a linked offer updates the same application status. Favorites represent interest before applying; archive is a separate reversible exclusion and needs no reason, and it wins over the star (a hidden favorite stays out of the active listings, the ★ branch and the `Comparing ★` selection). Desktop, mobile and the local agent command use the shared `applications-api.ts` client and types
+  The map's `✓ Postulé` action records an application and removes its offer from active map listings without leaving the map. The personal screen tracks Postulé, Respondieron, Entrevista, Oferta and Cerradas; a process with a linked offer updates the same application status. Favorites represent interest before applying; archive is a separate reversible exclusion and needs no reason, and it wins over the star (a hidden favorite stays out of the active listings, the ★ branch and the `Comparing ★` selection). The desktop and the local agent command use the shared `applications-api.ts` client and types
   generated from the tracking operations in FastAPI. Onboarding, Settings and the local `/refresh` command
   use `refresh-api.ts` for the in-app market refresh. Its generated status includes the current search,
   completed and created counts, timestamps and errors. With the Python environment active, run
@@ -180,7 +180,7 @@ Map tray titles use a single ellipsized line (full title in the detail and nativ
 
 ## Response-driven processes
 
-`processes.py` exposes typed GET/POST `/api/processes` and PUT `/api/processes/{process_id}`. A process owns company and title; its job reference and URL are optional. The stages are contact, assessment, interview, offer and closed. Next step, local calendar date and notes are optional; there are no reminders or outbound messages. The same form, contact dialog and Processes view serve desktop and mobile. Closing retains the row and its inbox exclusion.
+`processes.py` exposes typed GET/POST `/api/processes` and PUT `/api/processes/{process_id}`. A process owns company and title; its job reference and URL are optional. The stages are contact, assessment, interview, offer and closed. Next step, local calendar date and notes are optional; there are no reminders or outbound messages. The desktop form sends `sync_application=true` so linked process and application updates commit together. The process endpoints also accept independent saves for existing API callers. Closing retains the row and its inbox exclusion.
 
 Schema version 4 adds `processes` independently of `applications`. Before an existing database is upgraded a backup is created. Existing interview/offer rows are copied once, retaining their source ID; unique job/source indexes prevent duplicates, and subsequent history edits never overwrite a process. Legacy APIs/tools keep their meaning. Main inbox queries and the Today feed exclude linked processes regardless of stage. Favorites and direct job reads retain access.
 

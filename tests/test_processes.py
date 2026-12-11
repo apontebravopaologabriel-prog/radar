@@ -63,6 +63,34 @@ def test_linked_process_excludes_inbox_even_when_closed_and_preserves_history():
     assert client.put(f"/api/processes/{item['id']}", json={**payload, "job_id": None}).status_code == 422
 
 
+def test_desktop_process_sync_records_application_history_atomically(monkeypatch):
+    from radar import processes
+
+    job_id = offer()
+    payload = processes.ProcessInput(company="Example", title="Analista", job_id=job_id, stage="assessment")
+    item = processes.create_process(payload, sync_application=True)
+    assert item["stage"] == "assessment"
+
+    payload = payload.model_copy(update={"stage": "interview"})
+    item = processes.update_process(item["id"], payload, sync_application=True)
+    assert item["stage"] == "interview"
+    with connection() as conn:
+        assert conn.execute("SELECT status FROM applications").fetchone() == ("interview",)
+        assert conn.execute("SELECT to_status FROM application_events ORDER BY occurred_at").fetchall() == [
+            ("responded",), ("interview",),
+        ]
+
+    def fail(*_args):
+        raise RuntimeError("application write failed")
+
+    monkeypatch.setattr(processes, "record_application", fail)
+    with pytest.raises(RuntimeError, match="application write failed"):
+        processes.update_process(item["id"], payload.model_copy(update={"stage": "closed"}), sync_application=True)
+    with connection() as conn:
+        assert conn.execute("SELECT stage, archived_at FROM processes").fetchone() == ("interview", None)
+        assert conn.execute("SELECT status FROM applications").fetchone() == ("interview",)
+
+
 def test_migrate_only_responses_once_without_overwriting_edits():
     job_id = offer()
     application_id = track_application(job_id, "interview", "Nota original")

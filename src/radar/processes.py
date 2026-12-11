@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from radar.db.database import connection
 from radar.db.queries import APPLICATION_ARCHIVED_AT
+from radar.db.repository import record_application
 from radar.normalize import normalize_text
 
 Stage = Literal["contact", "assessment", "interview", "offer", "closed"]
@@ -121,8 +122,17 @@ def archive_history(q: str = Query("", max_length=300), page: int = Query(1, ge=
     return {"entries": [dict(zip(names, row, strict=True)) for row in rows[:size]], "has_more": len(rows) > size}
 
 
+_APPLICATION_STATUS = {
+    "contact": "responded",
+    "assessment": "responded",
+    "interview": "interview",
+    "offer": "offer",
+    "closed": "rejected",
+}
+
+
 @router.post("", response_model=ProcessItem, status_code=201)
-def create_process(payload: ProcessInput) -> dict:
+def create_process(payload: ProcessInput, sync_application: bool = False) -> dict:
     values = payload.model_dump(mode="json")
     with connection() as conn:
         try:
@@ -131,17 +141,21 @@ def create_process(payload: ProcessInput) -> dict:
                 f"VALUES ({','.join(['%s'] * len(values))}, CASE WHEN %s='closed' THEN now() END) RETURNING id",
                 [*values.values(), payload.stage],
             )
-            return _read(conn, cursor.fetchone()[0])
+            process_id = cursor.fetchone()[0]
         except sqlite3.IntegrityError as exc:
             if payload.job_id and not conn.execute("SELECT 1 FROM jobs WHERE id=%s", (payload.job_id,)).fetchone():
                 raise HTTPException(404, "Oferta no encontrada") from exc
             raise HTTPException(409, "Esta oferta ya tiene un proceso; ábrelo desde Procesos") from exc
+        if sync_application and payload.job_id:
+            record_application(conn, payload.job_id, _APPLICATION_STATUS[payload.stage])
+        return _read(conn, process_id)
 
 
 @router.put("/{process_id}", response_model=ProcessItem)
-def update_process(process_id: str, payload: ProcessInput) -> dict:
+def update_process(process_id: str, payload: ProcessInput, sync_application: bool = False) -> dict:
     values = payload.model_dump(mode="json")
     with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         old = _read(conn, process_id)
         if values["job_id"] != old["job_id"]:
             raise HTTPException(422, "La oferta vinculada no se puede cambiar")
@@ -151,4 +165,6 @@ def update_process(process_id: str, payload: ProcessInput) -> dict:
             "CASE WHEN stage='closed' THEN COALESCE(archived_at, updated_at) ELSE now() END END WHERE id=%s",
             [*values.values(), payload.stage, process_id],
         )
+        if sync_application and payload.job_id:
+            record_application(conn, payload.job_id, _APPLICATION_STATUS[payload.stage])
         return _read(conn, process_id)

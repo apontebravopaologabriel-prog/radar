@@ -22,7 +22,6 @@ from radar.db.queries import get_profile
 from radar.db.repository import recompute_scores
 from radar.feed import (
     default_place,
-    map_places,
     nearby,
     setup_status,
     skill_impact,
@@ -48,11 +47,6 @@ def setup() -> dict[str, Any]:
 @router.get("/places")
 def places() -> dict[str, Any]:
     return {"groups": place_catalog()["groups"], "default": default_place()}
-
-
-@router.get("/map/places")
-def map_place_counts() -> dict[str, Any]:
-    return {"places": map_places()}
 
 
 @router.get("/nearby")
@@ -163,6 +157,8 @@ class RefreshStatus(BaseModel):
     started_at: float | None
     finished_at: float | None
     market_ids: list[str] = Field(default_factory=list)
+    mode: str = "focused"
+    status: str = "idle"
 
 
 @router.post("/refresh", status_code=202, response_model=RefreshStatus, response_model_exclude_unset=True)
@@ -209,6 +205,12 @@ def doctor() -> dict[str, Any]:
         ).fetchone()[0]
         newest = conn.execute("SELECT max(published_at) FROM jobs").fetchone()[0]
         conversations = conn.execute("SELECT count(*) FROM conversations").fetchone()[0]
+        freshness_rows = conn.execute(
+            """SELECT s.name, max(js.last_seen_at),
+            sum(j.published_at >= datetime('now', '-7 days'))
+            FROM job_sources js JOIN sources s ON s.id = js.source_id
+            JOIN jobs j ON j.id = js.job_id GROUP BY s.name ORDER BY 3 DESC"""
+        ).fetchall()
     backups = sorted((path.parent / "backups").glob("radar-*.db"))
     config = load_config()
     return {
@@ -219,6 +221,8 @@ def doctor() -> dict[str, Any]:
             "backups": [b.name for b in backups][-5:],
         },
         "jobs": {"active": jobs, "last_14_days": fresh, "newest_published": str(newest) if newest else None},
+        "sources_freshness": [{"source": name, "last_seen": str(last_seen),
+                               "published_7d": int(count or 0)} for name, last_seen, count in freshness_rows],
         "career": active_pack().name,
         "agent": {
             "enabled": agent_enabled(),

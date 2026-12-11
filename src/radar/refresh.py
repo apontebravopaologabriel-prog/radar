@@ -25,7 +25,7 @@ MAX_STEPS = 24
 
 _lock = threading.Lock()
 _state: dict[str, Any] = {"running": False, "done": 0, "total": 0, "created": 0, "errors": [],
-                          "started_at": None, "finished_at": None, "current": None}
+                          "started_at": None, "finished_at": None, "current": None, "mode": "focused", "status": "idle"}
 
 
 def _sources() -> list[str]:
@@ -83,7 +83,7 @@ def _work(steps: list[dict[str, Any]]) -> None:
             with _lock:
                 _state["errors"].append(f"puntaje: {exc}"[:160])
     with _lock:
-        _state.update(running=False, current=None, finished_at=time.time())
+        _state.update(running=False, current=None, finished_at=time.time(), status="partial" if _state["errors"] else "success")
 
 
 def start_refresh(
@@ -110,7 +110,8 @@ def start_refresh(
         if _state["running"]:
             raise RuntimeError("Ya hay una actualización en curso.")
         _state.update(running=True, done=0, total=len(steps), created=0, errors=[],
-                      started_at=time.time(), finished_at=None, current=None, market_ids=[pack.id for pack in packs])
+                      started_at=time.time(), finished_at=None, current=None, mode="focused", status="running",
+                      market_ids=[pack.id for pack in packs])
     threading.Thread(target=_work, args=(steps,), daemon=True, name="radar-refresh").start()
     return refresh_status()
 
@@ -142,9 +143,65 @@ def start_place_refresh(place: str, limit: int = 25, max_age_days: int = 14) -> 
         if _state["running"]:
             raise RuntimeError("Ya hay una actualización en curso.")
         _state.update(running=True, done=0, total=len(steps), created=0, errors=[],
-                      started_at=time.time(), finished_at=None, current=None)
+                      started_at=time.time(), finished_at=None, current=None, mode="focused", status="running")
     threading.Thread(target=_work, args=(steps,), daemon=True, name="radar-refresh").start()
     return {**refresh_status(), "place": point.label, "note": "Se ejecuta en segundo plano; consulta get_refresh_status."}
+
+
+def _run_exhaustive(market_ids: list[str], cities: list[str]) -> None:
+    """Run the regular capture pipeline with a wider one-off search window and publish progress."""
+    from radar.capture import run_capture
+
+    def report(event: dict[str, Any]) -> None:
+        with _lock:
+            if event["event"] == "started":
+                _state["total"] = int(event["total"])
+                _state["market_ids"] = list(event["market_ids"])
+            elif event["event"] == "step":
+                _state["done"] += 1
+                _state["current"] = event.get("current")
+                _state["created"] += int(event.get("created", 0))
+                if event.get("failed"):
+                    _state["errors"].append(f"Falló: {event.get('current', 'búsqueda')}")
+            elif event["event"] == "maintenance":
+                _state["current"] = "Control de calidad, resumen y respaldo"
+            elif event["event"] == "finished":
+                _state["status"] = event.get("status")
+                _state["errors"].extend(str(item)[:160] for item in event.get("maintenance_failed", []))
+
+    try:
+        run_capture(cities=cities, market_ids=market_ids, max_age_days=10, lima_limit=100, city_limit=50,
+                    no_rotation=True, progress=report)
+    except Exception as exc:  # noqa: BLE001 - visible through the shared capture status
+        with _lock:
+            _state["errors"].append(str(exc)[:160])
+            _state["status"] = "failed"
+    finally:
+        with _lock:
+            _state.update(running=False, current=None, finished_at=time.time())
+
+
+def start_exhaustive_refresh() -> dict[str, Any]:
+    """Start a one-off broad capture using every configured market and the normal capture pipeline."""
+    from radar.settings import get_json_setting
+
+    market_ids = get_json_setting("capture_market_ids", []) or [active_pack().id]
+    # Validate selected pack IDs before launching the background thread.
+    packs = [load_pack(key) for key in dict.fromkeys(market_ids)]
+    if not packs:
+        packs = [active_pack()]
+    import os
+
+    cities = [item.strip() for item in os.getenv("RADAR_CITIES", "").split(",") if item.strip()]
+    with _lock:
+        if _state["running"]:
+            raise RuntimeError("Ya hay una actualización en curso.")
+        _state.update(running=True, done=0, total=0, created=0, errors=[], started_at=time.time(),
+                      finished_at=None, current="Preparando captura amplia", mode="exhaustive",
+                      status="running", market_ids=[pack.id for pack in packs])
+    threading.Thread(target=_run_exhaustive, args=([pack.id for pack in packs], cities), daemon=True,
+                     name="radar-exhaustive-capture").start()
+    return {**refresh_status(), "note": "Captura amplia en segundo plano; consulta get_refresh_status."}
 
 
 def refresh_status() -> dict[str, Any]:

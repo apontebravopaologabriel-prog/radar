@@ -5,12 +5,25 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import wraps
-from typing import Any
+from functools import cache, wraps
+from typing import Any, get_type_hints
 
 from pydantic import create_model
 
 from radar.freshness import DEFAULT_MAX_AGE_DAYS
+
+
+@cache
+def _argument_model(name: str, fn: Callable[..., dict]):
+    annotations = get_type_hints(fn)
+    fields = {
+        key: (
+            annotations.get(key, param.annotation if param.annotation is not inspect.Parameter.empty else Any),
+            ... if param.default is inspect.Parameter.empty else param.default,
+        )
+        for key, param in inspect.signature(fn).parameters.items()
+    }
+    return create_model(f"{name}_args", **fields)  # type: ignore[call-overload]
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,14 +36,7 @@ class Tool:
 
     def json_schema(self) -> dict[str, Any]:
         """Esquema JSON de los parámetros, derivado de la firma de la función."""
-        fields = {
-            name: (
-                p.annotation if p.annotation is not inspect.Parameter.empty else Any,
-                ... if p.default is inspect.Parameter.empty else p.default,
-            )
-            for name, p in inspect.signature(self.fn).parameters.items()
-        }
-        schema = create_model(f"{self.name}_args", **fields).model_json_schema()  # type: ignore[call-overload]
+        schema = _argument_model(self.name, self.fn).model_json_schema()
         schema.pop("title", None)
         for prop in schema.get("properties", {}).values():
             prop.pop("title", None)
@@ -46,15 +52,7 @@ class Tool:
 
     def call(self, arguments: dict[str, Any]) -> dict:
         """Valida los argumentos contra la firma (tipos y requeridos) y ejecuta."""
-        fields = {
-            name: (
-                p.annotation if p.annotation is not inspect.Parameter.empty else Any,
-                ... if p.default is inspect.Parameter.empty else p.default,
-            )
-            for name, p in inspect.signature(self.fn).parameters.items()
-        }
-        model = create_model(f"{self.name}_args", **fields)  # type: ignore[call-overload]
-        parsed = model(**arguments)
+        parsed = _argument_model(self.name, self.fn)(**arguments)
         return self.fn(**parsed.model_dump(exclude_unset=True))
 
 
@@ -62,7 +60,7 @@ REGISTRY: dict[str, Tool] = {}
 
 MARKET_READS = frozenset({
     "search_saved_jobs", "get_market_summary", "list_recommended_jobs", "get_today_feed",
-    "find_jobs_near", "get_job_details", "explain_job_fit", "compare_jobs", "get_skill_demand",
+    "find_jobs_near", "get_job_details", "compare_jobs", "get_skill_demand",
     "get_market_breakdown", "get_place_profile", "compare_places", "get_salary_stats",
     "plan_learning", "get_skill_impact", "audit_classification",
 })
@@ -118,7 +116,7 @@ def chat_tools() -> list[Tool]:
 
 # Superficie curada para el servidor MCP externo (Antigravity, Claude Code, etc.).
 # Excluye herramientas acopladas a la UI web (get_help, get_setup_status, cv_doc_*, memoria del chat interno),
-# alias duplicados (build_cv, explain_job_fit, get_user_profile, get_my_profile, plan_learning, get_skill_impact,
+# alias duplicados (get_user_profile, get_my_profile, plan_learning, get_skill_impact,
 # get_market_summary, list_recommended_jobs) y escrituras administrativas pesadas sin tarjeta de confirmación.
 MCP_TOOLS: frozenset[str] = frozenset({
     # War-Room, exploración y detalle de ofertas (con fit integrado)
@@ -156,16 +154,16 @@ def mcp_tools() -> list[Tool]:
 # se usan. Las herramientas fuera de estos grupos (mercado, ofertas, seguimiento, memoria) van siempre.
 TOOL_GROUPS: dict[str, tuple[str, tuple[str, ...]]] = {
     "analitica": ("comparar puestos o distritos, estadísticas salariales, demanda de skills, plan de aprendizaje y consultas SQL libres",
-                  ("compare_jobs", "compare_places", "get_salary_stats", "get_skill_demand", "plan_learning", "run_readonly_sql")),
+                  ("get_screen_analysis", "compare_jobs", "compare_places", "get_salary_stats", "get_skill_demand", "plan_learning", "run_readonly_sql")),
     "cv": ("ver o editar el CV real",
            ("get_my_cv", "update_cv")),
-    "perfil": ("ver o editar el perfil completo, la línea de carrera, las carreras y paquetes de carrera",
-               ("get_user_profile", "get_my_profile", "update_profile_fields", "record_career_event", "get_career_timeline",
-                "list_career_tracks", "set_career_track", "create_career_pack")),
-    "sistema": ("estado, configuración y mantenimiento del sistema, captura de mercado, evolución histórica, esquema SQL, auditoría de áreas y pesos del score",
-                ("audit_classification", "reclassify_jobs", "refresh_market", "get_refresh_status",
-                 "get_system_status", "get_setup_status", "get_market_history", "get_data_schema",
-                 "set_refresh_schedule", "run_maintenance", "set_score_weights")),
+    "perfil": ("ver o editar el perfil, la línea profesional y la carrera activa",
+               ("get_my_profile", "update_profile_fields", "record_career_event", "get_career_timeline",
+                "list_career_tracks", "set_career_track")),
+    "sistema": ("estado, configuración y mantenimiento del sistema, captura puntual o amplia de mercado, evolución histórica y auditoría de áreas",
+                ("audit_classification", "reclassify_jobs", "refresh_market", "exhaustive_market_capture", "get_refresh_status",
+                 "get_system_status", "get_setup_status", "get_market_history",
+                 "set_refresh_schedule", "run_maintenance")),
 }
 
 

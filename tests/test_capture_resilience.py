@@ -66,7 +66,7 @@ def test_pause_forbidden_source_without_stopping_market(isolated, monkeypatch):
     monkeypatch.setattr("radar.pipeline.run_ingestion", ingest)
     result = capture.run_capture(log=lambda _: None)
     assert calls.count("computrabajo") == 2
-    assert calls.count("jobspy") > 2
+    assert calls.count("indeed") + calls.count("linkedin") > 2
     assert result["status"] == "partial" and result["skipped"]
     assert result["created"] == len([source for source in calls if source != "computrabajo"])
 
@@ -136,7 +136,7 @@ def test_scheduled_capture_includes_enabled_public_portals(monkeypatch):
     for flag in ("RADAR_BUMERAN_ENABLED", "RADAR_EMPLEOS_ENABLED"):
         monkeypatch.delenv(flag, raising=False)
     plan = capture.plan_steps([], True, ("analista", "practicante"), ())
-    assert [step["source"] for step in plan[:4]] == ["jobspy", "computrabajo", "bumeran", "empleos"]
+    assert [step["source"] for step in plan[:5]] == ["indeed", "linkedin", "computrabajo", "bumeran", "empleos"]
     monkeypatch.setenv("RADAR_BUMERAN_ENABLED", "0")
     assert "bumeran" not in {s["source"] for s in capture.plan_steps([], True, ("analista",), ())}
-    assert {s["source"] for s in capture.plan_steps([], False, ("analista",), (), extra_sources=[])} == {"jobspy"}
+    assert {s["source"] for s in capture.plan_steps([], False, ("analista",), (), extra_sources=[])} == {"indeed", "linkedin"}

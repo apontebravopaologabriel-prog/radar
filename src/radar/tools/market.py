@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from radar import __version__, insights
 from radar.db.queries import job_history, list_jobs, market_history, recommendations
 from radar.db.repository import capture_market_snapshot
@@ -149,12 +151,6 @@ def get_job_details(job_id: str) -> dict:
 
 
 @tool()
-def explain_job_fit(job_id: str) -> dict:
-    """Desglose del puntaje de encaje: aporte por dimensión, skills que coinciden y faltantes."""
-    return insights.explain_fit(job_id)
-
-
-@tool()
 def compare_jobs(job_ids: list[str]) -> dict:
     """Compara 2 a 4 ofertas: datos clave, encaje, skills comunes y exclusivas de cada una."""
     return insights.compare(job_ids)
@@ -165,6 +161,34 @@ def get_skill_demand(area: str | None = None, max_age_days: int = 30, limit: int
     """Skills más pedidas por el mercado (nº de ofertas y % del total), con tu nivel en cada una.
     `area` filtra por área primaria."""
     return insights.skill_demand(area, max_age_days, limit)
+
+
+@tool()
+def get_screen_analysis(
+    focus: Literal["overview", "skills", "areas", "districts", "work_modes", "seniorities", "companies",
+                   "sources", "salaries", "publications"] = "overview",
+) -> dict:
+    """Lee el panel Análisis con sus filtros exactos. Usa focus para un gráfico concreto."""
+    from radar.analysis import overview
+    from radar.query_context import CURRENT_QUERY, using_query
+
+    query = CURRENT_QUERY.get()
+    if query is None or query.analysis_scope is None:
+        return {"error": "Abre Análisis y comparte el contexto de pantalla para consultar el panel."}
+    with using_query(None):
+        report = overview(query.analysis_scope)
+    result = report.model_dump(include={"scope", "start_date", "end_date", "total", "employers", "salary_count"},
+                               exclude_none=True)
+    dimensions = ("skills", "areas", "work_modes") if focus == "overview" else (focus,)
+    for name in dimensions:
+        rows = getattr(report, name)
+        # Keep both endpoints of a long time series, with the omitted count explicit.
+        selected = [*rows[:10], *rows[-10:]] if name == "publications" and len(rows) > 20 else rows[:20 if name == "publications" else 8]
+        exclude = {"bins"} if name == "salaries" else None
+        result[name] = [row.model_dump(exclude=exclude, exclude_none=True) for row in selected]
+        if len(rows) > len(selected):
+            result[f"{name}_omitted"] = len(rows) - len(selected)
+    return result
 
 
 @tool()
@@ -200,7 +224,7 @@ def plan_learning(limit: int = 5) -> dict:
     return insights.learning_plan(limit)
 
 
-@tool()
+@tool(chat=False)
 def get_data_schema() -> dict:
     """Tablas y columnas consultables con run_readonly_sql."""
     return insights.data_schema()

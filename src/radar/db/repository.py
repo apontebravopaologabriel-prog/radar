@@ -624,10 +624,11 @@ def deduplicate_jobs(window_days: int = 30) -> dict[str, int]:
                 "SELECT job_id FROM processes WHERE job_id IS NOT NULL",
                 "SELECT job_id FROM job_user_favorites",
                 "SELECT job_id FROM job_user_status",
-                "SELECT job_id FROM cv_documents WHERE job_id IS NOT NULL",
             )
             for row in conn.execute(query).fetchall()
         }
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cv_documents'").fetchone():
+            user_touched.update(row[0] for row in conn.execute("SELECT job_id FROM cv_documents WHERE job_id IS NOT NULL"))
         rows = conn.execute(
             """SELECT j.id, j.company_id, c.name, j.title_normalized, j.content_hash,
                       j.description_clean, coalesce(j.published_at, j.created_at) AS ref_dt,
@@ -939,9 +940,24 @@ def untrack_application(job_id: str) -> bool:
             return False
         conn.execute("DELETE FROM application_events WHERE application_id=%s", (row[0],))
         conn.execute("DELETE FROM applications WHERE id=%s", (row[0],))
-        conn.execute("UPDATE application_packages SET status='prepared', applied_at=NULL, updated_at=now() WHERE job_id=%s", (job_id,))
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='application_packages'").fetchone():
+            conn.execute("UPDATE application_packages SET status='prepared', applied_at=NULL, updated_at=now() WHERE job_id=%s", (job_id,))
         conn.commit()
     return True
+
+
+def record_application(conn, job_id: str, status: str, notes: str | None = None) -> str:
+    """Record application state and its history in the caller's transaction."""
+    existing = conn.execute("SELECT id, status FROM applications WHERE job_id=%s", (job_id,)).fetchone()
+    if existing:
+        application_id, previous = existing
+        conn.execute("UPDATE applications SET status=%s, notes=COALESCE(%s, notes), applied_at=CASE WHEN %s='applied' THEN COALESCE(applied_at,now()) ELSE applied_at END, updated_at=now() WHERE id=%s", (status, notes, status, application_id))
+        if previous != status:
+            conn.execute("INSERT INTO application_events(application_id,from_status,to_status,notes) VALUES (%s,%s,%s,%s)", (application_id, previous, status, notes))
+    else:
+        application_id = conn.execute("INSERT INTO applications(job_id,status,notes,applied_at) VALUES (%s,%s,%s,CASE WHEN %s='applied' THEN now() ELSE NULL END) RETURNING id", (job_id, status, notes, status)).fetchone()[0]
+        conn.execute("INSERT INTO application_events(application_id,to_status,notes) VALUES (%s,%s,%s)", (application_id, status, notes))
+    return str(application_id)
 
 
 def track_application(job_id: str, status: str = "saved", notes: str | None = None) -> str:
@@ -950,15 +966,7 @@ def track_application(job_id: str, status: str = "saved", notes: str | None = No
         raise ValueError(f"status inválido: {status}")
     with connection() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        existing = conn.execute("SELECT id, status FROM applications WHERE job_id=%s", (job_id,)).fetchone()
-        if existing:
-            application_id, previous = existing
-            conn.execute("UPDATE applications SET status=%s, notes=COALESCE(%s, notes), applied_at=CASE WHEN %s='applied' THEN COALESCE(applied_at,now()) ELSE applied_at END, updated_at=now() WHERE id=%s", (status, notes, status, application_id))
-            if previous != status:
-                conn.execute("INSERT INTO application_events(application_id,from_status,to_status,notes) VALUES (%s,%s,%s,%s)", (application_id, previous, status, notes))
-        else:
-            application_id = conn.execute("INSERT INTO applications(job_id,status,notes,applied_at) VALUES (%s,%s,%s,CASE WHEN %s='applied' THEN now() ELSE NULL END) RETURNING id", (job_id, status, notes, status)).fetchone()[0]
-            conn.execute("INSERT INTO application_events(application_id,to_status,notes) VALUES (%s,%s,%s)", (application_id, status, notes))
+        application_id = record_application(conn, job_id, status, notes)
         stage = {"responded": "contact", "interview": "interview", "offer": "offer"}.get(status)
         if stage:
             conn.execute(

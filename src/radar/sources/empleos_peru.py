@@ -88,7 +88,8 @@ class EmpleosPeruSource:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
 
-    def search(self, query: str, location: str | None = None, limit: int = 25) -> list[RawJob]:
+    def search(self, query: str, location: str | None = None, limit: int = 25,
+               hours_old: int | None = None, offset: int = 0) -> list[RawJob]:
         items = self._search_api(query, location, limit)
         if not items:
             items = self._search_html(query, location, limit)
@@ -108,7 +109,14 @@ class EmpleosPeruSource:
         ] + [
             f"{self.base_url}/api/jobs?what={urllib.parse.quote(query)}&limit={clean_limit}",
         ]
+        # Fusiona los candidatos en vez de quedarse con el primero que responde:
+        # cada variante (frase completa, 2 palabras, palabra clave) aporta vacantes
+        # distintas y el primer endpoint suele agotar el cupo con repetidas.
+        collected: list[dict[str, Any]] = []
+        seen: set[str] = set()
         for url in endpoints:
+            if len(collected) >= limit:
+                break
             req = urllib.request.Request(
                 url,
                 headers={
@@ -120,12 +128,23 @@ class EmpleosPeruSource:
                 with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                     raw = resp.read().decode("utf-8", errors="replace")
                     data = json.loads(raw)
-                    items = self._extract_jobs(data)
-                    if items:
-                        return [self._enrich_detail(item) for item in items[:limit]]
+                    for item in self._extract_jobs(data):
+                        key = str(item.get("id") or item.get("idVacante") or item.get("offerId") or item.get("url") or "")
+                        if key and key in seen:
+                            continue
+                        seen.add(key)
+                        collected.append(item)
             except (urllib.error.URLError, TimeoutError, ValueError, OSError):
                 continue
-        return []
+        selected = collected[:limit]
+        if len(selected) > 1:
+            # El detalle es 1 HTTP por vacante sin descripcion: secuencial tardaba
+            # minutos por step con limites altos; en paralelo acotado rinde igual.
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                return list(pool.map(self._enrich_detail, selected))
+        return [self._enrich_detail(item) for item in selected]
 
     def _enrich_detail(self, item: dict[str, Any]) -> dict[str, Any]:
         if item.get("jobDescription") or item.get("descripcion") or item.get("description"):

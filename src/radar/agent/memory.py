@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from typing import Any
 
-from radar.db.database import connection
+from radar.db.database import RadarConnection, connection
 
 VALID_TYPES = {"preference", "goal", "decision", "learning", "constraint", "observation"}
 VALID_SOURCES = {"user", "chat", "profile", "tool"}
@@ -14,11 +15,38 @@ FIELDS = ("id", "topic_key", "memory_type", "content", "source", "confidence", "
 def _key(content: str) -> str:
     return "manual/" + hashlib.sha256(content.encode("utf-8")).hexdigest()[:16]
 
-def migrate_legacy(items: list[str]) -> None:
-    for item in items:
-        content = " ".join(str(item).split()).strip()[:200]
-        if content:
-            save_memory(content, topic_key=_key(content), source="user")
+def migrate_legacy(conn: RadarConnection) -> None:
+    """Move the old setting into the memory table in the schema transaction."""
+    row = conn.execute("DELETE FROM app_settings WHERE key='agent_memory' RETURNING value").fetchone()
+    if row is None:
+        return
+    try:
+        items = json.loads(row[0])
+    except (ValueError, TypeError):
+        return
+    if isinstance(items, list):
+        conn.executemany(
+            """INSERT INTO agent_memories(topic_key, content, last_confirmed_at)
+               VALUES (%s, %s, now()) ON CONFLICT(topic_key) DO NOTHING""",
+            [(_key(content), content) for content in _clean_manual_items(items)],
+        )
+
+
+def _clean_manual_items(items: list[Any]) -> list[str]:
+    return [" ".join(item.split())[:200] for item in items if isinstance(item, str) and item.strip()]
+
+
+def replace_manual_memories(items: list[str]) -> list[str]:
+    clean = _clean_manual_items(items)[:30]
+    with connection() as conn:
+        conn.execute("DELETE FROM agent_memories WHERE source='user' AND topic_key LIKE 'manual/%'")
+        conn.executemany(
+            """INSERT INTO agent_memories(topic_key, content, last_confirmed_at)
+               VALUES (%s, %s, now()) ON CONFLICT(topic_key) DO NOTHING""",
+            [(_key(content), content) for content in clean],
+        )
+    return clean
+
 
 def save_memory(content: str, topic_key: str | None = None, memory_type: str = "preference", source: str = "user", confidence: float = 1.0) -> dict[str, Any]:
     content = " ".join(content.split()).strip()

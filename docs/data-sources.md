@@ -19,6 +19,23 @@ Radar reads public job postings and stores them in a local SQLite file. Nothing 
   own reading and are not redistributed.
 - Radar never bypasses CAPTCHAs, never automates applications and never sends messages.
 
+## Harvesting notes (2026-12-11)
+
+- JobSpy steps run per site (`indeed`, then `linkedin` at half the Lima limit) with a server-side
+  `hours_old` window matching the capture age: without it, Indeed mostly returns stale reposts that
+  the freshness filter discards after the quota is spent (measured 2/10 fresh vs 10/10 with it).
+  JobSpy declares `hours_old` mutually exclusive with `job_type`/`is_remote`/`easy_apply` on Indeed,
+  so Radar never combines them. JobSpy page rotation (`offset`, 3 pages by day) covers the top-150
+  recent per query over 3 days. python-jobspy 1.5.x is used (1.4.1 also accepted).
+- Computrabajo follows slug redirects (`?p=N` pagination, 20/page) only within computrabajo.com and
+  enriches details with a bounded thread pool. Bumeran paginates its `searchV2` API (`RECIENTES`).
+  Empleos Perú merges all search-term candidates (deduped by id) instead of keeping the first hit.
+- Liveness: Empleos Perú offers are verified against the MTPE detail API (`/api/jobs/{id}`:
+  `active`/`expiration`, 404 = closed) because its public page is a generic SPA shell that always
+  answers 200. Other portals keep the status/text heuristics (403/429 = unknown, anti-bot).
+- `RADAR_LIMA_LIMIT` / `RADAR_CITY_LIMIT` override the per-step limits (defaults 50/25).
+  `/api/doctor` reports per-source freshness (`sources_freshness`).
+
 ## What leaves your machine
 - **Portal requests** while capturing offers (the search terms of your career pack).
 - **LLM provider**, only if you enable the agent: your messages, the tool results it reads (offers, market data) and,

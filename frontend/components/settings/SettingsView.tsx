@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, type AgentSettings, type Career, type Doctor } from "../../lib/mobile-api";
+import { api, type AgentSettings, type Career, type Doctor } from "../../lib/desktop-api";
 import CustomCareerForm from "./CustomCareerForm";
 import McpConnect from "./McpConnect";
 import MyCvProfile from "../MyCvProfile";

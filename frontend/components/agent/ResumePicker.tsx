@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type ConversationHit, type ConversationInfo } from "../../lib/mobile-api";
+import { api, type ConversationHit, type ConversationInfo } from "../../lib/desktop-api";
 
 const ago = (iso: string) => {
   const then = new Date(iso.endsWith("Z") || iso.includes("+") ? iso : `${iso}Z`).getTime();

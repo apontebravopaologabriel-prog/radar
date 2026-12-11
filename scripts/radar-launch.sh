@@ -96,11 +96,24 @@ if ! /usr/bin/curl -fsS --max-time 2 "$APP_URL" >/dev/null 2>&1; then
 fi
 
 CHROMIUM_PROFILE="$STATE_DIR/chromium"
-/usr/bin/chromium \
+# En Arch, /usr/bin/chromium es un launcher que antepone ~/.config/chromium-flags.conf;
+# en equipos con NVIDIA ese archivo suele traer --disable-gpu. Sin GPU no hay WebGL2:
+# MapLibre no arranca y el mapa queda en blanco; y forzar SwiftShader lo renderiza por CPU
+# (un núcleo entero al 100 % con el mapa abierto). Se usa el binario real, sin el launcher,
+# con la GPU activada: en el uso normal WebGL va a la GPU (medido: RTX 3050, ~160 fps en
+# idle, frente a ~60 fps y >200 % de CPU del proceso GPU con SwiftShader).
+CHROMIUM_BIN="/usr/bin/chromium"
+if [ -x /usr/lib/chromium/chromium ]; then
+    CHROMIUM_BIN="/usr/lib/chromium/chromium"
+fi
+"$CHROMIUM_BIN" \
     --app="$APP_URL" \
     --class=Radar \
     --name=Radar \
     --ozone-platform=wayland \
+    --ignore-gpu-blocklist \
+    --enable-gpu-rasterization \
+    --enable-zero-copy \
     --user-data-dir="$CHROMIUM_PROFILE"
 
 # radar-api queda activo para que una ventana reutilizada de Chromium no pierda

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Career } from "../../lib/mobile-api";
+import { api, type Career } from "../../lib/desktop-api";
 import { fetchRefreshStatus, startRefresh, type RefreshState } from "../../lib/refresh-api";
 
 /** Botón "Actualizar mercado ahora" con progreso; la captura corre en el equipo del usuario. */

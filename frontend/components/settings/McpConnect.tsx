@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, type McpClient } from "../../lib/mobile-api";
+import { api, type McpClient } from "../../lib/desktop-api";
 
 /** «Conectar un cliente de IA»: muestra la configuración del servidor MCP de Radar y la instala con un clic confirmado. */
 export default function McpConnect({ onError }: { onError: (e: unknown) => void }) {

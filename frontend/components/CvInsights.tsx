@@ -34,7 +34,7 @@ export function RequirementTable({ items }: { items: CvBaselineItem[] }) {
   );
 }
 
-export default function CvInsights({ onOpenJob }: { onOpenJob?: (id: string) => void }) {
+export default function CvInsights({ onOpenJob, onSelectionChange }: { onOpenJob?: (id: string) => void; onSelectionChange?: (ids: string[]) => void }) {
   const [items, setItems] = useState<{ id: string; title: string; company: string | null; source: "★" | "Postulé" }[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
   const [targets, setTargets] = useState<CvTarget[]>([]);
@@ -67,6 +67,8 @@ export default function CvInsights({ onOpenJob }: { onOpenJob?: (id: string) => 
       });
     return () => controller.abort();
   }, []);
+
+  useEffect(() => { onSelectionChange?.(picked); }, [picked, onSelectionChange]);
 
   const idsKey = picked.join(",");
   useEffect(() => {

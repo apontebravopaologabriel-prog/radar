@@ -155,7 +155,8 @@ def test_old_hidden_reason_check_is_rebuilt_on_open():
     assert [row["id"] for row in list_hidden_jobs()] == [job_id]
 
 
-def test_deduplicate_jobs_merges_cross_portal_and_keeps_generic_companies_separate():
+@pytest.mark.parametrize("legacy", [False, True])
+def test_deduplicate_jobs_merges_cross_portal_and_keeps_generic_companies_separate(legacy):
     from datetime import UTC, datetime, timedelta
 
     from radar.db.database import connection
@@ -174,11 +175,17 @@ def test_deduplicate_jobs_merges_cross_portal_and_keeps_generic_companies_separa
     with connection() as conn:
         # Force all to canonical first to verify deduplicate_jobs backfill behavior as well
         conn.execute("UPDATE jobs SET duplicate_status='canonical', duplicate_group_id=NULL")
+        if legacy:
+            job_id = conn.execute("SELECT job_id FROM job_sources WHERE source_url='https://e.com/b'").fetchone()[0]
+            conn.execute("CREATE TABLE cv_documents(job_id TEXT)")
+            conn.execute("INSERT INTO cv_documents VALUES (%s)", (job_id,))
         conn.commit()
 
     res = deduplicate_jobs(window_days=30)
     assert res["merged"] == 1
     with connection() as conn:
+        if legacy:
+            assert conn.execute("SELECT duplicate_status FROM jobs WHERE id=%s", (job_id,)).fetchone() == ("canonical",)
         statuses = dict(conn.execute("SELECT title, count(*) FROM jobs WHERE duplicate_status='canonical' GROUP BY title").fetchall())
         merged = conn.execute("SELECT title, duplicate_group_id FROM jobs WHERE duplicate_status='merged'").fetchall()
     assert statuses["Analista de Supply Chain"] == 2  # recent merged into 1, 60-day old stays canonical

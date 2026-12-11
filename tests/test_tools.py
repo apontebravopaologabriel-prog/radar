@@ -16,6 +16,8 @@ def test_mcp_exposes_the_curated_minimal_surface_minus_unconfirmed_writes():
     risky = {n for n, t in tools.REGISTRY.items() if t.write and not t.chat}
     assert risky  # si esto queda vacío, el resto del test no prueba nada
     assert exposed == tools.MCP_TOOLS
+    assert "get_screen_analysis" not in exposed
+    assert not tools.REGISTRY["get_screen_analysis"].write
     assert not (exposed & risky)
     # Cohesión: herramientas núcleo están presentes y las acopladas a la UI/duplicadas quedan fuera del MCP
     assert {"get_interview_dossier", "search_saved_jobs", "get_my_cv", "track_job_application", "run_readonly_sql"} <= exposed
@@ -39,7 +41,12 @@ def test_write_tools_are_classified_and_chat_excludes_risky_ones():
     assert {"update_profile", "track_job_application", "favorite_job", "set_career_track"} <= writes
     assert "get_today_feed" not in writes
     chat = {t.name for t in tools.chat_tools()}
-    assert "ingest_jobs" not in chat
+    removed = {"get_user_profile", "get_data_schema", "create_career_pack", "set_score_weights"}
+    assert removed <= tools.REGISTRY.keys()
+    assert not (chat & (removed | {"ingest_jobs"}))
+    assert not (removed & tools.MCP_TOOLS)
+    assert not (removed & {name for _, names in tools.TOOL_GROUPS.values() for name in names})
+    assert {"get_my_profile", "run_readonly_sql", "get_screen_analysis"} <= chat
 
 
 def test_schemas_derive_from_signatures():
@@ -102,7 +109,6 @@ def test_find_jobs_near_works_across_peru():
 
     from radar.db.repository import ingest_jobs as store
     from radar.domain.models import RawJob
-    from radar.feed import map_places
 
     now = datetime.now(UTC)
     store([
@@ -126,8 +132,6 @@ def test_find_jobs_near_works_across_peru():
     nationwide = tools.find_jobs_near("Lima", 2000)
     assert nationwide["total"] == 5
     assert {j["precision"] for j in nationwide["jobs"]} == {"district", "city", "department"}
-    places = {p["name"]: p for p in map_places()["places"]}
-    assert places["Arequipa"]["precision"] == "city" and places["Áncash"]["precision"] == "department"
     with pytest.raises(ValueError):
         tools.find_jobs_near("Narnia")
 
@@ -161,7 +165,7 @@ def test_agent_can_answer_open_questions_about_the_market():
     assert detail["fit"]["strong_matches"] == ["Excel"] and "Power BI" in detail["fit"]["missing_skills"]
     assert "Requisito" in detail["description"]
 
-    fit = tools.explain_job_fit(ids["Practicante de Procesos"])
+    fit = detail["fit"]
     assert abs(sum(d["contribution"] for d in fit["dimensions"]) - fit["total"]) < 1
 
     demand = tools.get_skill_demand()
@@ -367,6 +371,22 @@ def test_refresh_market_is_a_confirmed_write_and_builds_place_focused_steps(monk
     refresh._state["running"] = False
     with pytest.raises(ValueError):
         refresh.start_place_refresh("Marte")
+
+
+def test_exhaustive_capture_is_a_confirmed_background_action_using_configured_markets(monkeypatch):
+    from radar import refresh
+    from radar.settings import set_json_setting
+
+    assert tools.REGISTRY["exhaustive_market_capture"].write is True
+    set_json_setting("capture_market_ids", ["industrial_engineering", "sistemas_software"])
+    captured = []
+    monkeypatch.setattr(refresh, "_run_exhaustive", lambda markets, cities: captured.append((markets, cities)))
+    monkeypatch.setenv("RADAR_CITIES", "Arequipa, Trujillo")
+    monkeypatch.setattr(refresh.threading, "Thread", lambda target, args, **k: type("T", (), {"start": lambda self: target(*args)})())
+    status = refresh.start_exhaustive_refresh()
+    assert captured == [(["industrial_engineering", "sistemas_software"], ["Arequipa", "Trujillo"])]
+    assert status["mode"] == "exhaustive" and status["market_ids"] == captured[0][0]
+    refresh._state["running"] = False
 
 
 def test_system_tools_are_confirmed_writes_and_schedule_edits_only_the_timer(tmp_path, monkeypatch):

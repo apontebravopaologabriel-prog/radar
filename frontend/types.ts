@@ -57,7 +57,3 @@ export type AnalyticsQueryResult = {
   truncated: boolean;
   elapsed_ms: number;
 };
-
-export type AnalyticsSchema = {
-  tables: { table: string; columns: { name: string; type: string }[] }[];
-};

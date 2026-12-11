@@ -6,7 +6,7 @@ import { fetchAnalysisOffers, fetchOverview, scopeParams, type AnalysisOffers, t
 import { fetchJob, fetchJobDescription } from "../lib/api";
 import type { Job } from "../types";
 import { MapJobPopover } from "./radar/JobDetailViews";
-import type { AgentContext } from "../lib/mobile-api";
+import type { AgentContext } from "../lib/desktop-api";
 import "./analysis.css";
 
 const SqlView = dynamic(() => import("./AnalysisSqlView"), { loading: () => <p role="status">Cargando editor…</p> });
@@ -135,6 +135,7 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
   onRestoreScope: (scope: AnalysisScope) => void; onApplyChartFilter: (key: "skill" | "work_mode", value: string) => void; onContextChange?: (context: AgentContext["analysis"]) => void;
 }) {
   const [tab, setTab] = useState<"overview" | "compare" | "sql">("overview");
+  const [comparisonJobIds, setComparisonJobIds] = useState<string[]>([]);
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -277,9 +278,9 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
   }
 
   useEffect(() => {
-    onContextChange?.({ ready: Boolean(currentData) && tab === "overview", updatedAt: new Date().toISOString(),
+    onContextChange?.({ scope, tab, selectedJobId: openedJob?.id, comparisonJobIds: tab === "compare" ? comparisonJobIds : undefined, ready: Boolean(currentData) && tab === "overview", updatedAt: new Date().toISOString(),
       windows: currentData && tab === "overview" ? [{ title: `Selección del mapa · ${scopeLabels.join(" · ")}`, sql: "", columns: ["ofertas", "empresas", "con_sueldo"], rows: [[currentData.total, currentData.employers, currentData.salary_count]], rowCount: 1 }] : [], recentQueries: [] });
-  }, [currentData, onContextChange, scopeLabels, tab]);
+  }, [comparisonJobIds, currentData, onContextChange, openedJob?.id, scope, scopeLabels, tab]);
   function choose(key: Question["key"], row?: Breakdown, value?: string) {
     if (document.activeElement instanceof HTMLElement) detailTrigger.current = document.activeElement;
     closeJob(false); setQuestion(key); setSelection(row ? { dimension: key, value: value ?? row.value, label: LABELS[row.value] || row.value } : null);
@@ -322,8 +323,8 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
   const displayedJob = jobDetail ?? (openedJob?.preview ? { ...openedJob.preview, description: null } : null);
   return <>
   <div className="analysis-view">
-    <header className="analysis-header"><div><p className="analysis-eyebrow">MERCADO LABORAL</p><h1>Análisis</h1></div><nav aria-label="Modo de análisis"><button aria-pressed={tab === "overview"} onClick={() => { if (tab !== "overview") closeJob(false); setTab("overview"); }}>Panel</button><button aria-pressed={tab === "compare"} onClick={() => { closeJob(false); setQuestion(null); setSelection(null); setTab("compare"); }}>Comparar</button><button aria-pressed={tab === "sql"} onClick={() => { closeJob(false); setQuestion(null); setSelection(null); setTab("sql"); }}>Consultas</button></nav></header>
-    {tab === "sql" ? <SqlView /> : tab === "compare" ? <div className="analysis-compare"><CompareView onOpenJob={openJob} /></div> : <>
+    <header className="analysis-header"><div><p className="analysis-eyebrow">MERCADO LABORAL</p><h1>Análisis</h1></div><nav aria-label="Modo de análisis"><button aria-pressed={tab === "overview"} onClick={() => { if (tab !== "overview") closeJob(false); setTab("overview"); }}>Panel</button><button aria-pressed={tab === "compare"} onClick={() => { closeJob(false); setQuestion(null); setSelection(null); if (tab !== "compare") setComparisonJobIds([]); setTab("compare"); }}>Comparar</button><button aria-pressed={tab === "sql"} onClick={() => { closeJob(false); setQuestion(null); setSelection(null); setTab("sql"); }}>Consultas</button></nav></header>
+    {tab === "sql" ? <SqlView /> : tab === "compare" ? <div className="analysis-compare"><CompareView onOpenJob={openJob} onSelectionChange={setComparisonJobIds} /></div> : <>
       <div className="analysis-scope"><span className="analysis-muted">Misma selección del mapa</span><p>{scopeLabels.join(" · ")}</p></div>
       <details className="analysis-saved"><summary>Vistas guardadas{savedViews.length ? ` · ${savedViews.length}` : ""}</summary><p className="analysis-muted">Guarda los filtros; el periodo se calcula de nuevo al abrir la vista.</p><form className="analysis-actions" onSubmit={(e) => { e.preventDefault(); if (viewName.trim()) { saveViews([...savedViews.filter((v) => v.name !== viewName.trim()), { name: viewName.trim(), scope }]); setViewName(""); } }}><input aria-label="Nombre de la vista" placeholder="Nombre de la vista" value={viewName} maxLength={80} onChange={(e) => setViewName(e.target.value)} /><button disabled={!viewName.trim() || !currentData}>Guardar vista</button></form><ul className="analysis-saved-list">{savedViews.map((v) => <li key={v.name}><button onClick={() => onRestoreScope(v.scope)}>{v.name}</button><button aria-label={`Eliminar vista ${v.name}`} onClick={() => saveViews(savedViews.filter((item) => item.name !== v.name))}>×</button></li>)}</ul>{storageError && <p role="alert">{storageError}</p>}</details>
       {error ? <div role="alert" className="analysis-message"><p>{error}</p><button onClick={() => setRetry((v) => v + 1)}>Reintentar</button></div> : !currentData ? <p role="status" className="analysis-message">Cargando análisis de esta selección…</p> : <>

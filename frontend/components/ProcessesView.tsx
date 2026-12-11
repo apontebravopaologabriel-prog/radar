@@ -96,19 +96,12 @@ export default function ProcessesView({ onContextChange }: { onContextChange?: (
   const current = (showArchived ? archivedProcesses : active).find((item) => item.id === selected);
   const archivedApplication = showArchived ? archivedApplications.find((item) => item.id === selected) : undefined;
 
-  async function saved(item: ProcessItem) {
-    setEditing(null);
-    try {
-      if (item.job_id) await updateApplication(item.job_id, applicationStatusForProcess(item.stage));
-      trackingChanged();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "El proceso se guardó, pero no se pudo actualizar la postulación.");
-    }
-  }
   async function moveStage(item: ProcessItem, stage: ProcessItem["stage"]) {
     try {
       const { id, company, title, job_id, url, next_step, due_date, notes } = item;
-      await saved(await saveProcess({ company, title, job_id, url, stage, next_step, due_date, notes }, id));
+      await saveProcess({ company, title, job_id, url, stage, next_step, due_date, notes }, id);
+      setEditing(null);
+      trackingChanged();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo actualizar el proceso."); }
   }
   async function restoreApplication(item: TrackedApplication) {
@@ -207,7 +200,7 @@ export default function ProcessesView({ onContextChange }: { onContextChange?: (
           </TrackingOfferDetail>
         </aside>}
       </div>}
-      {editing && <div className="processes-editor"><ProcessForm initial={editing} onCancel={() => setEditing(null)} onSaved={(item) => void saved(item)} /></div>}
+      {editing && <div className="processes-editor"><ProcessForm initial={editing} onCancel={() => setEditing(null)} onSaved={() => setEditing(null)} /></div>}
     </section>
     <ApplicationsView activity={activity} today={today} items={items ? applications : null} onChanged={trackingChanged} onContextChange={onContextChange} processJobIds={processJobIds} />
   </div>;

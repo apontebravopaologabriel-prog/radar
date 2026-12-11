@@ -236,23 +236,3 @@ def nearby(
         "by_place": sorted(by_place.values(), key=lambda x: -x["count"]),
         "precision": "centroides de distrito o ciudad (aproximado)",
     }
-
-
-def map_places() -> dict[str, Any]:
-    """Ofertas agregadas por lugar para el mapa móvil: un punto por lugar, no uno por oferta."""
-    from radar.geolocation import infer_location
-
-    places: dict[str, dict[str, Any]] = {}
-    unlocated = 0
-    for row in _open_jobs():
-        point = infer_location(row["location"])
-        if point is None:
-            unlocated += 1
-            continue
-        entry = places.setdefault(point.label, {
-            "name": point.label, "latitude": point.latitude, "longitude": point.longitude,
-            "precision": point.precision, "count": 0,
-        })
-        entry["count"] += 1
-    ranked = sorted(places.values(), key=lambda e: -e["count"])
-    return {"places": ranked, "total": sum(e["count"] for e in ranked), "unlocated": unlocated}

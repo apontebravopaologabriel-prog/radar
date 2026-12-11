@@ -74,7 +74,8 @@ class BumeranSource:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
 
-    def search(self, query: str, location: str | None = None, limit: int = 25) -> list[RawJob]:
+    def search(self, query: str, location: str | None = None, limit: int = 25,
+               hours_old: int | None = None, offset: int = 0) -> list[RawJob]:
         for text in _query_variants(query):
             errors: list[Exception] = []
             answered = False
@@ -95,17 +96,41 @@ class BumeranSource:
         return []
 
     def _search_api(self, query: str, location: str | None, limit: int) -> list[dict[str, Any]]:
+        # Pagina hasta llenar `limit`: antes solo se leia page=0 (max. 50 recientes).
+        collected: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        page = 0
+        while len(collected) < limit:
+            batch = self._fetch_api_page(query, location, page, min(max(limit, 1), 50))
+            if not batch:
+                break
+            fresh = []
+            for item in batch:
+                key = str(item.get("id") or item.get("idAviso") or item.get("offerId") or item.get("url") or "")
+                if key and key in seen:
+                    continue
+                seen.add(key)
+                fresh.append(item)
+            if not fresh:
+                break
+            collected.extend(fresh)
+            if len(batch) < min(max(limit, 1), 50):
+                break
+            page += 1
+        return collected[:limit]
+
+    def _fetch_api_page(self, query: str, location: str | None, page: int, page_size: int) -> list[dict[str, Any]]:
         search_text = f"{query} {location}".strip() if location and location.lower() != "lima" else query
         payload = json.dumps(
             {
-                "pageSize": min(max(limit, 1), 50),
-                "page": 0,
+                "pageSize": page_size,
+                "page": page,
                 "sort": "RECIENTES",
                 "query": search_text,
             }
         ).encode("utf-8")
         req = urllib.request.Request(
-            f"{self.base_url}/api/avisos/searchV2?pageSize={min(max(limit, 1), 50)}&page=0&sort=RECIENTES",
+            f"{self.base_url}/api/avisos/searchV2?pageSize={page_size}&page={page}&sort=RECIENTES",
             data=payload,
             headers={
                 "User-Agent": _USER_AGENT,

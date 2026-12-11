@@ -6,7 +6,7 @@ from radar import maintenance, system
 from radar.db.queries import get_profile
 from radar.feed import setup_status
 from radar.help import help_topics, read_help
-from radar.refresh import refresh_status, start_place_refresh
+from radar.refresh import refresh_status, start_exhaustive_refresh, start_place_refresh
 from radar.tools.registry import tool
 
 
@@ -50,6 +50,12 @@ def refresh_market(place: str, limit: int = 25) -> dict:
     return start_place_refresh(place, limit)
 
 
+@tool(write=True)
+def exhaustive_market_capture() -> dict:
+    """Captura amplia puntual: todas las consultas de los mercados configurados, hasta 100 resultados por búsqueda en Lima y 50 por ciudad extra, ventana de 10 días y sin rotación diaria. Puede tardar más de una hora; corre en segundo plano y deja consultar el avance con get_refresh_status. No cambia la captura programada."""
+    return start_exhaustive_refresh()
+
+
 @tool()
 def get_refresh_status() -> dict:
     """Avance de la captura de ofertas en curso o de la última: pasos hechos, ofertas nuevas y errores."""
@@ -73,14 +79,14 @@ def set_refresh_schedule(days: int, on_boot: bool | None = None) -> dict:
 
 @tool(write=True)
 def run_maintenance(task: str, days: int = 45, limit: int = 40) -> dict:
-    """Mantenimiento de la BD. task: backup (copia consistente, guarda las últimas 5), repair_data (completa modalidad,
+    """Mantenimiento de la BD. task: backup (copia consistente, guarda las últimas 3), repair_data (completa modalidad,
     sector, salario y horario), expire_stale (desactiva ofertas no vistas en `days` días, sin borrarlas),
     check_applications (visita hasta `limit` enlaces y detecta cerradas) o market_snapshot. Haz backup antes de
     tareas que cambian datos si no hay uno reciente."""
     return system.run_maintenance(task, days, limit)
 
 
-@tool(write=True)
+@tool(write=True, chat=False)
 def set_score_weights(weights: dict[str, float]) -> dict:
     """Ajusta los pesos del puntaje de encaje (claves: area, skills, seniority, education, location, preference; cada
     valor 0-1; se normalizan) y recalcula los puntajes. Cambia lo que ves como recomendado."""

@@ -179,24 +179,6 @@ export function sourceName(url: string | null) {
   }
 }
 
-export function portalKey(url: string | null) {
-  if (!url) return "other";
-  try {
-    const host = new URL(url).hostname.toLowerCase();
-    if (host.includes("linkedin")) return "linkedin";
-    if (host.includes("indeed")) return "indeed";
-    if (host.includes("computrabajo")) return "computrabajo";
-    if (host.includes("bumeran")) return "bumeran";
-    if (host.includes("laborum")) return "laborum";
-    if (host.includes("empleosperu") || host.includes("gob.pe")) return "empleos";
-    if (host.includes("glassdoor")) return "glassdoor";
-    if (host.includes("google")) return "google";
-    return host.replace(/^www\./, "").split(".")[0] || "other";
-  } catch {
-    return "other";
-  }
-}
-
 export function companyMapsUrl(job: Pick<Job, "company" | "district" | "location">) {
   if (!job.company?.trim()) return null;
   const query = [job.company.trim(), job.district || job.location || "Lima", "Perú"]

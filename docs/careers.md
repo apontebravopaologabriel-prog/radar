@@ -9,7 +9,7 @@ adding a career means adding a JSON file, not Python.
 | Location | Use |
 | --- | --- |
 | `src/radar/careers/packs/*.json` | Built-in packs (versioned). Today: `industrial_engineering` (default) and `sistemas_software` |
-| `<database folder>/careers/*.json` | Packs created by the user (onboarding form, `create_career_pack` tool, or by hand). Not versioned |
+| `<database folder>/careers/*.json` | Packs created by the user (onboarding form, Settings, or by hand). Not versioned |
 
 The active career is chosen in this order: the setting stored in the database (Settings or
 `set_career_track`), then `RADAR_CAREER`, then `industrial_engineering`. Each person works with one career at
@@ -62,8 +62,8 @@ Custom packs created from the UI are limited to 20 areas, 60 skills and 12 keywo
   0.25). Under 1.5 the offer is `Otras`. See [database.md](database.md#classification).
 - **Relevance:** `taxonomy.py` maps the primary area to `core`, `adjacent` or `out_of_focus`.
 - **Skills:** alias matching in title and description, with evidence kept per offer.
-- **Score:** `scoring.py` combines the six weighted dimensions; the user can change weights
-  (`set_score_weights`) and the breakdown is always shown.
+- **Score:** `scoring.py` combines the six weighted dimensions and shows the breakdown. Users can
+  change the weights in Settings.
 - **Rules fingerprint:** changing a pack changes the classification-rules hash, so the agent prompts for an
   audit (`audit_classification`) and a reclassification (`reclassify_jobs`) of stored offers.
 
