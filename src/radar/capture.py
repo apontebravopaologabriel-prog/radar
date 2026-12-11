@@ -34,12 +34,31 @@ def _cities(raw: str | list[str] | None) -> list[str]:
     return [city.strip() for city in items if city and city.strip()]
 
 
+def _env_limit(name: str, default: int) -> int:
+    try:
+        return max(1, int(os.getenv(name, "") or default))
+    except ValueError:
+        return default
+
+
+def _rotation_offset(source: str, limit: int) -> int:
+    # JobSpy siempre devuelve la misma primera pagina: rotar 3 paginas por dia para
+    # cosechar el top-150 reciente en 3 corridas sin repetir requests identicos.
+    if source not in {"indeed", "linkedin"} or os.getenv("RADAR_JOBSPY_NO_ROTATION") == "1":
+        return 0
+    return (datetime.now(UTC).date().toordinal() % 3) * limit
+
+
 def plan_steps(
     cities: list[str],
     computrabajo: bool,
     queries: tuple[str, ...],
     city_queries: tuple[str, ...],
     extra_sources: list[str] | None = None,
+    *,
+    lima_limit: int | None = None,
+    city_limit: int | None = None,
+    no_rotation: bool = False,
 ) -> list[dict[str, Any]]:
     """Lista ordenada de búsquedas: Lima con las amplias del paquete y cada ciudad con las cortas."""
     configured_extras = os.getenv("RADAR_EXTRA_SOURCES", "").strip()
@@ -50,9 +69,32 @@ def plan_steps(
         if s and s.strip()
     ]
     sources = list(dict.fromkeys(["jobspy", *(["computrabajo"] if computrabajo else []), *extras]))
-    steps = [{"source": s, "query": q, "location": "Lima", "limit": LIMA_LIMIT} for q in queries for s in sources]
+
+    def expand(base_limit: int) -> list[tuple[str, int]]:
+        # Indeed y LinkedIn como pasos separados: limites propios, aislamiento de
+        # fallos/429 por sitio y rotacion de pagina independiente.
+        expanded: list[tuple[str, int]] = []
+        for name in sources:
+            if name == "jobspy":
+                expanded.append(("indeed", base_limit))
+                expanded.append(("linkedin", max(10, base_limit // 2)))
+            else:
+                expanded.append((name, base_limit))
+        return expanded
+
+    lima_limit = lima_limit or _env_limit("RADAR_LIMA_LIMIT", LIMA_LIMIT)
+    city_limit = city_limit or _env_limit("RADAR_CITY_LIMIT", CITY_LIMIT)
+    def offset(source: str, limit: int) -> int:
+        return 0 if no_rotation else _rotation_offset(source, limit)
+    steps = [
+        {"source": s, "query": q, "location": "Lima", "limit": lim, "offset": offset(s, lim)}
+        for q in queries for s, lim in expand(lima_limit)
+    ]
     for city in cities:
-        steps += [{"source": s, "query": q, "location": city, "limit": CITY_LIMIT} for q in city_queries for s in sources]
+        steps += [
+            {"source": s, "query": q, "location": city, "limit": lim, "offset": offset(s, lim)}
+            for q in city_queries for s, lim in expand(city_limit)
+        ]
     return steps
 
 
@@ -63,6 +105,10 @@ def run_capture(
     log: Callable[[str], None] = lambda line: print(line, flush=True),  # sin búfer: `tail -f refresh.log` ve el avance
     step_timeout: float = STEP_TIMEOUT,
     market_ids: list[str] | None = None,
+    lima_limit: int | None = None,
+    city_limit: int | None = None,
+    no_rotation: bool = False,
+    progress: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     from radar.db.repository import capture_market_snapshot, expire_stale_jobs, repair_data_quality
     from radar.liveness import check_application_status
@@ -75,7 +121,8 @@ def run_capture(
 
     selected = market_ids or get_json_setting("capture_market_ids", []) or [active_pack().id]
     packs = [load_pack(key) for key in dict.fromkeys(selected)]
-    planned = [plan_steps(_cities(cities), use_computrabajo, p.market_queries, p.queries) for p in packs]
+    planned = [plan_steps(_cities(cities), use_computrabajo, p.market_queries, p.queries,
+                          lima_limit=lima_limit, city_limit=city_limit, no_rotation=no_rotation) for p in packs]
     steps = []
     # Interleave packs so a limited run does not systematically starve the second market.
     by_key = {}
@@ -91,6 +138,7 @@ def run_capture(
             by_key[key]["market_ids"].append(pack.id)
     failed: list[str] = []
     created = 0
+    created_by_source: dict[str, int] = {}
     blocked_counts: dict[str, int] = {}
     skipped: list[str] = []
     maintenance_failed: list[str] = []
@@ -114,28 +162,44 @@ def run_capture(
             return None
 
     log(f"{datetime.now(UTC).isoformat(timespec='seconds')} Radar capture: markets={','.join(p.id for p in packs)} max_age_days={age} steps={len(steps)}")
+    if progress:
+        progress({"event": "started", "total": len(steps), "market_ids": [p.id for p in packs]})
     for step in steps:
         where = "" if step["location"] == "Lima" else f" [{step['location']}]"
         if blocked_counts.get(step["source"], 0) >= 2:
             skipped.append(f"{step['source']}{where}: {step['query']}")
+            if progress:
+                progress({"event": "step", "current": f"{step['source']} · {step['query']}{where}", "skipped": True})
             continue
         stats = run_step(
             f"{step['source']}{where}: {step['query']}",
             lambda s=step: run_ingestion(s["source"], s["query"], s["location"], s["limit"], age,
-                                         search_timeout=step_timeout, market_ids=s["market_ids"]), source=step["source"],
+                                         search_timeout=step_timeout, market_ids=s["market_ids"],
+                                         offset=s.get("offset", 0)), source=step["source"],
         )
         if isinstance(stats, dict):
             created += int(stats.get("created", 0))
+            created_by_source[step["source"]] = created_by_source.get(step["source"], 0) + int(stats.get("created", 0))
+            log(f"[{step['source']}] {step['query']} created={stats.get('created', 0)} "
+                f"stale_discarded={stats.get('discarded_stale_or_undated', 0)}")
+        if progress:
+            progress({"event": "step", "current": f"{step['source']} · {step['query']}{where}",
+                      "created": int(stats.get("created", 0)) if isinstance(stats, dict) else 0,
+                      "failed": stats is None})
+    if progress:
+        progress({"event": "maintenance"})
     run_step("quality: repair-data", repair_data_quality)
     run_step("quality: expire-stale", lambda: expire_stale_jobs(int(os.getenv("RADAR_STALE_AFTER_DAYS", DEFAULT_STALE_DAYS))))
     run_step("quality: check-applications", lambda: check_application_status(int(os.getenv("RADAR_LIVENESS_CHECK_LIMIT", DEFAULT_LIVENESS_LIMIT))))
     run_step("market: snapshot", capture_market_snapshot)
     run_step("backup: sqlite", backup_database)
     source_failures = sum(1 for label in failed if not label.startswith(("quality:", "market:", "backup:")))
-    summary = {"steps": len(steps), "failed": failed, "created": created,
+    summary = {"steps": len(steps), "failed": failed, "created": created, "created_by_source": created_by_source,
                "source_successes": len(steps) - source_failures - len(skipped),
                "skipped": skipped, "maintenance_failed": maintenance_failed,
                "status": "failed" if maintenance_failed or source_failures + len(skipped) == len(steps) else "partial" if failed or skipped else "success"}
+    if progress:
+        progress({"event": "finished", **summary})
     log(f"SUMMARY: {len(failed)} step(s) failed: {', '.join(failed)}" if failed else "SUMMARY: all steps completed")
     if skipped:
         log(f"PAUSED: {len(skipped)} searches skipped after consecutive HTTP 403 responses")

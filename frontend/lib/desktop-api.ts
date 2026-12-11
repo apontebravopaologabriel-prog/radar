@@ -1,4 +1,5 @@
 import { API_URL, AuthRequired, requestJson as request } from "./http";
+import type { AnalysisScope } from "./analysis-api";
 import type { RefreshState } from "./refresh-api";
 
 export type TodayJob = {
@@ -12,8 +13,6 @@ export type NearbyJob = { id: string; title: string; company: string | null; loc
   work_mode: string | null; area: string | null; is_favorite: boolean };
 export type Nearby = { origin: string; radius_km: number; total: number; jobs: NearbyJob[];
   by_place: { place: string; count: number }[]; precision: string };
-export type MapPlace = { name: string; latitude: number; longitude: number; precision: "district" | "city" | "department"; count: number };
-export type MapPlaces = { places: MapPlace[]; total: number; unlocated: number };
 export type Today = { profile_configured: boolean; jobs: TodayJob[] };
 export type SkillImpact = { profile_configured: boolean; threshold?: number; jobs_considered?: number;
   skills: { skill: string; jobs: number; avg_gain: number; crossing: number }[] };
@@ -26,7 +25,7 @@ export type AgentSettings = { provider: string; base_url: string; model: string;
   providers: Record<string, { base_url: string; model: string; models?: string[]; model_names?: Record<string, string>; reasoning_efforts?: string[] }> };
 export type Mention = { type: "place"; name: string } | { type: "job"; id: string; name: string; company?: string | null };
 export type AgentContext = {
-  screen: "map" | "analysis" | "cvs" | "applications" | "today" | "pipeline";
+  screen: "map" | "analysis" | "cvs" | "applications";
   mode?: "jobs" | "districts" | "radar";
   district?: string;
   radar?: { center: string; radiusKm: number };
@@ -34,12 +33,10 @@ export type AgentContext = {
   selectedJob?: { id: string; title: string; company?: string; district?: string };
   visibleCount?: number;
   districtJobs?: number;
-  analysis?: { ready: boolean; updatedAt: string; windows: { title: string; sql: string; columns: string[]; rows: (string | number | null)[][]; rowCount: number }[]; recentQueries: string[] };
+  analysis?: { scope?: AnalysisScope; tab?: "overview" | "compare" | "sql"; comparisonJobIds?: string[]; selectedJobId?: string; ready: boolean; updatedAt: string; windows: { title: string; sql: string; columns: string[]; rows: (string | number | null)[][]; rowCount: number }[]; recentQueries: string[] };
 };
 export type Doctor = { version: string; database: { path: string; size_mb: number; backups?: string[] }; jobs: { active: number; last_14_days: number; newest_published: string | null };
   career: string; agent: { enabled: boolean; provider: string; model: string; key: boolean; read_only: boolean; conversations: number }; refresh: RefreshState; tools: number };
-export type ProfileInput = { name: string; education?: string; areas: string[]; locations: string[];
-  work_modes: string[]; skills: Record<string, string> };
 
 export type MeProfile = {
   name: string; headline: string; summary: string; home_district: string; contact: Record<string, string>;
@@ -62,14 +59,9 @@ export const api = {
   profile: () => request<{ profile: { name: string; education: string | null; target_roles: string[]; locations: string[]; work_modes: string[]; skills: Record<string, string> } | null }>("/api/profile"),
   mentions: (q: string) => request<{ places: { type: "place"; name: string; kind: string }[]; jobs: { type: "job"; id: string; name: string; company: string | null }[] }>(`/api/mentions?q=${encodeURIComponent(q)}`),
   places: () => request<{ groups: { label: string; places: string[] }[]; default: string | null }>("/api/places"),
-  mapPlaces: () => request<MapPlaces>("/api/map/places"),
   nearby: (place: string, radiusKm: number) =>
     request<Nearby>(`/api/nearby?place=${encodeURIComponent(place)}&radius_km=${radiusKm}&limit=40`),
   impact: () => request<SkillImpact>("/api/skills/impact?limit=4"),
-  favorite: (jobId: string, on: boolean) =>
-    request<{ is_favorite: boolean }>(`/api/jobs/${jobId}/favorite`, { method: on ? "PUT" : "DELETE" }),
-  hide: (jobId: string) =>
-    request<{ status: string }>(`/api/jobs/${jobId}/status`, { method: "PATCH", body: JSON.stringify({ status: "hidden", reason: "not_interested" }) }),
   importJobUrl: (body: { url: string; title?: string; company?: string; location?: string; description?: string; favorite?: boolean; application_status?: string }) =>
     request<{ job_id: string; status: string; source: string; title: string; company: string | null; location: string | null; district: string | null; primary_area: string | null; fit_score: number | null; radar_link: string }>("/api/jobs/import-url", { method: "POST", body: JSON.stringify(body) }),
   career: () => request<Career>("/api/career"),
@@ -80,7 +72,6 @@ export const api = {
     request<Career>("/api/career/custom", { method: "POST", body: JSON.stringify(body) }),
   me: () => request<{ profile: MeProfile }>("/api/me").then((r) => r.profile),
   patchMe: (fields: Record<string, unknown>) => request<MePatchResult>("/api/me", { method: "PATCH", body: JSON.stringify(fields) }),
-  saveProfile: (profile: ProfileInput) => request<{ profile_id: string }>("/api/profile", { method: "PUT", body: JSON.stringify(profile) }),
   agentSettings: () => request<AgentSettings>("/api/agent/settings"),
   saveAgentSettings: (body: { provider: string; model?: string; reasoning_effort?: "auto" | "none" | "low" | "high" | "max"; base_url?: string; api_key?: string; monthly_token_cap?: number; enabled?: boolean; read_only?: boolean; context_window?: number; autocompact_pct?: number }) =>
     request<AgentSettings>("/api/agent/settings", { method: "PUT", body: JSON.stringify(body) }),
@@ -95,8 +86,10 @@ export const api = {
   deleteAllConversations: () => request<{ deleted: number }>("/api/conversations", { method: "DELETE" }),
   compact: (messages: ApiMessage[], focus = "") =>
     request<{ summary: string; prompt_tokens: number; completion_tokens: number }>("/api/chat/compact", { method: "POST", body: JSON.stringify({ messages, focus }) }),
-  memory: () => request<{ items: string[] }>("/api/agent/memory"),
-  setMemory: (items: string[]) => request<{ items: string[] }>("/api/agent/memory", { method: "PUT", body: JSON.stringify({ items }) }),
+  memories: () => request<{ memories: { topic_key: string; content: string }[] }>("/api/agent/memories"),
+  addMemory: (content: string) => request("/api/agent/memories", { method: "POST", body: JSON.stringify({ content: content.slice(0, 200) }) }),
+  deleteMemory: (topicKey: string) => request(`/api/agent/memories/${encodeURIComponent(topicKey)}`, { method: "DELETE" }),
+  clearManualMemory: () => request("/api/agent/memory", { method: "PUT", body: JSON.stringify({ items: [] }) }),
   agentTools: () => request<{ read_only_mode: boolean; tools: { name: string; write: boolean; summary: string }[] }>("/api/agent/tools"),
   doctor: () => request<Doctor>("/api/doctor"),
   backupDatabase: () => request<{ backup: string; size_mb: number; removed_old: number }>("/api/system/backup", { method: "POST" }),
@@ -149,8 +142,3 @@ export async function streamChat(messages: ApiMessage[], onEvent: (event: ChatEv
     }
   }
 }
-
-export const STATUS_LABELS: Record<string, string> = {
-  saved: "Guardadas", applied: "Postulé", responded: "Respondieron", interview: "Entrevista", offer: "Oferta", rejected: "Descartadas",
-};
-export const STATUS_ORDER = ["saved", "applied", "responded", "interview", "offer", "rejected"];

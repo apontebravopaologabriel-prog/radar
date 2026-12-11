@@ -7,12 +7,10 @@ import "leaflet/dist/leaflet.css";
 export const metadata: Metadata = {
   title: "Radar · Mercado laboral de Lima",
   description: "Explora la concentración geográfica de empleos en Lima.",
-  manifest: "/manifest.webmanifest",
-  icons: { icon: "/icon-192.png", apple: "/icon-180.png" },
-  appleWebApp: { capable: true, title: "Radar", statusBarStyle: "black-translucent" },
+  icons: { icon: "/icon-192.png" },
 };
 
-export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#171717" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#171717" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (

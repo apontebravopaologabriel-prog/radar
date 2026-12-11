@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { Career } from "../lib/mobile-api";
+import type { Career } from "../lib/desktop-api";
 import CvImportPanel from "./CvImportPanel";
 import CvHistoryEditor from "./CvHistoryEditor";
 import ProfileTab from "./settings/ProfileTab";

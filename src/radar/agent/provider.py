@@ -29,6 +29,7 @@ PROVIDERS: dict[str, dict[str, Any]] = {
 }
 NO_KEY_PROVIDERS = {"ollama"}
 REASONING_EFFORTS = ("none", "low", "high", "max")
+DEEPSEEK_FLASH_MODELS = {"deepseek-flash", "deepseek-v4-flash"}
 
 
 class ProviderError(RuntimeError):
@@ -51,6 +52,12 @@ class LLMConfig:
     @property
     def ready(self) -> bool:
         return bool(self.base_url and self.model and (self.api_key or self.provider in NO_KEY_PROVIDERS))
+
+
+    def effort_for(self, model: str) -> str | None:
+        if self.provider != "deepseek":
+            return None
+        return self.reasoning_effort or ("low" if model in DEEPSEEK_FLASH_MODELS else None)
 
 
 def load_config() -> LLMConfig:
@@ -119,6 +126,17 @@ def _stream_once(
         if config.provider == "deepseek" and config.model == "deepseek-v4-pro" and _has_images(messages)
         else config.model
     )
+    effort = config.effort_for(model)
+    if config.provider == "deepseek":
+        # DeepSeek expects the assistant reasoning back on tool-enabled requests.
+        if tools and effort != "none":
+            messages = [
+                {**msg, "reasoning_content": msg.get("reasoning_content") or ""}
+                if msg["role"] == "assistant" else msg
+                for msg in messages
+            ]
+        elif effort == "none":
+            messages = [{k: v for k, v in msg.items() if k != "reasoning_content"} for msg in messages]
     body: dict[str, Any] = {
         "model": model,
         "messages": messages,
@@ -127,9 +145,10 @@ def _stream_once(
     }
     if tools:
         body["tools"] = tools
-    if config.provider == "deepseek" and config.reasoning_effort:
-        body["reasoning_effort"] = config.reasoning_effort
-        body["thinking"] = {"type": "disabled" if config.reasoning_effort == "none" else "enabled"}
+    if effort:
+        body["thinking"] = {"type": "disabled" if effort == "none" else "enabled"}
+        if effort != "none":
+            body["reasoning_effort"] = effort
     headers = {"Content-Type": "application/json"}
     if config.api_key:
         headers["Authorization"] = f"Bearer {config.api_key}"

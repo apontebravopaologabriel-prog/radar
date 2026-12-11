@@ -1,7 +1,7 @@
 # Chat agent
 
 Reference for the in-app agent: identity, tools, modes, interface, memory and limits. The agent shares its
-tool registry (`src/radar/tools.py`) with the MCP server, so an external agent can do the same things (see
+tool registry (`src/radar/tools/registry.py`) with the MCP server, so an external agent can do the same things (see
 [mcp.md](mcp.md)). It is optional and off by default; when off the server rejects `/api/chat*` with 403
 `agent_disabled`, no code is loaded and no provider is contacted.
 
@@ -37,34 +37,51 @@ Reference-career scores are labelled; another market receives recent offers with
 and its unavailable score simulator says so. Raw SQL is explicitly unscoped, historical snapshots are
 labelled legacy, and classification audits inspect all saved offers in the selected projection.
 
+With screen context enabled, `get_screen_analysis` reads the same deterministic overview as the
+Analysis panel, including a selected district, radius, portal, date window or an empty radar. The tool
+is offered only when the Analysis scope is available. It returns a compact summary or the requested
+chart. The Compare tab shares only the selected offer IDs, so the chat can call `compare_jobs` without
+searching by title. An open Analysis offer also provides its ID. Ctrl+K Off suppresses these selections.
+Chat comparisons send the score bounds, coverage and relevant gaps, and omit stale assessments.
+For one offer, the chat variant of `get_job_details` includes the vacancy quote, matched CV excerpts
+and declared or requested levels. The optional `requirement` argument focuses the evidence on one
+requirement. Results prioritize mandatory gaps and omit unrelated CV content.
+
 Ordinary opportunities exclude closed/expired publications and retain unknown status. This is separate
 from user-hidden or applied state. The view uses seven calendar dates in Lima; capture overlap is unchanged.
 No historical offers or personal state are deleted. Source-level verification and versioned history
-remain later phases of [the lifecycle plan](design-market-lifecycle-agent.md).
+are planned for later phases.
 
-## Tools: 63 in the registry, 50 in the chat, 21 that write
+## Tool catalog
 
-`@tool(write=..., chat=...)` in `tools.py` declares each tool. `write` means a confirmation card; `chat=False`
-means MCP only. **On-demand loading:** tools of groups `cv`, `perfil` and `sistema` (`TOOL_GROUPS`) are only
+`@tool(write=..., chat=...)` in the tool modules declares each tool. Write tools require confirmation in chat.
+`chat=False` excludes the tool from chat. MCP exposure is controlled by `MCP_TOOLS`. **On-demand loading:** tools of groups `cv`, `perfil` and `sistema` (`TOOL_GROUPS`) are only
 offered after the model calls `load_tools` (a loop meta-tool, not in the registry). Loaded groups are
 remembered from the history; calling an unloaded tool returns a notice. A new tool with no group is always
 available, so put heavy, rarely used tools in a group.
 
 | Group | Tools |
 | --- | --- |
-| Market and offers | `search_saved_jobs`, `get_today_feed`, `find_jobs_near`, `get_job_details`, `explain_job_fit`, `compare_jobs`, `get_skill_demand`, `get_market_breakdown` (by area, place, company, work mode, seniority, sector or portal), `get_place_profile`, `compare_places`, `get_salary_stats`, `plan_learning`, `get_market_history`, `get_data_schema`, `run_readonly_sql`. MCP only: `get_market_summary`, `list_recommended_jobs`, `get_skill_impact`, `get_job_history`, `health` |
-| Profile, CV, memory | `get_my_profile`, `update_profile_fields`\*, `get_user_profile`, `get_my_cv`, `update_cv`\*, `get_user_memory`, `remember_user`\*, `search_past_conversations`, `get_career_timeline`, `record_career_event`\*, `list_career_tracks`, `set_career_track`\*, `create_career_pack`\* |
+| Market and offers | `get_screen_analysis` (desktop chat with Analysis context), `search_saved_jobs`, `get_today_feed`, `find_jobs_near`, `get_job_details`, `compare_jobs`, `get_skill_demand`, `get_market_breakdown` (by area, place, company, work mode, seniority, sector or portal), `get_place_profile`, `compare_places`, `get_salary_stats`, `plan_learning`, `get_market_history`, `run_readonly_sql`. MCP only: `health`. Internal helpers: `get_market_summary`, `list_recommended_jobs`, `get_skill_impact`, `get_job_history` |
+| Profile, CV, memory | `get_my_profile`, `update_profile_fields`\*, `get_my_cv`, `update_cv`\*, `get_user_memory`, `remember_user`\*, `search_past_conversations`, `get_career_timeline`, `record_career_event`\*, `list_career_tracks`, `set_career_track`\* |
 | Tracking | `favorite_job`\*, `track_job_application`\* (`job_id` accepts an ID or unique title/company query, or batch `job_ids`; `responded`, `interview` and `offer` synchronize linked processes, `rejected` archives), `list_job_applications` (optional `compact=true`, SQL `query` and `status` filters), `import_job_url`\* |
-| Capture and system | `refresh_market`\*, `get_refresh_status`, `get_system_status`, `set_refresh_schedule`\*, `run_maintenance`\*, `set_score_weights`\*, `audit_classification`, `reclassify_jobs`\*, `get_setup_status`, `get_help`. Not exposed to chat or MCP (CLI/onboarding only): `ingest_jobs`, `capture_market_history` |
-| Interview prep (MCP only, read-only) | `get_interview_dossier`, `resolve_nearest_districts` |
+| Capture and system | `refresh_market`\*, `exhaustive_market_capture`\*, `get_refresh_status`, `get_system_status`, `set_refresh_schedule`\*, `run_maintenance`\*, `audit_classification`, `reclassify_jobs`\*, `get_setup_status`, `get_help`. Not exposed to chat or MCP (CLI/onboarding only): `ingest_jobs`, `capture_market_history` |
+| Interview prep (MCP only, read-only) | `get_interview_dossier` |
 
 \* writes: the chat shows a card and runs it only after approval. `update_profile` (full replacement) exists
 only for onboarding and the CLI; neither the chat nor the MCP server exposes it (the app agent uses `update_profile_fields`).
 
+With DeepSeek Flash, Auto uses low reasoning for chat. Settings and `/effort` can override it. Pro
+remains a manual model choice. DeepSeek compaction defaults to Flash with thinking disabled, unless
+an explicit summary model is configured. Interactive tool requests preserve DeepSeek reasoning in the
+active conversation across turns. Saved history still keeps the shorter conversation transcript.
+The same HTTP client is reused across calls within a turn.
+
 Design decisions:
 
 - **Shortest path:** direct tools first. `run_readonly_sql` is the last resort, 2 attempts, and its errors
-  include the schema so no step is spent on `get_data_schema`.
+  include the schema. The full profile is read through `get_my_profile`. Custom career creation and
+  score weights are available in Settings.
 - **No limits that break the answer:** at most 8 steps per turn; the last step removes the tools. An identical
   repeated query is cut. Large results are trimmed per item (always valid JSON); older turns keep an excerpt.
 - **Format and speed:** the prompt asks for offers as a numbered list with the title as a link to the portal (never a table; tables only for 2-4 short columns), the title being an internal link `radar:job:<id>` that opens the offer in the map detail (`Markdown.tsx` dispatches `radar:open-job`; `RadarClient` handles it, fetching `GET /api/jobs/{id}` when the offer is not in the current lists) plus a `[portal ↗]` link to the original, 5 offers by default, ~120 words, and independent tools in the same step. `search_saved_jobs` returns `url` and `relevance_score`, so ranking offers needs no `get_job_details` per offer.
@@ -79,7 +96,7 @@ Design decisions:
 | Mode | Behavior |
 | --- | --- |
 | `manual mode on` | Every action that changes data asks for confirmation |
-| `auto mode on` | Auto-approves only personal tracking: `favorite_job`, `track_job_application`, `import_job_url`, `remember_user`, `record_career_event`. System, CV, profile, weights, capture and reclassification still ask |
+| `auto mode on` | Auto-approves only personal tracking: `favorite_job`, `track_job_application`, `import_job_url`, `remember_user`, `record_career_event`. System, CV, profile, capture and reclassification still ask |
 | `plan mode on` | The server offers no write tools and rejects any call. The agent researches and ends with a numbered plan; a card approves it (`1`) or keeps planning (`2`); approving leaves plan mode and executes step by step |
 
 `/plan [goal]` enters plan mode (with a goal it sends it at once), `/plan off` leaves. The persistent
@@ -156,14 +173,14 @@ Details: [cv.md](cv.md).
 
 ## System and maintenance tools
 
-`get_system_status`, `run_maintenance`, `set_refresh_schedule`, `set_score_weights`, `audit_classification`,
+`get_system_status`, `run_maintenance`, `set_refresh_schedule`, `audit_classification`,
 `reclassify_jobs`, `refresh_market`, `get_refresh_status`: behavior in
 [operations.md](operations.md#data-maintenance-commands). Everything that writes asks for confirmation, never
 deletes offers and leaves a reversible copy when applicable.
 
 ## Extending
 
-- **New tool:** a function in `tools.py` with `@tool(write=..., chat=...)`; it shows up in MCP and chat.
+- **New tool:** a function in the matching `src/radar/tools/` module with `@tool(write=..., chat=...)`. Add it to `MCP_TOOLS` when external clients need it.
   Add it to the table above, regenerate the skill (`radar skill export --out docs/skills`) and add a test in
   `tests/test_tools.py`.
 - **New command:** an entry in `COMMANDS` in `commands.ts` (and in `VIEWS` if it opens a window or notice).
@@ -171,7 +188,7 @@ deletes offers and leaves a reversible copy when applicable.
 
 ### Evidence-aware fit
 
-`explain_job_fit` and offer detail now include the `v2.0-evidence` assessment: supported point range,
+The `fit` field in `get_job_details` includes the `v2.0-evidence` assessment: supported point range,
 coverage, description quotes, academic/experience status and declared skill-level gaps. These do not
 establish hiring probability, verified proficiency or employer acceptance. Ignore stale scores for
 current comparisons. Personal scores remain scoped to the reference career even when querying another

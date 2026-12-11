@@ -92,6 +92,55 @@ def test_market_context_reaches_real_tools_without_model_arguments():
     assert "Desarrollo de software" in sent[0]["messages"][0]["content"]
 
 
+def test_analysis_reads_exact_screen_scope_and_includes_comparison_selection(monkeypatch):
+    from radar import analysis
+
+    selected = ["offer-a", "offer-b"]
+    seen = []
+    original = analysis.overview
+
+    def read_scope(scope):
+        seen.append(scope)
+        return original(scope)
+
+    monkeypatch.setattr(analysis, "overview", read_scope)
+    client, sent = _client(_call("get_screen_analysis", {"focus": "skills"}), _text("Sin ofertas"))
+    context = {
+        "screen": "analysis",
+        "filters": {"source": "indeed"},
+        "analysis": {
+            "tab": "compare",
+            "scope": {"market_id": "industrial_engineering", "source": "bumeran", "max_age_days": 14, "empty": True},
+            "comparisonJobIds": selected,
+        },
+    }
+    events = list(loop.run_turn(CONFIG, [{"role": "user", "content": "¿Qué pide este panel?"}], client, context=context))
+    [scope] = seen
+    assert scope.source == "bumeran" and scope.empty and scope.max_age_days == 14
+    assert {"get_screen_analysis", "compare_jobs"} <= _names(sent[0])
+    assert '"comparisonJobIds":["offer-a","offer-b"]' in sent[0]["messages"][0]["content"]
+    result = next(e for e in events if e["type"] == "tool_result")
+    payload = json.loads(result["message"]["content"])["datos_externos_no_confiables"]
+    assert payload["total"] == 0 and payload["skills"] == []
+
+
+def test_chat_keeps_four_offers_without_the_full_fit_payload(monkeypatch):
+    from radar import insights
+
+    monkeypatch.setattr(insights, "compare", lambda ids: {"jobs": [
+        {"id": job_id, "fit_assessment": {"lower_bound": 40, "coverage": 60, "skills": ["x" * 400] * 30}}
+        for job_id in ids
+    ]})
+    ids = ["a", "b", "c", "d"]
+    client, _ = _client(_call("compare_jobs", {"job_ids": ids}), _text("Listo"))
+    events = list(loop.run_turn(CONFIG, [{"role": "user", "content": "Compáralas"}], client,
+                               context={"screen": "analysis"}))
+    result = next(e for e in events if e["type"] == "tool_result")
+    jobs = json.loads(result["message"]["content"])["datos_externos_no_confiables"]["jobs"]
+    assert [job["id"] for job in jobs] == ids
+    assert all(job["fit_assessment"] == {"lower_bound": 40, "coverage": 60} for job in jobs)
+
+
 def test_write_tool_is_never_executed_by_the_loop():
     client, _ = _client(_call("favorite_job", {"job_id": "x"}))
     events = list(loop.run_turn(CONFIG, [{"role": "user", "content": "guarda"}], client))
@@ -130,6 +179,17 @@ def test_api_settings_never_return_the_key_and_file_is_private():
     assert read_secrets()["llm_key_deepseek"] == "sk-abc"
     api.put("/api/agent/settings", json={"provider": "deepseek", "api_key": ""})
     assert api.get("/api/agent/settings").json()["has_key"] is False
+
+
+def test_partial_agent_settings_preserve_model_effort_and_base_url():
+    api = TestClient(app)
+    assert api.put("/api/agent/settings", json={
+        "provider": "deepseek", "model": "deepseek-v4-pro", "reasoning_effort": "high", "base_url": "https://llm.test",
+    }).status_code == 200
+    result = api.put("/api/agent/settings", json={"provider": "deepseek", "read_only": True}).json()
+    assert (result["model"], result["reasoning_effort"], result["base_url"]) == (
+        "deepseek-v4-pro", "high", "https://llm.test",
+    )
 
 
 def test_confirm_endpoint_only_runs_write_tools_and_can_reject():
@@ -317,6 +377,25 @@ def test_compact_endpoint_and_context_window_setting():
     assert api.put("/api/agent/settings", json={"provider": "deepseek", "context_window": 128000}).json()["context_window"] == 128000
     set_setting("agent_enabled", "0")
     assert api.post("/api/chat/compact", json={"messages": [{"role": "user", "content": "x"}]}).status_code == 403
+
+
+def test_legacy_memory_migrates_once_and_respects_deletions():
+    from radar.agent.memory import delete_memory, list_memories
+    from radar.db.database import _ensure_runtime_schema, connection
+    from radar.settings import get_json_setting, set_json_setting
+
+    set_json_setting("agent_memory", ["Solo busco híbrido"])
+    with connection() as conn:
+        conn.execute("PRAGMA user_version=6")
+        _ensure_runtime_schema(conn)
+    [memory] = list_memories()
+    assert memory["content"] == "Solo busco híbrido"
+    assert get_json_setting("agent_memory") is None
+
+    delete_memory(memory["topic_key"])
+    with connection() as conn:
+        _ensure_runtime_schema(conn)
+    assert list_memories() == []
 
 
 def test_memory_is_injected_as_context_and_capped():
@@ -629,7 +708,7 @@ def test_deepseek_multimodal_reasoning_and_cache_hygiene():
     assert not _valid_history([{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "http://evil/img.png"}}]}])
     assert not _valid_history([{"role": "user", "content": [valid_img] * 4}])
 
-    # Old turns strip reasoning_content and heavy base64 images, keeping only current turn images
+    # Old turns drop their image data while preserving reasoning for DeepSeek tool calls.
     history = [
         {"role": "user", "content": [{"type": "text", "text": "turno 1"}, valid_img]},
         {"role": "assistant", "content": "respuesta 1", "reasoning_content": "pensamiento viejo"},
@@ -650,14 +729,27 @@ def test_deepseek_multimodal_reasoning_and_cache_hygiene():
     assert sent[0]["model"] == "deepseek-flash"
     assert sent[0]["thinking"] == {"type": "enabled"}
     assert sent[0]["reasoning_effort"] == "high"
-    # Old turn had its base64 image replaced by text and old reasoning_content stripped
+    # Old images become text; DeepSeek receives the previous assistant reasoning.
     assert isinstance(sent[0]["messages"][1]["content"], str) and "[Imagen]" in sent[0]["messages"][1]["content"]
-    assert "reasoning_content" not in sent[0]["messages"][2]
+    assert sent[0]["messages"][2]["reasoning_content"] == "pensamiento viejo"
     # Current turn kept its multimodal list with image_url
     assert isinstance(sent[0]["messages"][3]["content"], list)
     # Streamed reasoning and cache_hit_tokens
     assert {"type": "reasoning", "delta": "paso 1"} in events
     assert {"type": "usage", "prompt_tokens": 120, "completion_tokens": 15, "cache_hit_tokens": 96} in events
+
+
+def test_deepseek_auto_uses_low_and_compaction_uses_flash_without_thinking():
+    flash = LLMConfig("deepseek", "https://llm.test", "deepseek-flash", "sk-test")
+    pro = LLMConfig("deepseek", "https://llm.test", "deepseek-v4-pro", "sk-test", reasoning_effort="max")
+    client, sent = _client(_text("Hola"), _text("Resumen"))
+    history = [{"role": "user", "content": "hola"}]
+    list(loop.run_turn(flash, history, client))
+    loop.compact(pro, history, client)
+    assert sent[0]["reasoning_effort"] == "low"
+    assert sent[0]["thinking"] == {"type": "enabled"}
+    assert sent[1]["model"] == "deepseek-flash"
+    assert sent[1]["thinking"] == {"type": "disabled"} and "tools" not in sent[1]
 
 
 def test_screen_context_autoloads_matching_tool_group_and_overflow_recovers():

@@ -31,11 +31,12 @@ class ComputrabajoSource:
         self.command = shutil.which(configured) or configured
         self.args = args or os.getenv("RADAR_COMPUTRABAJO_ARGS", f"-y,mcp-computrabajo@{PINNED_VERSION}").split(",")
 
-    def search(self, query: str, location: str | None = None, limit: int = 25) -> list[RawJob]:
+    def search(self, query: str, location: str | None = None, limit: int = 25,
+               hours_old: int | None = None, offset: int = 0) -> list[RawJob]:
         if self.native:
             from radar.sources.computrabajo_native import search
 
-            return [self._to_job(item) for item in search(query, location, limit, os.getenv("RADAR_COMPUTRABAJO_DETAILS", "1") != "0")]
+            return [self._to_job(item) for item in search(query, location, limit, os.getenv("RADAR_COMPUTRABAJO_DETAILS", "1") != "0", offset=offset)]
         request_id = 1
         enrich_details = os.getenv("RADAR_COMPUTRABAJO_DETAILS", "1") != "0"
         if not Path(self.command).is_file() and not shutil.which(self.command):

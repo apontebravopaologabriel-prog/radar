@@ -32,10 +32,12 @@ def run_ingestion(
     location: str | None,
     limit: int = 25,
     max_age_days: int = DEFAULT_MAX_AGE_DAYS,
-    *, search_timeout: float | None = None, market_ids: list[str] | None = None,
+    *, search_timeout: float | None = None, market_ids: list[str] | None = None, offset: int = 0,
 ) -> dict[str, int]:
     pack = active_pack()
-    context = {"source": source_name, "location": location, "limit": limit,
+    hours_old = max_age_days * 24 if max_age_days and max_age_days > 0 else None
+    context = {"source": source_name, "location": location, "limit": limit, "offset": offset,
+               "hours_old": hours_old,
                "max_age_days": max_age_days, "reference_market_id": pack.id,
                "requested_market_ids": [load_pack(key).id for key in market_ids] if market_ids else [pack.id]}
     from radar.classification_text import CLASSIFIER_VERSION
@@ -48,11 +50,12 @@ def run_ingestion(
                            (query, json.dumps(context))).fetchone()[0]
     try:
         source = resolve_source(source_name)
-        fetch = lambda: list(source.search(query, location, limit))
+        fetch = lambda: list(source.search(query, location, limit, hours_old=hours_old, offset=offset))
         if search_timeout is not None:
             from radar.source_fetch import fetch_jobs
 
-            jobs = fetch_jobs(source_name, query, location, limit, search_timeout)
+            jobs = fetch_jobs(source_name, query, location, limit, search_timeout,
+                              hours_old=hours_old, offset=offset)
         else:
             jobs = fetch()
         recent_jobs, discarded = filter_recent_jobs(jobs, max_age_days)

@@ -8,7 +8,7 @@ import { analysisScope, filtersFromScope } from "../lib/analysis-scope";
 import { updateApplication } from "../lib/applications-api";
 import { districtKey } from "../lib/districts";
 import { fetchMarkets, type Market } from "../lib/markets-api";
-import type { AgentContext } from "../lib/mobile-api";
+import type { AgentContext } from "../lib/desktop-api";
 import {
   distanceKm,
   INITIAL_FILTERS,

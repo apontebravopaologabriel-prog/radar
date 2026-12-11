@@ -33,7 +33,7 @@ Backend (`src/radar/`):
 
 Frontend (`frontend/`):
 
-- `components/RadarClient.tsx` (+ `components/radar/JobCards.tsx`, `components/radar/JobDetailViews.tsx`, `lib/radar-format.tsx`): state, filters, offers, popups, map tools. `MapView.tsx` (MapLibre), `LeafletMapView.tsx` (fallback without WebGL2), `AnalysisView.tsx` (scoped overview, + `components/analysis.css`, `lib/analysis-api.ts`, `lib/analysis-scope.ts`), `AnalysisSqlView.tsx` (optional global read-only SQL), `CvView.tsx` (+ `lib/cv-types.ts`, `lib/cv-api.ts`, `components/cv.css`).
+- `components/RadarClient.tsx` (+ `components/radar/JobCards.tsx`, `components/radar/JobDetailViews.tsx`, `lib/radar-format.tsx`): state, filters, offers, popups, map tools. `MapView.tsx` (MapLibre), `LeafletMapView.tsx` (fallback without WebGL2), `AnalysisView.tsx` (scoped overview, + `components/analysis.css`, `lib/analysis-api.ts`, `lib/analysis-scope.ts`), `AnalysisSqlView.tsx` (optional global read-only SQL), `MyCvProfile.tsx` and `CvHistoryEditor.tsx` for factual CV editing, and `CvInsights.tsx` for comparisons.
 - `components/ApplicationsView.tsx` (+ `applications.css`): the secondary application history; `ProcessesView.tsx` and `ProcessForm.tsx` implement response-driven follow-up. `scripts/copy-maplibre-worker.mjs` (npm `prebuild`) copies the MapLibre 6 worker to `public/maplibre/`, served at `/maplibre`; without it the map is blank. Chat links `radar:job:<id>` open an offer through the `radar:open-job` event (`agent/Markdown.tsx`).
 - `components/agent/`: shared chat (`useAgentChat`, `AgentChatPanel`) and the desktop window (`AgentDock`, mounted in `app/radar/page.tsx`). Two modes: floating window and panel pinned right (`--agent-dock-w`, container `.radar-stage`). It exists only when the agent is enabled; do not reintroduce a permanent button when it is off (only the link to `/ajustes` remains). `commands.ts` holds the `/` commands (`local` ones use the API and spend no tokens; add one = one entry in `COMMANDS`). `Markdown.tsx` is the safe renderer (no raw HTML, only http/https/mailto links). `RadarMark.tsx` is the agent symbol.
 - `components/settings/`: first-run, settings (`/ajustes`), onboarding, MCP connect and profile editor, with the shared terminal styles (`terminal.css`).
@@ -60,7 +60,7 @@ Frontend (`frontend/`):
 
 ## Tools and agent contracts
 
-- Every new tool is registered in `tools.py`; if it writes, `write=True` (it appears as a confirmation card). Add it to the table in `docs/agent.md`, regenerate the skill (`radar skill export --out docs/skills`) and cover it in `tests/test_tools.py`.
+- Register new tools in their domain module with the decorator from `tools/registry.py`; if it writes, `write=True` (it appears as a confirmation card). Add it to the table in `docs/agent.md`, regenerate the skill (`radar skill export --out docs/skills`) and cover it in `tests/test_tools.py`.
 - Each chat tool costs tokens on every message: set `chat=False` for MCP-only tools, keep descriptions short, and put heavy rarely-used tools in a `TOOL_GROUPS` group.
 - Do not expose to the chat any tool that sends messages, applies to jobs or runs free-form SQL against writable data.
 

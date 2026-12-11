@@ -9,6 +9,7 @@ lo puede reasignar el agente. Ver ``docs/cv.md``.
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from datetime import UTC, date, datetime
@@ -96,6 +97,26 @@ def _evidence(name: str, profile: dict[str, Any]) -> tuple[list[str], list[str]]
     return strong, weak
 
 
+def _cv_excerpts(name: str, profile: dict[str, Any]) -> list[dict[str, str]]:
+    """Return matching factual excerpts separately from the level assessment."""
+    terms = _terms(name)
+    matches = []
+    for section, records, fields in (
+        ("experience", profile.get("experience", []), ("bullets", "skills")),
+        ("projects", profile.get("projects", []), ("description", "skills", "name")),
+        ("certifications", profile.get("certifications", []), ("name",)),
+        ("education", profile.get("education", []), ("skills",)),
+    ):
+        for record in records:
+            for field in fields:
+                value = record.get(field) or []
+                for text in [value] if isinstance(value, str) else value:
+                    if any(_contains(text, term) for term in terms):
+                        matches.append({"section": section, "field": field, "excerpt": text[:220]})
+    matches.sort(key=lambda item: item["field"] in {"skills", "name"})
+    return matches[:2]
+
+
 def _months(start: str | None, end: str | None) -> int:
     def parse(value: str | None) -> date | None:
         if not value or not re.match(r"^\d{4}-\d{2}", value):
@@ -129,7 +150,7 @@ def _education_item(description: str, profile: dict[str, Any]) -> dict[str, Any]
     return _requirement_item(education_assessment(description, profile), "formacion", "Grado o estudios", "education")
 
 
-def baseline(job_id: str, profile: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+def baseline(job_id: str, profile: dict[str, Any] | None = None, *, include_evidence: bool = False, market_id: str | None = None) -> list[dict[str, Any]]:
     """Requisitos de la oferta con estado calculado por reglas contra el perfil real."""
     profile = profile if profile is not None else (cv_store.load_profile() or {})
     job = cv_store._job_context(job_id)
@@ -141,6 +162,16 @@ def baseline(job_id: str, profile: dict[str, Any] | None = None) -> list[dict[st
                JOIN skills s ON s.id = k.skill_id WHERE k.job_id = %s""",
             (job_id,),
         ).fetchall()
+        if market_id:
+            projection = conn.execute(
+                "SELECT skills FROM job_market_classifications WHERE job_id=%s AND market_id=%s",
+                (job_id, market_id),
+            ).fetchone()
+            if projection:
+                pack = careers.load_pack(market_id)
+                rows = [(item["name"], item["requirement_type"], item.get("evidence"),
+                         pack.skills[item["name"]].type if item["name"] in pack.skills else None)
+                        for item in json.loads(projection[0])]
     items: list[dict[str, Any]] = []
     for name, requirement, quote, skill_type in rows:
         if skill_type == "soft":
@@ -165,6 +196,9 @@ def baseline(job_id: str, profile: dict[str, Any] | None = None) -> list[dict[st
             "category": "skill", "blocker": False, "status": status, "reason": reason,
             "quote": _clean_quote(level_quote or quote),
         })
+        if include_evidence:
+            items[-1].update(cv_evidence=_cv_excerpts(name, profile), requested_level=needed,
+                             declared_level=declared)
     description = job.get("description") or ""
     skill_names = [row[0] for row in rows if row[3] != "soft"]
     for extra in (_experience_item(description, profile, skill_names), _education_item(description, profile)):
@@ -244,14 +278,6 @@ def combined_target(job_id: str, profile: dict[str, Any] | None = None) -> dict[
         "aviso": None,
         "sections": {}, "gaps": [],
     }
-
-
-def _fit_total(job_id: str, profile_id: str | None) -> float | None:
-    """Encaje de la oferta con tus preferencias (el puntaje del mapa), o ``None`` si no hay perfil."""
-    if profile_id is None:
-        return None
-    fit = insights._fit(job_id, profile_id)
-    return fit["total"] if fit and not fit.get("stale") else None
 
 
 def read_of(fit: float | None, percent: int | None, low_data: bool) -> str | None:

@@ -40,9 +40,9 @@ it). Never delete the `.db`.
 There is no `user_id`: one installation is one user. `application_status` (does the source still accept
 applications) is different from `applications` (the user's own pipeline).
 
-Not in SQLite (files next to the database, outside Git): `cv_master.json` (real profile), `targets/*.json`
-(hypothetical target CVs), `photo.jpg`, `cvs/` (generated CVs), `careers/` (custom packs), `secrets.json`,
-`backups/`, `reclassify-*.json`. See [cv.md](cv.md).
+The data folder also holds the factual CV, imported originals, custom career packs, secrets and
+backup files. Files in `targets/` and `cvs/` may remain from earlier versions of the CV Studio.
+See [cv.md](cv.md).
 
 ## Persistence flow
 
@@ -118,6 +118,18 @@ supported lower/upper bounds, coverage, effective weights, market and profile/co
 remain readable but are stale. Factual profile edits refresh active canonical scores; no offer, application,
 favorite or CV fact is rewritten by score recomputation. Back up existing databases before bulk recalculation.
 
-## Processes (schema version 4)
+## Legacy CV Studio tables
 
-The additive `processes` table owns company/title, optional job_id and source_application_id, optional URL, stage, next_step, due_date (local ISO date), notes and timestamps. Job/source uniqueness makes migration idempotent. Interview/offer applications are copied only during the version-4 upgrade; application rows/events remain intact. Closing retains inbox exclusions. Existing databases receive a pre-schema-upgrade backup. No fake jobs or automatic stars are created.
+New databases omit `cv_documents`, `cv_suggestions` and `application_packages`.
+Existing databases retain all three tables and their data. Deduplication still uses legacy CV document
+links to protect offers, and undoing an application still resets its legacy package when present.
+
+## Agent memory
+
+Schema version 7 imports manual notes from the legacy `app_settings.agent_memory` entry, preserving any
+existing records with the same topic key. It consumes the old entry in the upgrade transaction.
+Subsequent reads and writes use `agent_memories`.
+
+## Processes
+
+The additive `processes` table owns company/title, optional job_id and source_application_id, optional URL, stage, next_step, due_date (local ISO date), notes and timestamps. Job/source uniqueness makes migration idempotent. When upgrading from schema versions earlier than 6, Radar creates any missing processes from applications marked responded, interview or offer. It preserves existing processes and application events. Closing retains inbox exclusions. Existing databases receive a pre-schema-upgrade backup. No fake jobs or automatic stars are created.

@@ -63,11 +63,13 @@ def run_in_process(function: Callable, args: tuple, timeout: float) -> Any:
         process.close()
 
 
-def _search(source_name: str, query: str, location: str | None, limit: int):
+def _search(source_name: str, query: str, location: str | None, limit: int,
+            hours_old: int | None = None, offset: int = 0):
     from radar.pipeline import resolve_source
 
-    return list(resolve_source(source_name).search(query, location, limit))
+    return list(resolve_source(source_name).search(query, location, limit, hours_old=hours_old, offset=offset))
 
 
-def fetch_jobs(source_name: str, query: str, location: str | None, limit: int, timeout: float):
-    return run_in_process(_search, (source_name, query, location, limit), timeout)
+def fetch_jobs(source_name: str, query: str, location: str | None, limit: int, timeout: float,
+               hours_old: int | None = None, offset: int = 0):
+    return run_in_process(_search, (source_name, query, location, limit, hours_old, offset), timeout)

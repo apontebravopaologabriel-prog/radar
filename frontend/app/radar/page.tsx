@@ -7,7 +7,7 @@ import QuickTips from "../../components/QuickTips";
 import FirstRun from "../../components/settings/FirstRun";
 import RadarClient from "../../components/RadarClient";
 import { useState } from "react";
-import type { AgentContext } from "../../lib/mobile-api";
+import type { AgentContext } from "../../lib/desktop-api";
 
 export default function RadarPage() {
   const [agentContext, setAgentContext] = useState<AgentContext>({ screen: "map", mode: "districts" });

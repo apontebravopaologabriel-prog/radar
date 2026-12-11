@@ -67,7 +67,7 @@ def test_partial_card_keeps_known_title_company_and_location():
 
 
 def test_timeout_records_search_and_cannot_ingest(monkeypatch):
-    def timeout(*args):
+    def timeout(*args, **_kw):
         raise TimeoutError("Source download exceeded deadline")
     monkeypatch.setattr("radar.source_fetch.fetch_jobs", timeout)
     with pytest.raises(TimeoutError):
@@ -82,7 +82,7 @@ def test_timeout_records_search_and_cannot_ingest(monkeypatch):
 
 def test_successful_search_keeps_query_and_counts_before_freshness_filter(monkeypatch):
     class Source:
-        def search(self, *args):
+        def search(self, *args, **_kw):
             return [job(), job(url="https://example.com/undated", published_at=None)]
     monkeypatch.setattr(pipeline, "resolve_source", lambda _: Source())
     result = pipeline.run_ingestion("portal", "analista datos", "Lima")

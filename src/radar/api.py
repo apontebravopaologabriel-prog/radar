@@ -112,10 +112,7 @@ if FRONTEND_OUT.exists():
         return FileResponse(str(FRONTEND_OUT / "ajustes.html"), headers={"Cache-Control": "no-cache"})
 
     _ROOT_ASSETS = {
-        "manifest.webmanifest": "application/manifest+json",
-        "icon-180.png": "image/png",
         "icon-192.png": "image/png",
-        "icon-512.png": "image/png",
     }
 
     @app.get("/{asset_name}", include_in_schema=False)

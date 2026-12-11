@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { AgentSettings } from "../../lib/mobile-api";
+import type { AgentSettings } from "../../lib/desktop-api";
 
 type Effort = "auto" | "none" | "low" | "high" | "max";
 const EFFORT_LABEL: Record<string, string> = { auto: "Auto", none: "Sin razonar", low: "Bajo", high: "Alto", max: "Máximo" };

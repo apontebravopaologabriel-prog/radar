@@ -7,7 +7,6 @@ dependencies = [
   "beautifulsoup4>=4.12.2,<5",
   "certifi>=2026.10.18",
   "urllib3>=2.8,<3",
-  "PyJWT>=2.15,<3",
   "fastapi>=0.115,<1",
   "httpx>=0.27,<1",
   "python-dotenv>=1.0,<2",

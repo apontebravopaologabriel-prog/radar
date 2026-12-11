@@ -6,6 +6,7 @@ import json
 from collections.abc import Iterator
 from typing import Any
 
+import httpx
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -18,16 +19,20 @@ from radar.agent.loop import (
     consume_pending_proposal,
     context_window,
     execute_tool,
-    get_memory,
     month_usage,
     monthly_cap,
     read_only,
     run_turn,
-    set_memory,
 )
-from radar.agent.memory import delete_memory, list_memories, save_memory, search_memories
+from radar.agent.memory import (
+    delete_memory,
+    list_memories,
+    replace_manual_memories,
+    save_memory,
+    search_memories,
+)
 from radar.agent.provider import NO_KEY_PROVIDERS, PROVIDERS, ProviderError, load_config
-from radar.settings import set_setting, write_secret
+from radar.settings import get_setting, set_setting, write_secret
 
 router = APIRouter(prefix="/api")
 
@@ -80,10 +85,15 @@ def update_agent_settings(payload: AgentSettingsUpdate) -> dict[str, Any]:
         set_setting("agent_context_window", str(payload.context_window))
     if payload.autocompact_pct is not None:
         set_setting("agent_autocompact_pct", str(payload.autocompact_pct))
+    current_provider = get_setting("llm_provider") or "deepseek"
+    provider_changed = payload.provider != current_provider
     set_setting("llm_provider", payload.provider)
-    set_setting("llm_model", payload.model or None)
-    set_setting("llm_reasoning_effort", None if payload.reasoning_effort == "auto" else payload.reasoning_effort)
-    set_setting("llm_base_url", payload.base_url or None)
+    if provider_changed or "model" in payload.model_fields_set:
+        set_setting("llm_model", payload.model or None)
+    if provider_changed or "reasoning_effort" in payload.model_fields_set:
+        set_setting("llm_reasoning_effort", None if payload.reasoning_effort == "auto" else payload.reasoning_effort)
+    if provider_changed or "base_url" in payload.model_fields_set:
+        set_setting("llm_base_url", payload.base_url or None)
     if payload.api_key is not None:  # cadena vacía = borrar la clave
         write_secret(f"llm_key_{payload.provider}", payload.api_key.strip() or None)
     if payload.monthly_token_cap is not None:
@@ -169,9 +179,10 @@ def chat(payload: ChatRequest) -> StreamingResponse:
         raise HTTPException(status_code=422, detail="Historial inválido")
 
     def events() -> Iterator[str]:
-        for event in run_turn(load_config(), payload.messages, context=payload.context, plan=payload.plan,
-                              last_prompt_tokens=payload.last_prompt_tokens):
-            yield f"data: {json.dumps(event, ensure_ascii=False, default=str)}\n\n"
+        with httpx.Client(timeout=httpx.Timeout(60.0, connect=10.0)) as client:
+            for event in run_turn(load_config(), payload.messages, client=client, context=payload.context,
+                                  plan=payload.plan, last_prompt_tokens=payload.last_prompt_tokens):
+                yield f"data: {json.dumps(event, ensure_ascii=False, default=str)}\n\n"
 
     return StreamingResponse(
         events(), media_type="text/event-stream", headers={"Cache-Control": "no-store"}
@@ -183,7 +194,7 @@ class MemoryBody(BaseModel):
 
 
 class StructuredMemoryBody(BaseModel):
-    topic_key: str = Field(min_length=2, max_length=100)
+    topic_key: str | None = Field(default=None, min_length=2, max_length=100)
     content: str = Field(min_length=1, max_length=1000)
     memory_type: str = "preference"
     source: str = "user"
@@ -192,12 +203,12 @@ class StructuredMemoryBody(BaseModel):
 
 @router.get("/agent/memory")
 def read_memory() -> dict[str, Any]:
-    return {"items": get_memory()}
+    return {"items": [item["content"] for item in list_memories()]}
 
 
 @router.put("/agent/memory")
 def write_memory(body: MemoryBody) -> dict[str, Any]:
-    return {"items": set_memory(body.items)}
+    return {"items": replace_manual_memories(body.items)}
 
 
 @router.get("/agent/memories")

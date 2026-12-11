@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import "./settings/terminal.css";
-import { api } from "../lib/mobile-api";
+import { api } from "../lib/desktop-api";
 
 type State = "checking" | "open" | "login" | "offline";
 

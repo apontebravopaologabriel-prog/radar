@@ -121,13 +121,60 @@ def test_applied_jobs_list_follows_application_status(job):
     assert list_applied_jobs() == []
 
 
-def test_untrack_application_removes_only_the_tracking(job):
+@pytest.mark.parametrize("legacy", [False, True])
+def test_untrack_application_removes_only_the_tracking(job, legacy):
     from radar.db.queries import list_applied_jobs
     from radar.db.repository import track_application, untrack_application
 
     track_application(job, "applied")
+    with connection() as conn:
+        assert not conn.execute("SELECT name FROM sqlite_master WHERE name IN ('cv_documents', 'cv_suggestions', 'application_packages')").fetchall()
+        if legacy:
+            conn.execute("CREATE TABLE application_packages(job_id TEXT, status TEXT, applied_at TEXT, updated_at TEXT)")
+            conn.execute("INSERT INTO application_packages VALUES (%s, 'applied', now(), now())", (job,))
     assert untrack_application(job) is True and list_applied_jobs() == []
+    if legacy:
+        with connection() as conn:
+            assert conn.execute("SELECT status, applied_at FROM application_packages WHERE job_id=%s", (job,)).fetchone() == ("prepared", None)
+
     assert untrack_application(job) is False
     with connection() as conn:
         assert conn.execute("SELECT count(*) FROM jobs WHERE id=%s", (job,)).fetchone()[0] == 1
         assert conn.execute("SELECT count(*) FROM application_events").fetchone()[0] == 0
+
+
+def test_chat_offer_evidence_reuses_cv_and_distinguishes_levels(job, tmp_path):
+    from radar import tools
+    from radar.agent.loop import _call_tool_safely
+
+    entry = tools.REGISTRY["get_job_details"]
+    excel = _call_tool_safely(entry, {"job_id": job, "requirement": "Excel"})
+    [row] = excel["requirement_evidence"]
+    assert row["status"] == "cubierto"
+    assert row["cv_evidence"][0]["excerpt"] == "Controles en Excel"
+
+    python = _call_tool_safely(entry, {"job_id": job, "requirement": "Python"})
+    [row] = python["requirement_evidence"]
+    assert row["status"] == "parcial" and row["cv_evidence"][0]["field"] == "skills"
+
+    experience = _call_tool_safely(entry, {"job_id": job, "requirement": "experiencia"})
+    assert any(row["blocker"] for row in experience["requirement_evidence"])
+
+    (tmp_path / "cv_master.json").unlink()
+    missing = _call_tool_safely(entry, {"job_id": job, "requirement": "Excel"})
+    assert not missing["cv_available"]
+    assert missing["requirement_evidence"][0]["status"] == "sin datos suficientes"
+
+
+def test_evidence_keeps_project_excerpt_when_requested_level_is_unknown(tmp_path):
+    ingest_jobs([RawJob("test", "Analista de datos", "ACME", "https://e.com/pbi",
+                        location="Lima", description="Requisito obligatorio: Power BI avanzado.",
+                        published_at=datetime.now(UTC))])
+    with connection() as conn:
+        job_id = conn.execute("SELECT id FROM jobs").fetchone()[0]
+    [row] = [row for row in cv_baseline.baseline(job_id, {
+        "projects": [{"description": "Construí un tablero de inventarios en Power BI."}],
+    }, include_evidence=True) if row["key"] == "power-bi"]
+    assert row["requested_level"] == "advanced" and row["declared_level"] is None
+    assert row["status"] == "parcial"
+    assert row["cv_evidence"][0]["excerpt"] == "Construí un tablero de inventarios en Power BI."

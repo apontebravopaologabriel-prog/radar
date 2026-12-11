@@ -19,7 +19,7 @@ from radar.db.database import connection, database_path
 
 TIMER_UNIT = "radar-refresh.timer"
 MAX_INTERVAL_DAYS = 30
-BACKUPS_KEPT = 5
+BACKUPS_KEPT = 3
 TASKS = ("repair_data", "expire_stale", "check_applications", "market_snapshot", "backup", "deduplicate_jobs", "compact_db")
 
 
@@ -118,12 +118,20 @@ def system_status() -> dict[str, Any]:
         tiers = dict(conn.execute("SELECT relevance_tier, count(*) FROM jobs WHERE is_active=1 GROUP BY 1").fetchall())
         newest = conn.execute("SELECT max(published_at) FROM jobs").fetchone()[0]
         last_run = conn.execute("SELECT max(finished_at) FROM ingestion_runs WHERE status='success'").fetchone()[0]
+        freshness_rows = conn.execute(
+            """SELECT s.name, max(js.last_seen_at),
+            sum(j.published_at >= datetime('now', '-7 days'))
+            FROM job_sources js JOIN sources s ON s.id = js.source_id
+            JOIN jobs j ON j.id = js.job_id GROUP BY s.name ORDER BY 3 DESC"""
+        ).fetchall()
     backups = sorted((path.parent / "backups").glob("radar-*.db"))
     config = load_config()
     return {
         "database": {"path": str(path), "size_mb": round(path.stat().st_size / 1e6, 1) if path.exists() else 0,
                      "integrity": integrity, "backups": [b.name for b in backups][-3:]},
         "jobs_active_by_tier": tiers, "newest_published": str(newest) if newest else None,
+        "sources_freshness": [{"source": name, "last_seen": str(last_seen),
+                               "published_7d": int(count or 0)} for name, last_seen, count in freshness_rows],
         "last_successful_ingestion": str(last_run) if last_run else None,
         "refresh": refresh_status(), "schedule": schedule_status(),
         "classification_rules_stale": maintenance.rules_stale(), "career": active_pack().name,
@@ -133,7 +141,7 @@ def system_status() -> dict[str, Any]:
 
 
 def backup_database() -> dict[str, Any]:
-    """Copia consistente de la BD (API de respaldo de SQLite) en `backups/` junto a ella; conserva las últimas 5."""
+    """Copia consistente de la BD (API de respaldo de SQLite) en `backups/` junto a ella; conserva las últimas 3."""
     with connection():  # asegura que la BD y su esquema existan antes de copiarla
         pass
     source = database_path()
@@ -146,7 +154,12 @@ def backup_database() -> dict[str, Any]:
     finally:
         dst.close()
         src.close()
-    old = sorted(folder.glob("radar-*.db"))[:-BACKUPS_KEPT]
+    # Incluye los pre-schema-upgrade: con el patrón radar-* nunca se podaban y acumulaban GB.
+    backups = sorted(
+        [*folder.glob("radar-*.db"), *folder.glob("pre-schema-upgrade-*.db")],
+        key=lambda p: p.stat().st_mtime,
+    )
+    old = backups[:-BACKUPS_KEPT] if len(backups) > BACKUPS_KEPT else []
     for item in old:
         item.unlink()
     return {"backup": str(target), "size_mb": round(target.stat().st_size / 1e6, 1), "removed_old": len(old)}

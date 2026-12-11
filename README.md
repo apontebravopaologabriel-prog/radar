@@ -1,6 +1,6 @@
 # Radar
 
-Version 1.0.2 ([changelog](CHANGELOG.md)). Local-first career intelligence for the Peruvian job market (Lima first, then the rest of the country).
+Version 1.0.2. Local-first career intelligence for the Peruvian job market (Lima first, then the rest of the country).
 Radar collects job offers, normalizes and classifies them, scores them against your profile with traceable
 rules, and shows them on a map. An optional chat agent and an optional MCP server query the same data.
 
@@ -25,7 +25,7 @@ search -> normalize -> classify -> deduplicate -> observe -> store -> score -> e
 | Chat agent (optional, off by default) | Floating window (`Ctrl+J`) or pinned panel; uses your own LLM API key; every write needs your approval; offers in its answers link to the map detail. See [docs/agent.md](docs/agent.md) |
 | MCP server (optional) | Exposes the same tool registry to external agents. See [docs/mcp.md](docs/mcp.md) |
 | My CV (optional) | Review and edit factual profile data (`cv_master.json`) or import from PDF/DOCX. Analysis compares requirements across starred and submitted offers. See [docs/cv.md](docs/cv.md) |
-| Refresh & Import | Scheduled or in-app market pull across Computrabajo, Bumeran, Empleos Perú, and Indeed/LinkedIn (JobSpy). Single-URL instant import from the UI (`+ Agregar por link`) or agent (`/importar`). See [docs/operations.md](docs/operations.md) and [docs/data-sources.md](docs/data-sources.md) |
+| Refresh & Import | Scheduled or in-app market pull across Computrabajo, Bumeran, Empleos Perú, and Indeed/LinkedIn (JobSpy). Import a single offer URL with the desktop chat command `/importar` or the MCP tool `import_job_url`. See [docs/operations.md](docs/operations.md) and [docs/data-sources.md](docs/data-sources.md) |
 
 On desktop, **Filters → Market** switches Industrial/Systems without overwriting classifications.
 The market is saved automatically; both markets open with all areas, core and related roles from the

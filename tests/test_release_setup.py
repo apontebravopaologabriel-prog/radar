@@ -103,7 +103,7 @@ def test_native_source_does_not_require_node(monkeypatch):
 
     monkeypatch.delenv('RADAR_COMPUTRABAJO_COMMAND', raising=False)
     monkeypatch.delenv('RADAR_COMPUTRABAJO_TRANSPORT', raising=False)
-    monkeypatch.setattr(computrabajo_native, 'search', lambda *args: [])
+    monkeypatch.setattr(computrabajo_native, 'search', lambda *args, **kw: [])
     assert ComputrabajoSource().native
     assert ComputrabajoSource().search('analista', 'Lima') == []
 

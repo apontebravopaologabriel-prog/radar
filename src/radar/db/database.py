@@ -138,7 +138,7 @@ def _schema_section(start_marker: str, end_marker: str) -> str:
     return text[start : text.index(end_marker, start)]
 
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 def _relax_hidden_reason_check(conn: sqlite3.Connection) -> None:
@@ -216,7 +216,6 @@ def _ensure_runtime_schema(conn: sqlite3.Connection) -> None:
         conn.execute("CREATE TRIGGER IF NOT EXISTS agent_memories_ai AFTER INSERT ON agent_memories BEGIN INSERT INTO agent_memories_fts(rowid, topic_key, content) VALUES (new.rowid, new.topic_key, new.content); END")
         conn.execute("CREATE TRIGGER IF NOT EXISTS agent_memories_ad AFTER DELETE ON agent_memories BEGIN INSERT INTO agent_memories_fts(agent_memories_fts, rowid, topic_key, content) VALUES ('delete', old.rowid, old.topic_key, old.content); END")
         conn.execute("CREATE TRIGGER IF NOT EXISTS agent_memories_au AFTER UPDATE ON agent_memories BEGIN INSERT INTO agent_memories_fts(agent_memories_fts, rowid, topic_key, content) VALUES ('delete', old.rowid, old.topic_key, old.content); INSERT INTO agent_memories_fts(rowid, topic_key, content) VALUES (new.rowid, new.topic_key, new.content); END")
-        conn.executescript(_schema_section("-- CV Studio", "CREATE TABLE IF NOT EXISTS market_snapshots"))
         conn.executescript(_schema_section("-- Response-driven processes", "-- End response-driven processes"))
         process_columns = {row[1] for row in conn.execute("PRAGMA table_info(processes)")}
         if "archived_at" not in process_columns:
@@ -231,6 +230,10 @@ def _ensure_runtime_schema(conn: sqlite3.Connection) -> None:
                 FROM applications a JOIN jobs j ON j.id=a.job_id
                 LEFT JOIN companies c ON c.id=j.company_id
                 WHERE a.status IN ('responded','interview','offer') ORDER BY a.updated_at DESC""")
+        if current_version < 7:
+            from radar.agent.memory import migrate_legacy
+
+            migrate_legacy(conn)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     _relax_hidden_reason_check(conn)
     conn.execute(

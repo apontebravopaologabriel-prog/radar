@@ -5,13 +5,18 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from radar.careers import active_pack, load_pack
+
+if TYPE_CHECKING:
+    from radar.analysis import AnalysisScope
 
 
 @dataclass(frozen=True)
 class QueryContext:
     filters: tuple[tuple[str, str | int | float], ...]
+    analysis_scope: AnalysisScope | None = None
 
     def values(self):
         return dict(self.filters)
@@ -54,12 +59,25 @@ def resolve_context(values: dict, base: QueryContext | None = None) -> QueryCont
 
 
 def ui_context(context: dict | None) -> QueryContext | None:
-    filters = (context or {}).get("filters") or {}
+    context = context or {}
+    analysis = context.get("analysis")
+    if context.get("screen") == "analysis" and isinstance(analysis, dict) and isinstance(analysis.get("scope"), dict):
+        from radar.analysis import AnalysisScope
+
+        screen_scope = AnalysisScope.model_validate(analysis["scope"])
+        values = screen_scope.model_dump(include=FILTERS)
+        values["place"] = screen_scope.district or ""
+        radar = context.get("radar")
+        if screen_scope.radius_km is not None and isinstance(radar, dict):
+            values.update(near=radar.get("center") or "", radius_km=screen_scope.radius_km)
+        query = resolve_context(values)
+        return QueryContext(query.filters, screen_scope)
+    filters = context.get("filters") or {}
     if not isinstance(filters, dict) or not filters.get("market_id"):
         return None
-    geo = {"place": (context or {}).get("district") or ""}
-    radar = (context or {}).get("radar")
-    if (context or {}).get("mode") == "radar" and isinstance(radar, dict):
+    geo = {"place": context.get("district") or ""}
+    radar = context.get("radar")
+    if context.get("mode") == "radar" and isinstance(radar, dict):
         geo = {"place": "", "near": radar.get("center") or "", "radius_km": float(radar.get("radiusKm", 5))}
     return resolve_context({"max_age_days": 7, **geo, **filters})
 

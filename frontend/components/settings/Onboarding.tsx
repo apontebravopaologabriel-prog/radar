@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, type Career } from "../../lib/mobile-api";
+import { api, type Career } from "../../lib/desktop-api";
 import { setupApi } from "../../lib/setup-api";
 import CvImportPanel from "../CvImportPanel";
 import RefreshPanel from "./RefreshPanel";

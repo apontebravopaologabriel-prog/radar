@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, streamChat, type AgentContext, type Mention, type AgentSettings, type ApiContentPart, type ApiMessage, type ConversationInfo, type PendingAction } from "../../lib/mobile-api";
+import { api, streamChat, type AgentContext, type Mention, type AgentSettings, type ApiContentPart, type ApiMessage, type ConversationInfo, type PendingAction } from "../../lib/desktop-api";
 
 export type PastedBlock = { id: number; lines: number; chars: number; text: string };
 export type AttachedImage = { id: number; dataUrl: string; width: number; height: number; name?: string };
@@ -47,7 +47,7 @@ const writeActiveConversation = (value: string | null) => {
 /** Peso aproximado del prompt de sistema y las definiciones de herramientas (medido con DeepSeek). */
 export const BASE_PROMPT_TOKENS = 2800;
 
-/** Estado y acciones del chat del agente, compartidos por la app móvil y la ventana de escritorio.
+/** Estado y acciones del chat del agente, para la ventana de escritorio.
  *  La conversación se guarda en la base local del usuario (no en el navegador). */
 export type ContextMode = "off" | "selection" | "full";
 const CONTEXT_MODES: ContextMode[] = ["off", "selection", "full"];
@@ -234,7 +234,10 @@ export function useAgentChat(onError: (e: unknown) => void, context?: AgentConte
           if (auto.length) autoApprove.current(auto, manual.length === 0, hist);
         }
         else if (event.type === "error") { failed = true; setLines((p) => [...p, { kind: "error", text: event.message }]); }
-        else if (event.type === "done" && current) { push({ role: "assistant", content: current }); current = ""; currentReasoning = ""; }
+        else if (event.type === "done" && current) {
+          push({ role: "assistant", content: current, ...(currentReasoning ? { reasoning_content: currentReasoning } : {}) });
+          current = ""; currentReasoning = "";
+        }
       }, abort.current.signal, mentions.length ? { ...scopeContext(context, contextMode), mentions } : scopeContext(context, contextMode), planning, usageRef.current.context);
     } catch (error) { if ((error as Error).name !== "AbortError") reportError(error); }
     finally {

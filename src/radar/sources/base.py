@@ -10,5 +10,10 @@ class JobSource(Protocol):
     name: str
 
     def search(
-        self, query: str, location: str | None = None, limit: int = 25
+        self,
+        query: str,
+        location: str | None = None,
+        limit: int = 25,
+        hours_old: int | None = None,
+        offset: int = 0,
     ) -> Iterable[RawJob]: ...

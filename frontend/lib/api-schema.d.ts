@@ -725,10 +725,20 @@ export interface components {
             finished_at: number | null;
             /** Market Ids */
             market_ids?: string[];
+            /**
+             * Mode
+             * @default focused
+             */
+            mode?: string;
             /** Running */
             running: boolean;
             /** Started At */
             started_at: number | null;
+            /**
+             * Status
+             * @default idle
+             */
+            status?: string;
             /** Total */
             total: number;
         };
@@ -1320,7 +1330,9 @@ export interface operations {
     };
     create_process_api_processes_post: {
         parameters: {
-            query?: never;
+            query?: {
+                sync_application?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1353,7 +1365,9 @@ export interface operations {
     };
     update_process_api_processes__process_id__put: {
         parameters: {
-            query?: never;
+            query?: {
+                sync_application?: boolean;
+            };
             header?: never;
             path: {
                 process_id: string;

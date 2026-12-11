@@ -37,6 +37,7 @@ No external service is needed. SQLite is created on first use.
 | `RADAR_MAX_AGE_DAYS` | `10` | Freshness window of the refresh script |
 | `RADAR_STALE_AFTER_DAYS` | `45` | Days unseen before an offer is deactivated |
 | `RADAR_LIVENESS_CHECK_LIMIT` | `150` | URLs visited per refresh to detect closed offers |
+| `RADAR_LIMA_LIMIT` / `RADAR_CITY_LIMIT` | `50` / `25` | Per-step result limits (LinkedIn uses half the Lima limit) |
 | `RADAR_CITIES` | empty (Lima only) | Comma list of extra cities for the refresh, e.g. `Arequipa,Trujillo` |
 | `RADAR_MCP_TRANSPORT` | `stdio` | MCP transport |
 
@@ -108,7 +109,7 @@ Profile and the agent edit the same data (see [cv.md](cv.md#profile-editing)).
 | `radar expire-stale --days 45` | Deactivate offers no source has seen in N days (history stays) |
 | `radar check-applications --limit 150 --recheck-after-days 3` | Visit active URLs; 404/410 → `closed`; 401/403 (anti-bot) → `unknown`, never assumed closed. Reliable mainly for LinkedIn |
 | `radar market-snapshot` | Store dated market totals, areas and skills |
-| `radar backup` | Consistent copy (SQLite backup API) in `backups/`, keeps the last 5 |
+| `radar backup` | Consistent copy (SQLite backup API) in `backups/`, keeps the last 3 |
 | `radar skill export --out docs/skills` | Regenerate the agent skill |
 
 The agent offers the same through `run_maintenance(task)` (closed list: `backup`, `repair_data`, `expire_stale`,
@@ -121,8 +122,7 @@ integrity, offers by tier, last capture and timer.
 `radar-app` (or `python -m radar.app`) starts the API, opens the interface in its own window when `pywebview` is
 installed (WebView2 on Windows) or in the default browser otherwise, and runs the in-process scheduler. If Radar is
 already running on the port it only opens the window. `radar-app --smoke` starts on a free port, checks health, the
-frontend and the MCP tools, and exits (used by the release CI). The Windows installer is described in
-[packaging.md](packaging.md).
+frontend and the MCP tools, and exits.
 
 ## Scheduled refresh
 
@@ -191,12 +191,29 @@ city or department centroids, so an offer in an Arequipa district is placed at A
 background (several minutes); `get_refresh_status()` reports progress. JobSpy gets "District, Lima"; for
 Computrabajo the district is appended to the keyword, so the result is biased, not limited, to the place.
 
+### One-off exhaustive capture from chat
+
+Ask the internal agent for an "ingesta exhaustiva". It proposes `exhaustive_market_capture` for confirmation,
+then runs the normal capture pipeline in the background using all configured markets (or the active market if none
+are configured), every pack query, a 10-day freshness window, and up to 100 results per Lima search (Indeed and
+LinkedIn use 100 and 50 respectively; extra-city limits are 50 and 25). JobSpy page rotation is disabled for that run.
+It can take over an hour, depending on the number of queries
+and source response times. `get_refresh_status` reports completed searches, new offers, current search and errors.
+It also runs the usual quality checks, market snapshot and local backup. This one-off run does not change the timer,
+configured markets, normal limits or future rotation. The chat uses tokens to understand the request and request
+confirmation; downloading, parsing and storing offers happens locally and does not consume LLM tokens.
+
 ## Desktop launcher
 
 `scripts/radar-launch.sh` (Linux only; on other systems use `radar-app` or the installer) (the `Radar` entry in the system menu): builds `frontend/out` if missing, starts the
 API if it is not running (and restarts it when any `src/radar/**/*.py` is newer than the process), and opens
 `http://127.0.0.1:8100/radar` as a standalone Chromium app (`--app`, separate profile in
-`~/.local/state/radar/chromium`). The API stays up when the window closes. Logs: `launcher.log`, `api.log`,
+`~/.local/state/radar/chromium`). The launcher runs the real Chromium binary directly
+(`/usr/lib/chromium/chromium` when present) with GPU rasterization on, bypassing the Arch launcher's
+`~/.config/chromium-flags.conf`: its `--disable-gpu` (common on NVIDIA setups) leaves no WebGL2, so
+MapLibre never starts and the map renders blank — and forcing SwiftShader instead renders it on
+the CPU at over 200 % of one core. Measured on an RTX 3050: real GPU ≈160 fps at idle, SwiftShader
+≈60 fps. The API stays up when the window closes. Logs: `launcher.log`, `api.log`,
 `frontend.log` in `~/.local/state/radar/`.
 
 Manual API restart (new routes return 404 until then; also reload external MCP servers to see new tools):
@@ -217,11 +234,11 @@ way to remove an offer from the map; it asks no reason. The archive tab restores
 an archived offer stays out of the active listings, ★ favorites and the `Comparing ★` selection until it is
 restored. `jobs` is never modified.
 
-## Remote access (phone)
+## Remote desktop access
 
-Radar is local; the phone must reach the PC, which must be on.
+To open the Radar interface from another computer, keep the Radar host on and reachable over a private network.
 
-1. Install Tailscale on the PC and the phone (or use a Cloudflare tunnel).
+1. Install Tailscale on both computers (or use a Cloudflare tunnel).
 2. Set a long unique key and bind the API only to the private interface:
 
    ```bash
@@ -229,22 +246,20 @@ Radar is local; the phone must reach the PC, which must be on.
    RADAR_API_HOST=<tailscale-ip-of-the-pc> .venv/bin/radar-api
    ```
 
-3. Open `http://<tailscale-ip>:8100/radar` on the phone (the desktop interface; the mobile PWA was archived). The session cookie
+3. Open `http://<tailscale-ip>:8100/radar` in the remote desktop browser. The session cookie
    is `Secure` only over HTTPS; `tailscale serve` provides HTTPS.
 
 Without `RADAR_ACCESS_TOKEN` there is no authentication: never expose the API beyond `127.0.0.1` that way, and
 never bind `0.0.0.0` on a network you do not control. With the token set, both `/radar` and `/ajustes` show a login
 screen. `RADAR_API_HOST` is added to the accepted `Host` names automatically; add other names (for example a
-`tailscale serve` hostname) with `RADAR_ALLOWED_HOSTS`. See [security.md](security.md). Remote access from a phone is
-unsupported and untested.
+`tailscale serve` hostname) with `RADAR_ALLOWED_HOSTS`. See [security.md](security.md).
 
 ## Agent configuration
 
 Settings → Agent: provider, model, reasoning effort, API key, monthly token cap, context window, read-only.
 The key is stored in `secrets.json` (`0600`), never in the database or the browser. Usage is counted in
 `agent_usage` and the chat stops at the cap. DeepSeek model ids: `deepseek-flash` (V4.1 Flash) and
-`deepseek-v4-pro`; `deepseek-v4-flash` is a legacy alias shown only if already stored. UI and commands:
-[agent.md](agent.md).
+`deepseek-v4-pro`; `deepseek-v4-flash` is a legacy alias shown only if already stored. Flash uses low reasoning when set to Auto. Set the effort explicitly in Settings or with `/effort` for a different behavior. See [agent.md](agent.md).
 
 ## What to back up, and where
 
@@ -258,7 +273,7 @@ Everything personal lives outside the repository (and must stay out), in the dat
 | `secrets.json` (provider keys) | **No.** Keys are re-enterable; keeping them out of copies avoids leaking them |
 | `backups/`, old `*.bak*` copies | These are the copies, not originals; prune the old manual ones |
 
-`radar backup` (also the last step of every refresh) writes a consistent copy to `backups/` and keeps the last 5. That
+`radar backup` (also the last step of every refresh) writes a consistent copy to `backups/` and keeps the last 3. That
 folder is on the **same disk**, so it protects against mistakes, not against losing the machine. For a real backup copy
 `backups/` plus the CV files to another place: an external drive, or a cloud folder through an encrypted remote
 (`rclone` with a `crypt` remote) because the data is personal. A mirror of `~/Documents` does not include this folder. The
@@ -289,4 +304,4 @@ Scheduled capture now includes JobSpy (configured sites), Computrabajo, Bumeran 
 
 ## Three-market refresh coverage
 
-Manual refresh now combines broad market queries and the short career queries, deduplicates shared searches, and alternates selected packs before advancing. The default request limit is 50 per source/search, matching the adapter cap; this is a requested maximum, not a guarantee that a portal returns 50 or supports pagination. Todos los mercados explicitly includes Industrial, Systems/Software and Mechanical; selection no longer depends on the word experimental in display names. Sources, dates, classification and admission rules still bound the useful sample. Broader refreshes take longer; progress remains visible and the UI stays usable.
+Manual refresh now combines broad market queries and the short career queries, deduplicates shared searches, and alternates selected packs before advancing. The default request limit is 50 per source/search, matching the adapter cap; this is a requested maximum, not a guarantee that a portal returns 50 or supports pagination. Todos los mercados includes every market listed in the selector, including Industrial, Systems/Software and Mechanical when available; selection no longer depends on the word experimental in display names. Sources, dates, classification and admission rules still bound the useful sample. Broader refreshes take longer; progress remains visible and the UI stays usable.

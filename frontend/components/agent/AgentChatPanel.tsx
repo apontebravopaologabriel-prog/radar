@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useEffect, useRef, useState } from "react";
-import { api, type AgentContext, type AgentSettings, type Doctor, type Mention } from "../../lib/mobile-api";
+import { api, type AgentContext, type AgentSettings, type Doctor, type Mention } from "../../lib/desktop-api";
 import { SHORTCUTS, findCommand, matchCommands } from "./commands";
 import ConfigPicker from "./ConfigPicker";
 import Markdown from "./Markdown";
@@ -373,7 +373,8 @@ export default function AgentChatPanel({ chat, onSettings, dock, onClose }: { ch
       // Atajo de memoria: "# prefiero híbrido" lo recuerda en cada conversación.
       addLocal(text, "user");
       const note = text.replace(/^#+\s*/, "").trim();
-      try { const { items } = await import("../../lib/mobile-api").then((m) => m.api.memory()); await import("../../lib/mobile-api").then((m) => m.api.setMemory([...items, note])); addLocal(`Anotado: _${note}_`); }
+      if (!note) return;
+      try { await api.addMemory(note); addLocal(`Anotado: _${note}_`); }
       catch (error) { addLocal(error instanceof Error ? error.message : "No se pudo guardar.", "error"); }
       return;
     }

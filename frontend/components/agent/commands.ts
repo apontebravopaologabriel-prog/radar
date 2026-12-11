@@ -1,5 +1,5 @@
 import { fetchProcesses, STAGES } from "../../lib/processes-api";
-import { api, type ConversationInfo } from "../../lib/mobile-api";
+import { api, type ConversationInfo } from "../../lib/desktop-api";
 import { startRefresh } from "../../lib/refresh-api";
 import { BASE_PROMPT_TOKENS } from "./useAgentChat";
 
@@ -204,22 +204,23 @@ export const COMMANDS: Command[] = [
     } },
   { name: "memory", aliases: ["memoria"], args: "[add <texto> | rm <n> | clear]", hint: "Preferencias que el agente recuerda (también: # texto)", kind: "local", run: async (args) => {
       const [verb, ...rest] = args.trim().split(/\s+/);
-      const items = (await api.memory()).items;
       if (verb === "add" || verb === "+") {
         const text = rest.join(" ").trim();
         if (!text) return "Escribe qué recordar: `/memory add busco solo híbrido`.";
-        await api.setMemory([...items, text]);
+        await api.addMemory(text);
         return `Anotado: _${text}_`;
       }
+      if (verb === "clear") { await api.clearManualMemory(); return "Memoria manual vaciada."; }
+      const { memories } = await api.memories();
       if (verb === "rm" || verb === "del") {
         const n = Number(rest[0]);
-        if (!items[n - 1]) return "Ese número no existe; usa `/memory` para verlas.";
-        await api.setMemory(items.filter((_, i) => i !== n - 1));
-        return `Olvidado: _${items[n - 1]}_`;
+        const item = memories[n - 1];
+        if (!item) return "Ese número no existe; usa `/memory` para verlas.";
+        await api.deleteMemory(item.topic_key);
+        return `Olvidado: _${item.content}_`;
       }
-      if (verb === "clear") { await api.setMemory([]); return "Memoria vaciada."; }
-      if (!items.length) return "Sin preferencias guardadas. Añade una con `/memory add …` o escribe `# …`.";
-      return ["El agente tiene en cuenta esto en cada conversación:", "", ...items.map((m, i) => `${i + 1}. ${m}`)].join("\n");
+      if (!memories.length) return "Sin preferencias guardadas. Añade una con `/memory add …` o escribe `# …`.";
+      return ["El agente tiene en cuenta esto en cada conversación:", "", ...memories.map((m, i) => `${i + 1}. ${m.content}`)].join("\n");
     } },
   { name: "export", hint: "Descarga la conversación en Markdown", kind: "local", run: async (_a, ctx) => {
       const text = ctx.transcript();

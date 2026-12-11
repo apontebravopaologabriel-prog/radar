@@ -40,7 +40,7 @@ Command (adjust the path to your installation): `/path/to/Radar/.venv/bin/radar-
 }
 ```
 
-The process needs read/write access to the SQLite file and its folder (target CVs, `cv_master.json`).
+The process needs read/write access to the SQLite file and its folder (including `cv_master.json`).
 
 | Client | Setup |
 | --- | --- |
@@ -62,7 +62,7 @@ changes on its next refresh (roughly one second while visible). The client still
 
 ## What it publishes
 
-- **Tools:** the registry. Group overview in [agent.md](agent.md#tools-62-in-the-registry-49-in-the-chat-20-that-write).
+- **Tools:** the registry. Group overview in [agent.md](agent.md#tool-catalog).
 - **Resources:** `radar://topics`, `radar://help/{topic}`, `radar://schema`.
 - **Prompts:** `configurar_radar`, `analizar_mercado`, `plan_de_aprendizaje`.
 - **Transport:** stdio by default (`RADAR_MCP_TRANSPORT`).
@@ -73,16 +73,15 @@ Same registry and same functions, with these differences:
 
 | | In-app agent | MCP server |
 | --- | --- | --- |
-| Tools | ~40 (with on-demand groups) | **19 curated tools (`MCP_TOOLS`)**: focused on 1-call War-Room (`get_interview_dossier`), offer triage (`get_today_feed`, `search_saved_jobs`, `find_jobs_near`, `get_job_details`, `compare_jobs`), tracking (`track_job_application`, `favorite_job`, `list_job_applications`, `import_job_url`), CV & profile (`get_my_cv`, `update_cv`, `update_profile_fields`), market analytics (`get_market_breakdown`, `get_skill_demand`, `get_salary_stats`, `get_place_profile`, `run_readonly_sql`) and `health`. UI-coupled tools (`get_help`, `get_setup_status`, chat memory) and duplicate aliases (`explain_job_fit`, `get_user_profile`, `plan_learning`) are omitted to maximize tool-selection accuracy and minimize round-trips |
+| Tools | 38 (with on-demand groups) | **19 curated tools (`MCP_TOOLS`)**: focused on 1-call War-Room (`get_interview_dossier`), offer triage (`get_today_feed`, `search_saved_jobs`, `find_jobs_near`, `get_job_details`, `compare_jobs`), tracking (`track_job_application`, `favorite_job`, `list_job_applications`, `import_job_url`), CV & profile (`get_my_cv`, `update_cv`, `update_profile_fields`), market analytics (`get_market_breakdown`, `get_skill_demand`, `get_salary_stats`, `get_place_profile`, `run_readonly_sql`) and `health`. UI-coupled tools (`get_help`, `get_setup_status`, chat memory) and overlapping tools (`get_user_profile`, `plan_learning`) are omitted to maximize tool-selection accuracy and minimize round-trips |
 | Not exposed in either | `ingest_jobs`, `capture_market_history`, `update_profile` (writes that skip the confirmation card; CLI and onboarding only) | |
 | Writes | Always a confirmation card; none in plan or read-only mode | **Run directly**, with no card. Only Radar's read-only setting (`agent_read_only`) blocks them, plus whatever approval the client asks for |
 | Tool loading | `cv`, `perfil`, `sistema` groups load on demand | All tools visible at once (heavier for the client's context) |
 | Rules and persona | System prompt, persona, memory, screen context, auto-compaction | None: the client needs the generated skill (`docs/skills/radar/SKILL.md`) |
 | Extras | — | Resources and prompts |
 
-Write tools exposed through MCP: `update_cv`, `update_profile_fields`, `favorite_job`, `track_job_application`,
-`record_career_event`, `remember_user`, `set_career_track`, `create_career_pack`, `set_refresh_schedule`, `run_maintenance`,
-`set_score_weights`, `reclassify_jobs`, `refresh_market`. Turn on Radar's read-only mode, or make the
+Write tools exposed through MCP are `update_cv`, `update_profile_fields`, `favorite_job`,
+`track_job_application` and `import_job_url`. Turn on Radar's read-only mode, or make the
 client ask before each call, when connecting an agent you do not fully trust.
 
 ## Tools worth knowing
@@ -90,11 +89,7 @@ client ask before each call, when connecting an agent you do not fully trust.
 | Tool | Notes |
 | --- | --- |
 | `health()` | Availability check; changes nothing |
-| `get_market_summary()` | Active total, primary areas, frequent skills |
-| `list_recommended_jobs(limit=10, max_age_days=14)` | Active, dated, within range, with link, date, mode, sector, salary, hours; needs a profile. LinkedIn offers additionally need `application_status=open` and a recent check |
-| `get_job_history(job_id, limit=20)` | Time series of one offer |
-| `resolve_nearest_districts(reference, limit=3)` | Closest Lima districts by approximate centroid distance |
-| `get_interview_dossier(query_or_job_id)` | Single-call interview prep dossier (searches active, applied and hidden offers up to 365 days; returns offer details, fit, deterministic baseline gap and `cv_master.json`) |
+| `get_interview_dossier(query_or_job_id)` | Single-call interview prep dossier (searches saved offers by ID or text, including historical ones. Returns `job` with fit, `baseline`, `readiness`, the full factual profile in `real_cv` and `other_matches`) |
 
 `search_saved_jobs(limit, seniority, area, max_age_days=14, search, sector, exclude_sector)` excludes hidden
 offers and returns a description excerpt. `run_readonly_sql` accepts only a single `SELECT`/`WITH` (max 50 rows).
@@ -103,6 +98,6 @@ LinkedIn, Bumeran, Laborum and Empleos Perú enter through CSV/JSON import, neve
 ## Policy for external agents
 
 An external agent must: declare source and filters, distinguish `NULL` from confirmed data, respect scores and
-evidence, and ask the person before writing (profile, CV, timer, maintenance, reclassification, weights). There
+evidence, and ask the person before writing profile, CV or tracking data, or importing an offer. There
 are no tools to apply to jobs or send messages. Do not expose the stdio server over a network without
 authentication.

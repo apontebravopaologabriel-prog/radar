@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { api, type Career } from "../../lib/mobile-api";
+import { api, type Career } from "../../lib/desktop-api";
 
 const EXAMPLE = "Emergencias: triaje, urgencias\nCuidados intensivos: uci, ventilación";
 

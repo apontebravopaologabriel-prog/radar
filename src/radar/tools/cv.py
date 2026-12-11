@@ -48,11 +48,9 @@ def resolve_nearest_districts(reference: str, limit: int = 3) -> dict:
 
 @tool(chat=False)
 def get_interview_dossier(query_or_job_id: str) -> dict:
-    """Dossier completo en 1 sola llamada para preparar entrevistas o narrativa en Markdown: busca la oferta por ID o
-    texto (incluyendo automáticamente ofertas ya postuladas `applied`, en entrevista o históricas de hasta 365 días) y
-    devuelve la descripción completa guardada, tu seguimiento (`your_tracking`), el puntaje y desglose de encaje (`fit`),
-    la brecha determinista (`baseline` y `readiness`), la selección de balas relevantes de tu CV (`cv_selection`) y tu
-    `cv_master` real completo."""
+    """Prepara una entrevista con una oferta guardada, por ID o texto, incluidas las históricas.
+    Devuelve ficha y encaje en job, brechas en baseline, readiness, el CV factual en real_cv
+    y coincidencias alternativas en other_matches."""
     from radar import insights
     from radar.db.database import connection
 

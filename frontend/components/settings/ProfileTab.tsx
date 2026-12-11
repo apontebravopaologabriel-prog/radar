@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Career, type MeProfile } from "../../lib/mobile-api";
+import { api, type Career, type MeProfile } from "../../lib/desktop-api";
 
 const LEVELS = [["basic", "Básico"], ["intermediate", "Medio"], ["advanced", "Alto"]] as const;
 const LEVEL_LABEL: Record<string, string> = { basic: "Básico", intermediate: "Medio", advanced: "Alto", none: "—" };

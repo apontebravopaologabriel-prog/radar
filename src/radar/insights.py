@@ -115,19 +115,6 @@ def _fit(job_id: str, profile_id: str) -> dict[str, Any] | None:
     }
 
 
-def explain_fit(job_id: str) -> dict[str, Any]:
-    """Desglose del puntaje de encaje de una oferta: qué dimensión aporta cuánto y por qué."""
-    profile = get_profile()
-    if not profile:
-        raise ValueError("Configura tu perfil para calcular el encaje.")
-    fit = _fit(job_id, profile["id"])
-    if fit is None:
-        raise ValueError("Esa oferta no tiene puntaje calculado para tu perfil.")
-    from radar.careers import active_pack
-
-    return {"job_id": job_id, **fit, "score_scope": {"type": "reference_career", "market_id": active_pack().id}}
-
-
 def compare(job_ids: list[str]) -> dict[str, Any]:
     if not 2 <= len(job_ids) <= 4:
         raise ValueError("Compara entre 2 y 4 ofertas.")
@@ -136,11 +123,13 @@ def compare(job_ids: list[str]) -> dict[str, Any]:
     rows = []
     for index, job in enumerate(jobs):
         others = set().union(*(s for i, s in enumerate(skill_sets) if i != index))
+        fit = job["fit"] if job["fit"] and not job["fit"].get("stale") else {}
         rows.append({
             **{k: job[k] for k in ("id", "title", "company", "place", "seniority", "work_mode", "salary", "area", "url")},
-            "fit_total": (job["fit"] or {}).get("total") if not (job["fit"] or {}).get("stale") else None,
-            "fit_assessment": (job["fit"] or {}).get("assessment"),
-            "missing_skills": (job["fit"] or {}).get("missing_skills", []),
+            "fit_total": fit.get("total"),
+            "fit_assessment": fit.get("assessment"),
+            "fit_scope": fit.get("scope"),
+            "missing_skills": fit.get("missing_skills", []),
             "only_here": sorted(skill_sets[index] - others),
         })
     return {"jobs": rows, "common_skills": sorted(set.intersection(*skill_sets))}
@@ -334,7 +323,7 @@ def learning_plan(limit: int = 5) -> dict[str, Any]:
 
 
 def readonly_sql(sql: str, max_rows: int = 50) -> dict[str, Any]:
-    """SQL de solo lectura (SELECT/WITH) con tope de filas y tiempo. Usa get_data_schema antes."""
+    """SQL de solo lectura (SELECT/WITH) con tope de filas y tiempo. Los errores incluyen el esquema."""
     try:
         return run_readonly_query(sql, max_rows=min(max_rows, 50))
     except (QueryError, QueryTimeout) as exc:

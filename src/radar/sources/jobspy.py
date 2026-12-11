@@ -62,7 +62,10 @@ class JobSpySource:
             return [site for site in self.sites if site != "linkedin"]
         return self.sites
 
-    def search(self, query: str, location: str | None = None, limit: int = 25) -> list[RawJob]:
+    def search(
+        self, query: str, location: str | None = None, limit: int = 25,
+        hours_old: int | None = None, offset: int = 0,
+    ) -> list[RawJob]:
         try:
             from jobspy import scrape_jobs
         except ImportError as exc:
@@ -74,13 +77,16 @@ class JobSpySource:
         watcher = _RateLimitWatcher()
         logging.getLogger("jobspy").addHandler(watcher)
         try:
-            return self._search(scrape_jobs, sites, query, place, limit)
+            return self._search(scrape_jobs, sites, query, place, limit, hours_old=hours_old, offset=offset)
         finally:
             logging.getLogger("jobspy").removeHandler(watcher)
             if watcher.hit:
                 _mark_linkedin_blocked()
 
-    def _search(self, scrape_jobs, sites: list[str], query: str, place: str, limit: int) -> list[RawJob]:
+    def _search(
+        self, scrape_jobs, sites: list[str], query: str, place: str, limit: int,
+        hours_old: int | None = None, offset: int = 0,
+    ) -> list[RawJob]:
         kwargs: dict[str, Any] = {
             "search_term": query,
             "location": place,
@@ -90,6 +96,13 @@ class JobSpySource:
             "linkedin_fetch_description": "linkedin" in sites,
             "verbose": 0,
         }
+        # Sin hours_old, Indeed devuelve sobre todo reposteos viejos que el filtro de
+        # frescura descarta tras gastar la cuota (medido: 2/10 útiles frente a 10/10).
+        # Nunca combinarlo con job_type/is_remote/easy_apply: JobSpy los declara excluyentes.
+        if hours_old:
+            kwargs["hours_old"] = int(hours_old)
+        if offset:
+            kwargs["offset"] = int(offset)
         if "google" in sites:
             kwargs["google_search_term"] = f"{query} empleos en {place}, Perú"
         try:

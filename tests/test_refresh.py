@@ -49,7 +49,7 @@ def test_refresh_runs_steps_collects_errors_and_allows_one_at_a_time(monkeypatch
         def __init__(self, name):
             self.name = name
 
-        def search(self, query, location, limit):
+        def search(self, query, location, limit, **_kw):
             calls.append((self.name, query, location, limit))
             if self.name == "computrabajo":
                 searching.set()
@@ -59,7 +59,7 @@ def test_refresh_runs_steps_collects_errors_and_allows_one_at_a_time(monkeypatch
                            location=location, description="Power BI", published_at=datetime.now(UTC))]
 
     monkeypatch.setattr("radar.source_fetch.fetch_jobs",
-                        lambda source, query, location, limit, timeout: SimulatedSource(source).search(query, location, limit))
+                        lambda source, query, location, limit, timeout, **_kw: SimulatedSource(source).search(query, location, limit))
     api = TestClient(app)
     assert "market_ids" not in api.get("/api/refresh/status").json()
     assert api.post("/api/refresh", json={"limit": 51}).status_code == 422

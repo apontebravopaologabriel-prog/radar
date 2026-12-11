@@ -28,7 +28,7 @@ from radar.settings import get_setting, set_setting
 from radar.tools.registry import tool
 
 
-@tool()
+@tool(chat=False)
 def get_user_profile() -> dict:
     """Devuelve el perfil separado de las estadísticas del mercado."""
     return {"profile": get_profile()}
@@ -245,7 +245,7 @@ def set_career_track(career_id: str) -> dict:
     return {"active": pack.id, "name": pack.name}
 
 
-@tool(write=True)
+@tool(write=True, chat=False)
 def create_career_pack(
     name: str,
     areas: dict[str, list[str]],
