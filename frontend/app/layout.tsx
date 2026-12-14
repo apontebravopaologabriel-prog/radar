@@ -14,11 +14,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, them
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="es" suppressHydrationWarning>
-      <head>
-        {/* Aplica el modo rendimiento antes de pintar para evitar el parpadeo de efectos. */}
-        <script dangerouslySetInnerHTML={{ __html: 'try{if(localStorage.getItem("radar.perf")==="lite")document.documentElement.dataset.perf="lite"}catch(e){}' }} />
-      </head>
+    <html lang="es">
       <body>{children}<ProcessContactDialog /></body>
     </html>
   );

@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+MONTHLY_SALARY_PERIODS = ("month", "monthly", "mes", "mensual", "mensuales")
+
 
 @dataclass(frozen=True, slots=True)
 class SalaryInfo:

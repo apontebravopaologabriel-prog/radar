@@ -9,31 +9,38 @@ def _db(tmp_path, monkeypatch):
     monkeypatch.setenv("RADAR_DB_PATH", str(tmp_path / "radar.db"))
 
 
-def test_mcp_exposes_the_curated_minimal_surface_minus_unconfirmed_writes():
+def _mcp_instance():
+    mcp = server.FastMCP("radar-test")
+    server._register_tools(mcp)
+    return mcp
+
+
+def test_mcp_default_is_curated_read_only_and_sql_is_opt_in(monkeypatch):
     import asyncio
 
-    exposed = {t.name for t in asyncio.run(server.mcp.list_tools())}
-    risky = {n for n, t in tools.REGISTRY.items() if t.write and not t.chat}
-    assert risky  # si esto queda vacío, el resto del test no prueba nada
-    assert exposed == tools.MCP_TOOLS
-    assert "get_screen_analysis" not in exposed
-    assert not tools.REGISTRY["get_screen_analysis"].write
-    assert not (exposed & risky)
-    # Cohesión: herramientas núcleo están presentes y las acopladas a la UI/duplicadas quedan fuera del MCP
-    assert {"get_interview_dossier", "search_saved_jobs", "get_my_cv", "track_job_application", "run_readonly_sql"} <= exposed
-    assert not ({"get_help", "get_setup_status", "build_cv", "explain_job_fit", "get_user_memory", "cv_doc_propose"} & exposed)
+    monkeypatch.delenv("RADAR_MCP_ALLOW_WRITES", raising=False)
+    monkeypatch.delenv("RADAR_MCP_ALLOW_SQL", raising=False)
+    exposed = {t.name for t in asyncio.run(_mcp_instance().list_tools())}
+    assert exposed == {t.name for t in tools.mcp_tools() if not t.write and t.name != "run_readonly_sql"}
+    assert {"get_interview_dossier", "search_saved_jobs", "get_my_cv"} <= exposed
+    assert not ({"get_help", "get_screen_analysis", "get_user_memory", "track_job_application"} & exposed)
+    monkeypatch.setenv("RADAR_MCP_ALLOW_SQL", "1")
+    assert {t.name for t in asyncio.run(_mcp_instance().list_tools())} == exposed | {"run_readonly_sql"}
 
 
-def test_mcp_write_tools_respect_read_only():
+def test_mcp_write_tools_require_their_own_permission(monkeypatch):
     from radar.settings import set_setting
 
+    monkeypatch.setenv("RADAR_MCP_ALLOW_WRITES", "1")
+    mcp = _mcp_instance()
+    assert "update_cv" in mcp._tool_manager._tools
     job_id = _seed_market()[0]["id"]
-    fn = server.mcp._tool_manager._tools["favorite_job"].fn
-    set_setting("agent_read_only", "1")
+    fn = mcp._tool_manager._tools["favorite_job"].fn
+    set_setting("agent_read_only", "1")  # Internal chat settings don't control this MCP process.
+    fn(job_id=job_id, favorite=True)
+    monkeypatch.delenv("RADAR_MCP_ALLOW_WRITES")
     with pytest.raises(ValueError, match="solo lectura"):
-        fn(job_id=job_id, favorite=True)
-    set_setting("agent_read_only", None)
-    fn(job_id=job_id, favorite=True)  # sin el ajuste, escribe normalmente
+        fn(job_id=job_id, favorite=False)
 
 
 def test_write_tools_are_classified_and_chat_excludes_risky_ones():
@@ -46,7 +53,8 @@ def test_write_tools_are_classified_and_chat_excludes_risky_ones():
     assert not (chat & (removed | {"ingest_jobs"}))
     assert not (removed & tools.MCP_TOOLS)
     assert not (removed & {name for _, names in tools.TOOL_GROUPS.values() for name in names})
-    assert {"get_my_profile", "run_readonly_sql", "get_screen_analysis"} <= chat
+    assert {"get_my_profile", "get_screen_analysis"} <= chat
+    assert not ({"run_readonly_sql", "update_cv", "import_job_url"} & chat)
 
 
 def test_schemas_derive_from_signatures():
@@ -198,7 +206,7 @@ def test_readonly_sql_is_bounded_and_rejects_writes():
         tools.run_readonly_sql("DELETE FROM jobs")
     with pytest.raises(ValueError):
         tools.run_readonly_sql("SELECT 1; DROP TABLE jobs")
-    assert tools.REGISTRY["run_readonly_sql"].chat and not tools.REGISTRY["run_readonly_sql"].write
+    assert not tools.REGISTRY["run_readonly_sql"].chat and not tools.REGISTRY["run_readonly_sql"].write
 
 
 def test_mcp_exposes_resources_prompts_and_skill_export(tmp_path):
@@ -615,6 +623,24 @@ def test_import_job_url_extracts_json_ld_and_tracks_application(monkeypatch):
     assert payload["company"] == "Ransa"
     assert payload["application_status"] == "saved"
 
+    # The link form can save a favorite without tracking it, then record a submission.
+    other_url = "https://example.com/jobs/unique-offer"
+    saved = api.post("/api/jobs/import-url", json={"url": other_url, "title": "Analista de Inventarios", "favorite": True})
+    assert saved.status_code == 200
+    assert saved.json()["is_favorite"] is True
+    assert saved.json()["application_status"] is None
+    applied = api.post("/api/jobs/import-url", json={"url": other_url, "application_status": "applied"})
+    assert applied.status_code == 200
+    assert applied.json()["job_id"] == saved.json()["job_id"]
+    assert applied.json()["application_status"] == "applied"
+
+    repeated = api.post("/api/jobs/import-url", json={
+        "url": "https://pe.computrabajo.com/trabajo-de-practicante-pre-de#F80A7C8E2B149A0561373E686DCF3405",
+        "application_status": "applied",
+    })
+    assert repeated.status_code == 200
+    assert repeated.json()["application_status"] == "interview"
+
 
 def test_search_saved_jobs_and_recommendations_exclude_applied_and_hidden_by_default():
     jobs = _seed_market()
@@ -687,12 +713,13 @@ def test_get_interview_dossier_finds_applied_offers_in_one_call(tmp_path, monkey
     assert dossier["found"] is True
     assert dossier["job"]["id"] == p_id
     assert dossier["job"]["your_tracking"]["status"] == "applied"
-    assert dossier["real_cv"]["summary"] == "Ingeniero industrial con base operativa."
+    assert "real_cv" not in dossier and "notes" not in dossier["job"]["your_tracking"]
     assert dossier["baseline"] is not None
 
     # También funciona pasando el job_id exacto
-    by_id = tools.get_interview_dossier(p_id)
+    by_id = tools.get_interview_dossier(p_id, include_full_cv=True)
     assert by_id["found"] is True and by_id["job"]["id"] == p_id
+    assert by_id["real_cv"]["summary"] == "Ingeniero industrial con base operativa."
 
 
 def test_search_saved_jobs_centers_snippet_on_search_match():
@@ -713,12 +740,13 @@ def test_search_saved_jobs_centers_snippet_on_search_match():
     assert "almuerzo cubierto al 72%" in hits[0]["snippet"]
 
 
-def test_mcp_application_interview_and_archive_share_tracking():
+def test_mcp_application_interview_and_archive_share_tracking(monkeypatch):
     from radar.processes import list_processes
 
     job_id = _seed_market()[0]["id"]
     applied = tools.track_job_application(job_id, "applied", "CV enviado")
-    track = server.mcp._tool_manager._tools["track_job_application"].fn
+    monkeypatch.setenv("RADAR_MCP_ALLOW_WRITES", "1")
+    track = _mcp_instance()._tool_manager._tools["track_job_application"].fn
     track(job_id=job_id, status="responded")
     contact, = list_processes()["processes"]
     assert contact["stage"] == "contact"

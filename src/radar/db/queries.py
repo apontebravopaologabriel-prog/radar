@@ -6,6 +6,7 @@ from typing import Any
 from radar.db.database import connection
 from radar.freshness import DEFAULT_MAX_AGE_DAYS, PERU_UTC_OFFSET_HOURS, visible_date_bounds
 from radar.normalize import normalize_text
+from radar.salary import MONTHLY_SALARY_PERIODS
 
 # Date-only and zone-less publications retain their calendar day. For zoned timestamps,
 # drop fractional seconds before conversion to avoid rounding across midnight in SQLite.
@@ -144,6 +145,13 @@ def list_jobs(
         raise ValueError("El sueldo debe ser positivo")
     if min_salary is not None and max_salary is not None and min_salary > max_salary:
         raise ValueError("El mínimo no puede superar el máximo")
+    if min_salary is not None or max_salary is not None:
+        periods = ",".join(["%s"] * len(MONTHLY_SALARY_PERIODS))
+        # PEN with no stated period is treated as monthly; an explicit non-monthly period is excluded.
+        clauses.append(
+            f"upper(trim(j.salary_currency))='PEN' AND (j.salary_period IS NULL OR trim(j.salary_period)='' "
+            f"OR lower(trim(j.salary_period)) IN ({periods}))")
+        params.extend(MONTHLY_SALARY_PERIODS)
     if max_salary is not None:
         clauses.append("COALESCE(j.salary_min, j.salary_max) <= %s")
         params.append(max_salary)
@@ -180,6 +188,7 @@ def list_jobs(
         params.append(max(limit, 1))
         limit_clause = " LIMIT %s"
     sql = f"""SELECT j.id, j.title, c.name AS company, j.location, j.seniority,
+        j.required_degree_min, j.required_years_min,
         j.work_mode, j.salary_min, j.salary_max, j.salary_currency,
         (SELECT source_url FROM job_sources js WHERE js.job_id=j.id ORDER BY js.last_seen_at DESC LIMIT 1) AS source_url,
         j.published_at, {area_column} AS primary_area, j.sector, {relevance}.relevance_tier, {relevance}.relevance_score,
@@ -222,6 +231,7 @@ def list_jobs(
 def list_hidden_jobs() -> list[dict[str, Any]]:
     """Devuelve ofertas ocultadas por el usuario para poder restaurarlas."""
     sql = """SELECT j.id, j.title, c.name AS company, j.location, j.seniority,
+        j.required_degree_min, j.required_years_min,
         j.work_mode, j.salary_min, j.salary_max, j.salary_currency,
         (SELECT source_url FROM job_sources js WHERE js.job_id=j.id ORDER BY js.last_seen_at DESC LIMIT 1) AS source_url,
         j.published_at, ia.name AS primary_area, j.sector, j.relevance_tier, j.relevance_score,
@@ -255,6 +265,7 @@ def set_job_user_status(job_id: str, status: str, reason: str | None = None, not
 
 
 _USER_LIST_SQL = """SELECT j.id, j.title, c.name AS company, j.location, j.seniority,
+        j.required_degree_min, j.required_years_min,
         j.work_mode, j.salary_min, j.salary_max, j.salary_currency,
         (SELECT source_url FROM job_sources js WHERE js.job_id=j.id ORDER BY js.last_seen_at DESC LIMIT 1) AS source_url,
         j.published_at, ia.name AS primary_area, j.sector, j.relevance_tier, j.relevance_score,
@@ -709,6 +720,8 @@ def _row_to_dict(row: tuple[Any, ...]) -> dict[str, Any]:
         "company",
         "location",
         "seniority",
+        "required_degree_min",
+        "required_years_min",
         "work_mode",
         "salary_min",
         "salary_max",

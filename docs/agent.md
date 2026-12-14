@@ -1,9 +1,15 @@
 # Chat agent
 
 Reference for the in-app agent: identity, tools, modes, interface, memory and limits. The agent shares its
-tool registry (`src/radar/tools/registry.py`) with the MCP server, so an external agent can do the same things (see
+tool registry (`src/radar/tools/registry.py`) with the MCP server, but the two expose different subsets and permissions (see
 [mcp.md](mcp.md)). It is optional and off by default; when off the server rejects `/api/chat*` with 403
 `agent_disabled`, no code is loaded and no provider is contacted.
+
+## Start here
+
+1. Open **Ajustes → IA → Agente interno**. Enable it, choose the provider and model, and enter your API key if required.
+2. Save and reopen the map. Press `Ctrl+J` and ask a question about the current selection or an open offer.
+3. Use **Opciones avanzadas** for reasoning, limits and read-only mode. To use your own external agent instead, see [MCP](mcp.md).
 
 ## Identity
 
@@ -16,7 +22,7 @@ realistic, independent, loyal to the data and to the person's future rather than
 - Separates data (tool output) from inference or projection and states its confidence.
 - When comparing, always states the criterion (volume, median salary, mode, seniority, area mix).
 - Answers a greeting without calling tools; never runs `get_setup_status` or `get_today_feed` on its own.
-- Knows the person: name and CV headline are in the prompt; `get_my_cv` gives the full history.
+- Knows the person: name and CV headline are in the turn's context; `get_my_cv` gives the full history.
 - If classification rules changed since the last reclassification, the prompt adds a notice to run
   `audit_classification` and propose `reclassify_jobs`.
 - Replies in Spanish, without announcing what it is about to do.
@@ -40,8 +46,7 @@ labelled legacy, and classification audits inspect all saved offers in the selec
 With screen context enabled, `get_screen_analysis` reads the same deterministic overview as the
 Analysis panel, including a selected district, radius, portal, date window or an empty radar. The tool
 is offered only when the Analysis scope is available. It returns a compact summary or the requested
-chart. The Compare tab shares only the selected offer IDs, so the chat can call `compare_jobs` without
-searching by title. An open Analysis offer also provides its ID. Ctrl+K Off suppresses these selections.
+chart. An open Analysis offer also provides its ID. Ctrl+K Off suppresses the screen context.
 Chat comparisons send the score bounds, coverage and relevant gaps, and omit stale assessments.
 For one offer, the chat variant of `get_job_details` includes the vacancy quote, matched CV excerpts
 and declared or requested levels. The optional `requirement` argument focuses the evidence on one
@@ -55,18 +60,15 @@ are planned for later phases.
 ## Tool catalog
 
 `@tool(write=..., chat=...)` in the tool modules declares each tool. Write tools require confirmation in chat.
-`chat=False` excludes the tool from chat. MCP exposure is controlled by `MCP_TOOLS`. **On-demand loading:** tools of groups `cv`, `perfil` and `sistema` (`TOOL_GROUPS`) are only
-offered after the model calls `load_tools` (a loop meta-tool, not in the registry). Loaded groups are
-remembered from the history; calling an unloaded tool returns a notice. A new tool with no group is always
-available, so put heavy, rarely used tools in a group.
+`chat=False` excludes the tool from chat. MCP exposure uses its own allowlist and opt-ins. **On-demand loading:** `load_tools` adds a group for the current user turn and its confirmation continuation, not for the whole conversation. Analysis may prime `analitica` and Mi CV may prime `cv`. Keep heavy, rarely used tools grouped.
 
 | Group | Tools |
 | --- | --- |
-| Market and offers | `get_screen_analysis` (desktop chat with Analysis context), `search_saved_jobs`, `get_today_feed`, `find_jobs_near`, `get_job_details`, `compare_jobs`, `get_skill_demand`, `get_market_breakdown` (by area, place, company, work mode, seniority, sector or portal), `get_place_profile`, `compare_places`, `get_salary_stats`, `plan_learning`, `get_market_history`, `run_readonly_sql`. MCP only: `health`. Internal helpers: `get_market_summary`, `list_recommended_jobs`, `get_skill_impact`, `get_job_history` |
-| Profile, CV, memory | `get_my_profile`, `update_profile_fields`\*, `get_my_cv`, `update_cv`\*, `get_user_memory`, `remember_user`\*, `search_past_conversations`, `get_career_timeline`, `record_career_event`\*, `list_career_tracks`, `set_career_track`\* |
-| Tracking | `favorite_job`\*, `track_job_application`\* (`job_id` accepts an ID or unique title/company query, or batch `job_ids`; `responded`, `interview` and `offer` synchronize linked processes, `rejected` archives), `list_job_applications` (optional `compact=true`, SQL `query` and `status` filters), `import_job_url`\* |
+| Market and offers | `get_screen_analysis` (desktop chat with Analysis context), `search_saved_jobs`, `get_today_feed`, `find_jobs_near`, `get_job_details`, `compare_jobs`, `get_skill_demand`, `get_market_breakdown` (by area, place, company, work mode, seniority, sector or portal), `get_place_profile`, `compare_places`, `get_salary_stats`, `plan_learning`, `get_market_history`. MCP only: `health`; `run_readonly_sql` (opt-in). Internal helpers: `get_market_summary`, `list_recommended_jobs`, `get_skill_impact`, `get_job_history` |
+| Profile, CV, memory | `get_my_profile`, `update_profile_fields`\*, `get_my_cv`, `get_user_memory`, `remember_user`\*, `search_past_conversations`, `get_career_timeline`, `record_career_event`\*, `list_career_tracks`, `set_career_track`\* |
+| Tracking | `favorite_job`\*, `track_job_application`\* (`job_id` accepts an ID or unique title/company query, or batch `job_ids`; `responded`, `interview` and `offer` synchronize linked processes, `rejected` archives), `list_job_applications` (optional `compact=true`, SQL `query` and `status` filters) |
 | Capture and system | `refresh_market`\*, `exhaustive_market_capture`\*, `get_refresh_status`, `get_system_status`, `set_refresh_schedule`\*, `run_maintenance`\*, `audit_classification`, `reclassify_jobs`\*, `get_setup_status`, `get_help`. Not exposed to chat or MCP (CLI/onboarding only): `ingest_jobs`, `capture_market_history` |
-| Interview prep (MCP only, read-only) | `get_interview_dossier` |
+| MCP only | `get_interview_dossier`; `update_cv` and `import_job_url` (opt-in writes) |
 
 \* writes: the chat shows a card and runs it only after approval. `update_profile` (full replacement) exists
 only for onboarding and the CLI; neither the chat nor the MCP server exposes it (the app agent uses `update_profile_fields`).
@@ -74,14 +76,11 @@ only for onboarding and the CLI; neither the chat nor the MCP server exposes it 
 With DeepSeek Flash, Auto uses low reasoning for chat. Settings and `/effort` can override it. Pro
 remains a manual model choice. DeepSeek compaction defaults to Flash with thinking disabled, unless
 an explicit summary model is configured. Interactive tool requests preserve DeepSeek reasoning in the
-active conversation across turns. Saved history still keeps the shorter conversation transcript.
-The same HTTP client is reused across calls within a turn.
+active conversation across turns. The UI stores a shorter transcript without reasoning. On resume, old turns without reasoning are sent as reference text. If an incomplete reasoning history ends with an active tool continuation, Flash or Pro finishes that continuation without thinking rather than inventing reasoning or dropping the tool pairing. The same HTTP client is reused across calls within a turn. `/cost` reports the number and mean duration of measured model requests, mean time to first visible text, and uncached input when the provider reports cache usage. These are local metrics, not a bill.
 
 Design decisions:
 
-- **Shortest path:** direct tools first. `run_readonly_sql` is the last resort, 2 attempts, and its errors
-  include the schema. The full profile is read through `get_my_profile`. Custom career creation and
-  score weights are available in Settings.
+- **Shortest path:** direct, typed tools first. SQL stays in the Analysis editor and in explicitly configured MCP clients. The fixed system prompt is separate from navigation and personal context; mutable data is attached to the current user request, not to system instructions.
 - **No limits that break the answer:** at most 8 steps per turn; the last step removes the tools. An identical
   repeated query is cut. Large results are trimmed per item (always valid JSON); older turns keep an excerpt.
 - **Format and speed:** the prompt asks for offers as a numbered list with the title as a link to the portal (never a table; tables only for 2-4 short columns), the title being an internal link `radar:job:<id>` that opens the offer in the map detail (`Markdown.tsx` dispatches `radar:open-job`; `RadarClient` handles it, fetching `GET /api/jobs/{id}` when the offer is not in the current lists) plus a `[portal ↗]` link to the original, 5 offers by default, ~120 words, and independent tools in the same step. `search_saved_jobs` returns `url` and `relevance_score`, so ranking offers needs no `get_job_details` per offer.
@@ -91,16 +90,7 @@ Design decisions:
 
 ## Modes
 
-`Shift+Tab` cycles three modes shown in the footer:
-
-| Mode | Behavior |
-| --- | --- |
-| `manual mode on` | Every action that changes data asks for confirmation |
-| `auto mode on` | Auto-approves only personal tracking: `favorite_job`, `track_job_application`, `import_job_url`, `remember_user`, `record_career_event`. System, CV, profile, capture and reclassification still ask |
-| `plan mode on` | The server offers no write tools and rejects any call. The agent researches and ends with a numbered plan; a card approves it (`1`) or keeps planning (`2`); approving leaves plan mode and executes step by step |
-
-`/plan [goal]` enters plan mode (with a goal it sends it at once), `/plan off` leaves. The persistent
-**read-only** setting (`/readonly`, Settings) always removes write tools and shows `· read-only` in the footer.
+Every chat write needs one explicit confirmation of a matching, unexpired proposal. There is no automatic or session-wide approval. `/plan [goal]` is an advanced command that disables writes until `/plan off` or approval of the plan; the individual writes still require confirmation. The persistent **read-only** setting (`/readonly`, Settings) removes chat write tools independently of MCP permissions.
 
 ## Interface
 
@@ -115,12 +105,11 @@ mark, version, model, career and active offers. The top bar shows the conversati
 | `@` | Mention a district, city or offer; the message carries the explicit list |
 | `↑` (empty) / `Ctrl+R` | Recall / search earlier messages |
 | `Esc` / `Esc Esc` | Stop the answer / go back to edit your last message |
-| `Shift+Tab` | Mode: manual → auto → plan |
 | `Ctrl+K` | Screen context: off → selection → full |
 | `Ctrl+O` | Show or hide full tool output |
 | `Ctrl+C` | Stop; with an empty field, twice closes |
 | `PgUp` / `PgDn` | Scroll the conversation |
-| `1` `2` `3` | Approve / approve always (session) / reject (`y`, `n` also work) |
+| `1` `3` | Approve this proposal / reject (`y`, `n` also work) |
 | `#` text | Save to memory |
 | `?` (empty) | Shortcuts window |
 
@@ -132,12 +121,12 @@ Names follow Claude Code, with Spanish aliases. `local` commands use the API and
 - Temporary window (closes with `Esc`, not part of the conversation): `/help`, `/keys`, `/status`, `/doctor`,
   `/tools`, `/context`, `/cost`, `/profile`.
 - Short notice: `/copy`, `/export`, `/pin`, `/readonly`, `/refresh`, and `/model` or `/effort` with an argument.
-- Answer in chat: `/today`, `/map`, `/pipeline`, `/skills`, `/compact`, `/memory`, `/importar <url>`.
+- Answer in chat: `/today`, `/map`, `/pipeline`, `/skills`, `/compact`, `/memory`. Use `/refresh estado` to read capture progress without model tokens.
 - Pickers: `/model` and `/effort` share one (`↑↓` model, `←→` effort: `auto`, `none`, `low`, `high`, `max`;
   `Enter` applies); `/resume` lists conversations (type to filter by title or content, `Enter` opens, `Ctrl+D`
   deletes after confirmation).
 - `/plan` (plan mode), `/delete todo` (needs `/delete todo confirmar`), `/rename`, `/clear` (`/new`).
-- Ask the model: `/init`, `/explain`, `/learn`, `/summary`.
+- Ask the model: `/learn`, `/triaje`, `/beneficios`.
 
 ### Screen context
 
@@ -156,7 +145,7 @@ cut to 700 characters. Manual `/compact [focus]` uses the same code.
 ## Memory and conversations
 
 - **Durable memory** (`agent_memories`, text search): confirmed preferences, goals and decisions. Saved with
-  `remember_user` (confirmation card) or `# text`. The 30 most recent notes go in the prompt; the rest are
+  `remember_user` (confirmation card) or `# text`. Up to five recent notes go in the turn context; the rest are
   found with `get_user_memory`. No secrets or full conversations.
 - **Conversations** (`conversations`): stored in the local database, resumed with `/resume`. The agent searches
   them with `search_past_conversations` (accent-insensitive, returns fragments) only when the person alludes to
@@ -164,7 +153,7 @@ cut to 700 characters. Manual `/compact [focus]` uses the same code.
 
 ## CV and profile editing
 
-`update_cv(section, action, item, match)` edits `cv_master.json`, the factual file shared by Mi CV and Settings. Sections:
+Edit the factual CV in Settings → Mi CV. The optional MCP write tool `update_cv(section, action, item, match)` edits the same `cv_master.json` file. Sections:
 `certifications`, `experience`, `education`, `languages`, `projects`, `contact`, `gaps`, `summary`, `headline`.
 Actions: `add`, `update`, `remove`. It validates allowed fields and `YYYY-MM` dates, rejects duplicates and
 ambiguous matches, keeps untouched keys, writes atomically and saves `cv_master.json.bak-<date>` (last 5). Only

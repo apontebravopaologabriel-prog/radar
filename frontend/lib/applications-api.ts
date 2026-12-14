@@ -8,10 +8,6 @@ type ApplicationUpdated = ApplicationRoute["put"]["responses"][200]["content"]["
 
 export type TrackedApplication = ApplicationList["applications"][number];
 
-export async function fetchApplications(signal?: AbortSignal): Promise<TrackedApplication[]> {
-  return (await requestJson<ApplicationList>("/api/applications", { signal })).applications;
-}
-
 type TrackingApplications = paths["/api/applications/tracking"]["get"]["responses"][200]["content"]["application/json"];
 
 export type TrackingApplicationItem = TrackingApplications["applications"][number];

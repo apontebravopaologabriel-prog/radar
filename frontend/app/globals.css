@@ -171,63 +171,6 @@ select:focus, label input:focus, .search-box:focus-within { border-color: #10a37
   .map-wrap, .map-canvas { min-height: 500px; }
 }
 
-/*
-.sidebar { width: 342px; min-width: 342px; padding: 20px 17px 13px; border-right-color: #26332c; background: #070b09; }
-.eyebrow { color: #b8ff72; font-size: 8px; letter-spacing: .19em; }
-.search-box { height: 38px; border-color: #314238; border-radius: 0; background: #0c120e; }
-.search-box:focus-within { border-color: #b8ff72; box-shadow: 0 0 0 2px #b8ff7217; }
-.search-box > span { color: #b8ff72; font-size: 17px; }
-.search-box input { color: #dce8dd; font-size: 10px; }
-.search-box input::placeholder { color: #5d6c61; }
-.search-box button { color: #b8ff72; font-size: 11px; }
-.filter-section, .map-mode { border-bottom-color: #26332c; }
-.filter-section::before { color: #526259; content: "// FILTER MATRIX"; }
-.section-label { color: #cbd8cc; font-size: 9px; letter-spacing: .15em; }
-.section-label span { min-width: 17px; height: 17px; border: 1px solid #49613d; border-radius: 0; color: #b8ff72; background: #0d170e; font-size: 8px; }
-label { color: #718077; font-size: 9px; letter-spacing: .04em; }
-select, label input { height: 31px; border-color: #29392f; border-radius: 0; color: #cbd8cc; background: #0c120e; font-size: 9px; }
-select:focus, label input:focus { border-color: #b8ff72; box-shadow: 0 0 0 2px #b8ff7217; }
-.segmented { padding: 2px; border-color: #29392f; border-radius: 0; background: #0a100c; }
-.segmented button { height: 27px; border-radius: 0; color: #718077; font-size: 9px; }
-.segmented button.active { color: #071006; background: #b8ff72; box-shadow: 0 0 16px #b8ff7228; }
-.job-list-header { color: #728078; font-size: 8px; letter-spacing: .15em; }
-.job-list-tools > span { color: #b8ff72; font-size: 9px; }
-.job-card { margin-bottom: 5px; padding: 10px; border-color: #16221a; border-radius: 0; background: #0b110d; transition: border-color .18s ease, background .18s ease, transform .18s ease; }
-.job-card:hover, .job-card.selected { border-color: #62884d; background: #101b12; }
-.job-card strong { color: #dce8dd; font-size: 11px; }
-.job-company, .job-meta { color: #718077; font-size: 9px; }
-.job-area { color: #b8ff72; font-size: 8px; }
-.job-date { color: #58665d; font-size: 8px; }
-.favorite-toggle { color: #59665c; }
-.favorite-toggle[aria-label="Quitar de favoritos"] { color: #f2c45e; }
-.map-panel { padding: 20px 20px 13px; background: #030504; }
-.map-header { padding: 0 2px 13px; }
-.map-header h2 { color: #dce8dd; font-size: 18px; letter-spacing: .06em; text-transform: uppercase; }.map-header h2::before{ color: #b8ff72; content: "//"; }
-.map-wrap { border-color: #26332c; border-radius: 0; background: #020403; box-shadow: inset 0 0 80px #000, 0 12px 28px #000000aa; }
-.map-wrap::before { background-image: linear-gradient(#b8ff720a 1px, transparent 1px), linear-gradient(90deg, #b8ff720a 1px, transparent 1px); background-size: 54px 54px; }
-.map-wrap::after { position: absolute; z-index: 3; top: -10%; left: 0; width: 100%; height: 1px; pointer-events: none; background: linear-gradient(90deg, transparent, #b8ff72, transparent); content: ""; animation: radar-sweep 8s linear infinite; }
-.map-wrap.radar-active::after { background: linear-gradient(90deg, transparent, #f2c45e, transparent); box-shadow: 0 0 22px 3px #f2c45e66; animation-duration: 3.2s; }.job-popover{ border-color: #49613d; border-radius: 0; background: #081009ee; box-shadow: 0 12px 30px #000000aa, inset 0 0 24px #b8ff7208; }
-.maplibregl-ctrl-group { border-color: #49613d; border-radius: 0; background: #081009dd; }
-
-@keyframes radar-sweep {
-  0% { transform: translateY(0); opacity: 0; }
-  8% { opacity: .8; }
-  92% { opacity: .8; }
-  100% { transform: translateY(1200px); opacity: 0; }
-}
-
-@keyframes signal-pulse {
-  0%, 100% { opacity: .55; transform: scale(.8); }
-  50% { opacity: 1; transform: scale(1.15); }
-}
-
-@media (prefers-reduced-motion: reduce) {.radar-shell::before,
-.map-wrap::after{ animation: none; }
-  .job-card { transition: none; }
-}
-
-*/
-
 /* Monochrome intelligence map: the map is the canvas and controls become edge popups. */
 :root {
   --ink: #ededed;
@@ -242,7 +185,6 @@ select:focus, label input:focus { border-color: #b8ff72; box-shadow: 0 0 0 2px #
 
 body { background: #030303; color: var(--ink); }
 .radar-shell { background: #030303; }
-.radar-shell::before { opacity: .1; background: repeating-linear-gradient(0deg, transparent 0, transparent 3px, #ffffff08 4px); }
 
 .workspace { --offer-tray-bottom: 18px; position: relative; display: block; overflow: hidden; }
 .map-panel { position: absolute; inset: 0; display: flex; padding: 0; background: #030303; }
@@ -256,12 +198,12 @@ body { background: #030303; color: var(--ink); }
 .job-list-header,
 .job-list,
 .status-error{ width: 292px; margin-left: 0; }
-.search-box { height: 37px; border-color: #4a4a4a; border-radius: 0; background: #0b0b0bcc; box-shadow: 0 10px 24px #00000038; backdrop-filter: blur(14px); }
+.search-box { height: 37px; border-color: #4a4a4a; border-radius: 0; background: #0b0b0bcc; box-shadow: 0 10px 24px #00000038; }
 .search-box:focus-within { border-color: #c7c7c7; box-shadow: 0 0 0 2px #ffffff14, 0 10px 24px #00000038; }
 .search-box > span, .search-box button { color: #c8c8c8; }
 .search-box input { color: #e3e3e3; }
 .search-box input::placeholder { color: #777777; }
-.filter-section, .map-mode { margin-top: 8px; padding: 13px 15px 8px; border: 1px solid #3a3a3a; background: #0a0a0ac9; box-shadow: 0 10px 24px #00000038; backdrop-filter: blur(16px); }
+.filter-section, .map-mode { margin-top: 8px; padding: 13px 15px 8px; border: 1px solid #3a3a3a; background: #0a0a0ac9; box-shadow: 0 10px 24px #00000038; }
 .filter-section::before { color: #777777; content: "// FILTER MATRIX"; }
 .filter-section, .map-mode { border-bottom-color: #3a3a3a; }
 .section-label { color: #d5d5d5; }
@@ -272,7 +214,7 @@ select:focus, label input:focus { border-color: #bdbdbd; box-shadow: 0 0 0 2px #
 .segmented { border-color: #3e3e3e; border-radius: 0; background: #101010; }
 .segmented button { color: #8c8c8c; }
 .segmented button.active { color: #080808; background: #d0d0d0; box-shadow: 0 0 15px #ffffff18; }
-.job-list-header { margin: 10px 0 7px; padding: 9px 12px; border: 1px solid #383838; color: #949494; background: #0a0a0ac9; box-shadow: 0 10px 24px #00000038; backdrop-filter: blur(16px); }
+.job-list-header { margin: 10px 0 7px; padding: 9px 12px; border: 1px solid #383838; color: #949494; background: #0a0a0ac9; box-shadow: 0 10px 24px #00000038; }
 .job-list-tools > span { color: #c8c8c8; }
 .job-list { max-height: min(290px, calc(100% - 500px)); padding: 0 7px 0 0; overflow-x: hidden; overflow-y: auto; scrollbar-color: #606060 transparent; }
 .job-card { margin-bottom: 5px; padding: 10px; border: 1px solid #242424; border-radius: 0; background: #0a0a0af2; box-shadow: 0 7px 18px #0000002b; }
@@ -288,10 +230,7 @@ select:focus, label input:focus { border-color: #bdbdbd; box-shadow: 0 0 0 2px #
 .map-header { position: absolute; z-index: 6; top: 19px; right: 24px; left: 330px; padding: 0; pointer-events: none; }
 .map-header h2 { color: #eeeeee; }.map-header h2::before{ color: #bdbdbd; }.eyebrow{ color: #d0d0d0; text-shadow: 0 0 12px #ffffff25; }
 .map-wrap { position: absolute; inset: 0; flex: none; border: 0; border-radius: 0; background: #020202; box-shadow: inset 0 0 130px #000000, 0 0 0 1px #111111; }
-.map-wrap::before { background-image: linear-gradient(#ffffff0b 1px, transparent 1px), linear-gradient(90deg, #ffffff0b 1px, transparent 1px); background-size: 58px 58px; }
-.map-wrap::after { height: 3px; background: linear-gradient(90deg, transparent, #d7d7d7, transparent); opacity: .7; animation-duration: 10s; }
-.map-wrap.radar-active::after { background: linear-gradient(90deg, transparent, #ffffff, transparent); box-shadow: 0 0 24px 3px #ffffff55; }
-.map-canvas::after { position: absolute; z-index: 2; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 40%, #00000018 66%, #000000b3 100%); content: ""; }.job-popover{ border-color: #646464; border-radius: 0; background: #090909d9; box-shadow: 0 18px 36px #0000009c, inset 0 0 28px #ffffff08; backdrop-filter: blur(18px); }
+.map-canvas::after { position: absolute; z-index: 2; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 40%, #00000018 66%, #000000b3 100%); content: ""; }.job-popover{ border-color: #646464; border-radius: 0; background: #090909d9; box-shadow: 0 18px 36px #0000009c, inset 0 0 28px #ffffff08; }
 .job-popover { top: 96px; right: 18px; left: auto; width: min(322px, calc(100% - 36px)); padding: 14px; }
 .close-button { border-color: #5d5d5d; border-radius: 0; color: #a0a0a0; }
 .close-button:hover { border-color: #dedede; color: #ffffff; }
@@ -304,7 +243,7 @@ select:focus, label input:focus { border-color: #bdbdbd; box-shadow: 0 0 0 2px #
 .popover-description li { margin-bottom: 3px; }.hide-button,
 .restore-button{ border-color: #666666; border-radius: 0; color: #dedede; background: #151515; }.hide-button:hover,
 .restore-button:hover:not(:disabled){ border-color: #d0d0d0; color: #ffffff; background: #2a2a2a; }
-.maplibregl-ctrl-group { border-color: #686868; border-radius: 0; background: #0b0b0bd9; backdrop-filter: blur(10px); }
+.maplibregl-ctrl-group { border-color: #686868; border-radius: 0; background: #0b0b0bd9; }
 .maplibregl-ctrl-group button { filter: grayscale(1) invert(1) brightness(.8); }
 .maplibregl-ctrl-attrib { color: #8c8c8c; background: #0b0b0bd9 !important; }
 .maplibregl-ctrl-attrib a { color: #c3c3c3; }
@@ -326,7 +265,7 @@ select:focus, label input:focus { border-color: #bdbdbd; box-shadow: 0 0 0 2px #
 }
 
 /* Minimal mode: one small selector reveals the rest of the controls on demand. */
-.edge-menu-toggle { position: absolute; z-index: 16; top: 17px; left: 16px; display: grid; width: 39px; height: 39px; place-items: center; padding: 0; border: 1px solid #666666; border-radius: 0; color: #dedede; background: #090909bf; box-shadow: 0 10px 24px #00000066; backdrop-filter: blur(16px); }
+.edge-menu-toggle { position: absolute; z-index: 16; top: 17px; left: 16px; display: grid; width: 39px; height: 39px; place-items: center; padding: 0; border: 1px solid #666666; border-radius: 0; color: #dedede; background: #090909bf; box-shadow: 0 10px 24px #00000066; }
 .edge-menu-toggle span { display: block; font-size: 19px; line-height: 1; }
 .edge-menu-toggle small { position: absolute; top: calc(100% + 5px); left: 0; color: #898989; font-size: 7px; letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; }
 .edge-menu-toggle:hover, .edge-menu-toggle.is-open { border-color: #eeeeee; color: #ffffff; background: #202020d9; }
@@ -362,7 +301,6 @@ select:focus, label input:focus { border-color: #bdbdbd; box-shadow: 0 0 0 2px #
   border: 1px solid #4b4b4b;
   background: #070707ed;
   box-shadow: 0 22px 48px #000000b8, inset 0 0 28px #ffffff06;
-  backdrop-filter: blur(20px);
   transform: translateY(-12px);
 }
 .sidebar.is-open { max-height: none; overflow: visible; }
@@ -407,7 +345,7 @@ select:focus, label input:focus { border-color: #bdbdbd; box-shadow: 0 0 0 2px #
    para que nunca queden desacoplados. --rail-count es el número de botones de vistas que tiene el riel. */
 :root { --rail-top: 70px; --rail-left: 16px; --rail-btn: 39px; --rail-gap: 6px; --rail-count: 3; }
 .mode-rail { position: absolute; z-index: 17; top: var(--rail-top); left: var(--rail-left); display: grid; gap: var(--rail-gap); }
-.mode-rail button { display: grid; width: var(--rail-btn); height: var(--rail-btn); place-items: center; padding: 0; border: 1px solid #444444; border-radius: 0; color: #858585; background: #080808c9; box-shadow: 0 10px 24px #00000066; backdrop-filter: blur(16px); font: inherit; cursor: pointer; }
+.mode-rail button { display: grid; width: var(--rail-btn); height: var(--rail-btn); place-items: center; padding: 0; border: 1px solid #444444; border-radius: 0; color: #858585; background: #080808c9; box-shadow: 0 10px 24px #00000066; font: inherit; cursor: pointer; }
 .mode-rail button span { font-size: 19px; line-height: 1; }
 .mode-rail button:hover, .mode-rail button.active { border-color: #eeeeee; color: #ffffff; background: #272727e6; }
 .mode-rail button.active { box-shadow: inset 3px 0 0 #eeeeee, 0 10px 24px #00000066; }/* Filters and radar are independent popups; the job tool is list-only. */
@@ -464,7 +402,6 @@ select:focus, label input:focus { border-color: #bdbdbd; box-shadow: 0 0 0 2px #
   border-radius: 0;
   background: #070707df;
   box-shadow: 0 18px 38px #000000aa, inset 0 0 26px #ffffff08;
-  backdrop-filter: blur(18px);
   resize: none;
   overflow: hidden;
   contain: layout paint size;
@@ -501,8 +438,6 @@ select:focus, label input:focus { border-color: #bdbdbd; box-shadow: 0 0 0 2px #
 /* Keep selected job details readable without losing the quiet monochrome treatment. */
 .job-popover { width: min(390px, calc(100% - 36px)); padding: 17px; }
 .job-popover .job-area { font-size: 10px; }
-.job-source { color: #777777; opacity: 0; transition: opacity .15s ease; }
-.job-area:hover .job-source, .job-popover:focus-within .job-source { opacity: 1; }
 .job-popover h3 { font-size: 17px; line-height: 1.25; }
 .job-popover-title { color: inherit; text-decoration: none; }
 .job-popover-title:hover { text-decoration: underline; text-decoration-color: #8c8c8c; text-underline-offset: 3px; }
@@ -517,7 +452,12 @@ select:focus, label input:focus { border-color: #bdbdbd; box-shadow: 0 0 0 2px #
 .job-popover .hide-button, .job-popover .restore-button { font-size: 10px; }
 .popover-actions { justify-content: flex-end; }
 .popover-applied-button { position: absolute; top: 7px; right: 66px; display: grid; place-items: center; width: 22px; min-width: 22px; height: 22px; margin: 0; padding: 0; border: 1px solid #5d5d5d; background: transparent; color: #a0a0a0; font-size: 12px; line-height: 1; }
-.popover-applied-button:hover { border-color: #dedede; color: #ffffff; }
+.popover-applied-button:hover:not(:disabled), .popover-applied-button.is-registered,
+.popover-favorite-button[aria-pressed="true"] { border-color: #dedede; color: #ffffff; }
+.popover-applied-button:disabled:not(.is-registered) { opacity: .5; }
+.popover-favorite-button { right: 94px; }
+.job-popover:not(:has(.popover-hide-button)) .popover-applied-button { right: 38px; }
+.job-popover:not(:has(.popover-hide-button)) .popover-favorite-button { right: 66px; }
 .popover-hide-button { position: absolute; top: 7px; right: 38px; width: 22px; min-width: 22px; height: 22px; margin: 0; padding: 0; }
 .hide-button span { display: none; }
 
@@ -536,73 +476,21 @@ select:focus, label input:focus { border-color: #bdbdbd; box-shadow: 0 0 0 2px #
   .job-popover .popover-description { font-size: 10px; }
 }
 
-/* ============================================================
-   Ambient hacker-terminal motion. Same monochrome palette as
-   above; this layer only adds life to what already exists.
-   ============================================================ */
-
-@keyframes radar-sweep {
-  0% { transform: translateY(0); opacity: 0; }
-  8% { opacity: .8; }
-  92% { opacity: .8; }
-  100% { transform: translateY(1200px); opacity: 0; }
-}
-
-@keyframes signal-pulse {
-  0%, 100% { opacity: .55; transform: scale(.8); }
-  50% { opacity: 1; transform: scale(1.15); }
-}
-
-/* Solo transform (compositor): animar background-position repintaba toda la pantalla en cada fotograma. */
-@keyframes scanline-drift { 0% { transform: translate3d(0, 0, 0); } 100% { transform: translate3d(0, 120px, 0); } }
-@keyframes crt-flicker { 0%, 100% { opacity: .55; } 50% { opacity: .8; } }
-
-@keyframes shell-power-on { 0% { opacity: 0; } 16% { opacity: .35; } 22%, 100% { opacity: 1; } }
-.radar-shell { animation: shell-power-on .5s steps(3, end) both; }
-
-@keyframes glitch-shift { 0%, 100% { transform: translate(0, 0); } 20% { transform: translate(-1px, 1px); } 40% { transform: translate(1px, -1px); } 60% { transform: translate(-1px, 0); } 80% { transform: translate(1px, 0); } }
-
-@keyframes card-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
-.job-card, .offer-scroll-card { animation: card-in .25s ease both; transition: border-color .15s ease, background .15s ease, transform .15s ease; }
-.job-card:hover, .offer-scroll-card:hover { }
-
-@keyframes count-flash { 0% { color: #ffffff; text-shadow: 0 0 10px #ffffffaa; } 100% { color: inherit; text-shadow: none; } }
+.job-card, .offer-scroll-card { transition: border-color .15s ease, background .15s ease, transform .15s ease; }
 
 .loading-dots { display: inline-flex; gap: 3px; margin-left: 6px; vertical-align: middle; }
 .loading-dots i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .3; animation: dot-bounce 1s ease-in-out infinite; }
 .loading-dots i:nth-child(2) { animation-delay: .15s; }
 .loading-dots i:nth-child(3) { animation-delay: .3s; }
-@keyframes dot-bounce { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }/* While the offer panel is being dragged{ display: none; }
-body.is-resizing .map-wrap::after, body.is-map-moving .map-wrap::after { animation-play-state: paused; }/* Blurs re-sample the canvas every frame; drop them while the map moves. */
-body.is-map-moving .search-box,
-body.is-map-moving .filter-section,
-body.is-map-moving .map-mode,
-body.is-map-moving .job-list-header,
-body.is-map-moving .sidebar,
-body.is-map-moving .job-popover,
-body.is-map-moving .maplibregl-ctrl-group,
-body.is-map-moving .mode-rail button{ backdrop-filter: none; }/* Arrastrar la ventana del agente: mismo recorte de efectos costosos,
-sin tocar el mapa. */
-body.is-agent-dragging .search-box,
-body.is-agent-dragging .filter-section,
-body.is-agent-dragging .map-mode,
-body.is-agent-dragging .job-list-header,
-body.is-agent-dragging .sidebar,
-body.is-agent-dragging .job-popover,
-body.is-agent-dragging .maplibregl-ctrl-group,
-body.is-agent-dragging .mode-rail button,
-body.is-agent-dragging .agent-dock button,
-body.is-agent-dragging .agent-dock a{ backdrop-filter: none; }
-body.is-agent-dragging .agent-window { user-select: none; }body.is-resizing .job-card,
-body.is-resizing .offer-scroll-card,
-body.is-resizing .loading-dots i{ animation: none; }
+@keyframes dot-bounce { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
+body.is-agent-dragging .agent-window { user-select: none; }
+body.is-resizing .loading-dots i { animation: none; }
 body.is-resizing .job-card, body.is-resizing .offer-scroll-card { transition: none; }
 body.is-resizing * { pointer-events: none; }
 body.is-resizing .offer-scroll, body.is-resizing .offer-resize-handle { pointer-events: auto; }
 
 @media (prefers-reduced-motion: reduce) {
-  .radar-shell { animation: none; }
-  .job-card, .offer-scroll-card { animation: none; }
+  .job-card, .offer-scroll-card { transition: none; }
   .loading-dots i { animation: none; opacity: .6; }
 }
 
@@ -711,22 +599,7 @@ solo ícono */
 @media (hover: hover) {
   .map-header { left: 24px; transition: left .16s ease; }
   .edge-menu-toggle.is-peek ~ .map-panel .map-header, .edge-menu-toggle.is-open ~ .map-panel .map-header { left: 76px; }
-}html[data-perf="lite"] .radar-shell::before,
-html[data-perf="lite"] .map-wrap::before,
-html[data-perf="lite"] .map-wrap::after{ display: none; }
-html[data-perf="lite"] .radar-shell { animation: none; }html[data-perf="lite"] .search-box,
-html[data-perf="lite"] .filter-section,
-html[data-perf="lite"] .map-mode,
-html[data-perf="lite"] .job-list-header,
-html[data-perf="lite"] .sidebar,
-html[data-perf="lite"] .job-popover,
-html[data-perf="lite"] .maplibregl-ctrl-group,
-html[data-perf="lite"] .mode-rail button,
-html[data-perf="lite"] .edge-menu-toggle,
-html[data-perf="lite"] .agent-dock button,
-html[data-perf="lite"] .agent-dock a,
-html[data-perf="lite"] .offer-scroll{ backdrop-filter: none; }
-html[data-perf="lite"] .job-card, html[data-perf="lite"] .offer-scroll-card { animation: none; }
+}
 .job-popover .job-area { display: block; padding-right: 130px; }
 .card-action.apply-toggle.is-done { color: #ffffff; border-color: #d0d0d0; background: #222222; opacity: 1; }
 .reading-apply-toggle { display: inline-flex; align-items: center; gap: 5px; padding: 6px 11px; border: 1px solid #4a4a4a; border-radius: 0; background: #141414; color: #c8c8c8; font: inherit; font-size: 11px; cursor: pointer; }

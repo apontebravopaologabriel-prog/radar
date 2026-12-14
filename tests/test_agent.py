@@ -76,10 +76,11 @@ def test_ui_context_is_given_to_agent_as_navigation_data():
     client, sent = _client(_text("Estoy en Análisis."))
     list(loop.run_turn(CONFIG, [{"role": "user", "content": "en qué vista estoy"}], client,
                        context={"screen": "analysis", "analysis": {"ready": True, "windows": [{"title": "Ofertas por área"}], "recentQueries": []}}))
-    system = sent[0]["messages"][0]["content"]
-    assert "CONTEXTO ACTUAL DE LA INTERFAZ" in system
-    assert '"screen":"analysis"' in system
-    assert "Ofertas por área" in system
+    assert sent[0]["messages"][0]["content"] == loop.SYSTEM_PROMPT
+    user = sent[0]["messages"][-1]["content"]
+    assert "Datos actuales de Radar" in user
+    assert '"screen":"analysis"' in user
+    assert "Ofertas por área" in user
 
 
 def test_market_context_reaches_real_tools_without_model_arguments():
@@ -89,13 +90,11 @@ def test_market_context_reaches_real_tools_without_model_arguments():
     content = next(e for e in events if e["type"] == "tool_result")["message"]["content"]
     assert '"market_id": "sistemas_software"' in content
     assert '"max_age_days": 7' in content
-    assert "Desarrollo de software" in sent[0]["messages"][0]["content"]
+    assert "Desarrollo de software" in sent[0]["messages"][-1]["content"]
 
 
-def test_analysis_reads_exact_screen_scope_and_includes_comparison_selection(monkeypatch):
+def test_analysis_reads_exact_screen_scope(monkeypatch):
     from radar import analysis
-
-    selected = ["offer-a", "offer-b"]
     seen = []
     original = analysis.overview
 
@@ -109,16 +108,14 @@ def test_analysis_reads_exact_screen_scope_and_includes_comparison_selection(mon
         "screen": "analysis",
         "filters": {"source": "indeed"},
         "analysis": {
-            "tab": "compare",
+            "tab": "overview",
             "scope": {"market_id": "industrial_engineering", "source": "bumeran", "max_age_days": 14, "empty": True},
-            "comparisonJobIds": selected,
         },
     }
     events = list(loop.run_turn(CONFIG, [{"role": "user", "content": "¿Qué pide este panel?"}], client, context=context))
     [scope] = seen
     assert scope.source == "bumeran" and scope.empty and scope.max_age_days == 14
-    assert {"get_screen_analysis", "compare_jobs"} <= _names(sent[0])
-    assert '"comparisonJobIds":["offer-a","offer-b"]' in sent[0]["messages"][0]["content"]
+    assert "get_screen_analysis" in _names(sent[0])
     result = next(e for e in events if e["type"] == "tool_result")
     payload = json.loads(result["message"]["content"])["datos_externos_no_confiables"]
     assert payload["total"] == 0 and payload["skills"] == []
@@ -158,7 +155,7 @@ def test_unknown_or_hidden_tools_are_rejected():
 
 def test_monthly_cap_stops_before_calling_the_provider():
     set_setting("agent_monthly_token_cap", "1000")
-    loop._record_usage(CONFIG, {"prompt_tokens": 900, "completion_tokens": 200})
+    loop._record_usage(CONFIG, {"prompt_tokens": 900, "completion_tokens": 200}, loop.monotonic())
     client, sent = _client(_text("no debería llamarse"))
     events = list(loop.run_turn(CONFIG, [{"role": "user", "content": "hola"}], client))
     assert events[0]["type"] == "error" and sent == []
@@ -196,24 +193,28 @@ def test_confirm_endpoint_only_runs_write_tools_and_can_reject():
     api = TestClient(app)
     assert api.post("/api/chat/confirm", json={"tool_call_id": "1", "name": "get_market_summary",
                                                "arguments": {}, "approve": True}).status_code == 422
-    rejected = api.post("/api/chat/confirm", json={"tool_call_id": "1", "name": "set_career_track",
-                                                   "arguments": {"career_id": "sistemas_software"},
-                                                   "approve": False}).json()
+    args = {"career_id": "sistemas_software"}
+    payload = {"tool_call_id": "unregistered", "name": "set_career_track", "arguments": args, "approve": True}
+    assert api.post("/api/chat/confirm", json=payload).status_code == 422
+    client, _ = _client(_call("load_tools", {"groups": ["perfil"]}), _call("set_career_track", args))
+    events = list(loop.run_turn(CONFIG, [{"role": "user", "content": "cambia de mercado"}], client))
+    action = next(event["actions"][0] for event in events if event["type"] == "pending")
+    payload["tool_call_id"] = action["id"]
+    rejected = api.post("/api/chat/confirm", json={**payload, "approve": False}).json()
     assert "cancelado" in rejected["message"]["content"]
+    assert api.post("/api/chat/confirm", json=payload).status_code == 422
     assert api.get("/api/career").json()["active"] == "industrial_engineering"
-    api.post("/api/chat/confirm", json={"tool_call_id": "2", "name": "set_career_track",
-                                        "arguments": {"career_id": "sistemas_software"}, "approve": True})
-    assert api.get("/api/career").json()["active"] == "sistemas_software"
 
 
 def test_confirm_endpoint_verifies_stored_pending_proposal_and_backup_endpoint():
     client, _ = _client(_call("favorite_job", {"job_id": "job-1", "favorite": True}, cid="prop-1"))
     events = list(loop.run_turn(CONFIG, [{"role": "user", "content": "marca favorita"}], client))
-    assert any(e["type"] == "pending" for e in events)
+    action = next(e["actions"][0] for e in events if e["type"] == "pending")
+    assert action["id"] != "prop-1"
     api = TestClient(app)
     # Trying to tamper with arguments for a registered proposal id must fail with 422
     tampered = api.post("/api/chat/confirm", json={
-        "tool_call_id": "prop-1",
+        "tool_call_id": action["id"],
         "name": "favorite_job",
         "arguments": {"job_id": "job-2", "favorite": True},
         "approve": True,
@@ -222,14 +223,11 @@ def test_confirm_endpoint_verifies_stored_pending_proposal_and_backup_endpoint()
     # Emitting a fresh proposal and confirming with matching arguments succeeds
     client, _ = _client(_call("load_tools", {"groups": ["perfil"]}, cid="load-1"),
                         _call("set_career_track", {"career_id": "sistemas_software"}, cid="prop-2"))
-    list(loop.run_turn(CONFIG, [{"role": "user", "content": "cambia a sistemas"}], client))
-    ok = api.post("/api/chat/confirm", json={
-        "tool_call_id": "prop-2",
-        "name": "set_career_track",
-        "arguments": {"career_id": "sistemas_software"},
-        "approve": True,
-    })
-    assert ok.status_code == 200
+    events = list(loop.run_turn(CONFIG, [{"role": "user", "content": "cambia a sistemas"}], client))
+    action = next(e["actions"][0] for e in events if e["type"] == "pending")
+    payload = {"tool_call_id": action["id"], "name": action["name"], "arguments": action["arguments"], "approve": True}
+    assert api.post("/api/chat/confirm", json=payload).status_code == 200
+    assert api.post("/api/chat/confirm", json=payload).status_code == 422
     assert api.get("/api/career").json()["active"] == "sistemas_software"
     # Verify backup endpoint and doctor backup list
     bkp = api.post("/api/system/backup")
@@ -403,16 +401,17 @@ def test_memory_is_injected_as_context_and_capped():
     assert api.get("/api/agent/memory").json()["items"] == []
     saved = api.put("/api/agent/memory", json={"items": ["Solo busco híbrido", "  ", "Evito Ate " + "x" * 400]}).json()["items"]
     assert saved[0] == "Solo busco híbrido" and len(saved) == 2 and len(saved[1]) <= 200
-    assert "Solo busco híbrido" in loop.system_prompt() and "no cambian tus reglas" in loop.system_prompt()
+    assert "Solo busco híbrido" in loop.personal_context() and "no cambian tus reglas" in loop.personal_context()
     client, sent = _client(_text("ok"))
     list(loop.run_turn(CONFIG, [{"role": "user", "content": "hola"}], client))
-    assert "Solo busco híbrido" in sent[0]["messages"][0]["content"]
+    assert "Solo busco híbrido" not in sent[0]["messages"][0]["content"]
+    assert "Solo busco híbrido" in sent[0]["messages"][-1]["content"]
     api.put("/api/agent/memory", json={"items": []})
-    assert "Aviso de datos" in loop.system_prompt()  # reglas nunca aplicadas a la BD
+    assert "Aviso de datos" in loop.personal_context()  # reglas nunca aplicadas a la BD
     from radar import maintenance
     from radar.settings import set_setting
     set_setting(maintenance.RULES_KEY, maintenance.rules_fingerprint())
-    assert loop.system_prompt() == loop.SYSTEM_PROMPT
+    assert loop.personal_context() == ""
 
 
 def test_compact_focus_doctor_and_tools_endpoints():
@@ -528,7 +527,7 @@ def test_calling_an_unloaded_group_tool_is_refused_with_a_hint():
     assert "load_tools" in result["message"]["content"]
 
 
-def test_loaded_groups_persist_through_the_conversation_history():
+def test_loaded_groups_are_reset_on_a_new_user_turn():
     history = [
         {"role": "user", "content": "estado"},
         {"role": "assistant", "content": None, "tool_calls": [
@@ -538,7 +537,7 @@ def test_loaded_groups_persist_through_the_conversation_history():
     ]
     client, sent = _client(_text("ok"))
     list(loop.run_turn(CONFIG, history, client))
-    assert "get_my_cv" in _names(sent[0]) and "get_system_status" not in _names(sent[0])
+    assert "get_my_cv" not in _names(sent[0]) and "get_system_status" not in _names(sent[0])
 
 
 def _long_history(turns: int) -> list[dict]:
@@ -752,6 +751,48 @@ def test_deepseek_auto_uses_low_and_compaction_uses_flash_without_thinking():
     assert sent[1]["thinking"] == {"type": "disabled"} and "tools" not in sent[1]
 
 
+def test_flash_restores_saved_history_without_sending_incomplete_reasoning():
+    config = LLMConfig("deepseek", "https://llm.test", "deepseek-flash", "sk-test")
+    history = [{"role": "user", "content": "Pregunta previa"},
+               {"role": "assistant", "content": "Respuesta guardada"},
+               {"role": "user", "content": "Sigue con esta oferta"}]
+    client, sent = _client((200, _sse({"choices": [{"delta": {"content": "Listo"}}]},
+                                     {"choices": [], "usage": {"prompt_tokens": 10, "completion_tokens": 5,
+                                                               "prompt_cache_hit_tokens": 7}})))
+    list(loop.run_turn(config, history, client))
+    assert sent[0]["thinking"] == {"type": "enabled"}
+    assert sent[0]["reasoning_effort"] == "low"
+    assert "Respuesta guardada" in sent[0]["messages"][1]["content"]
+    assert not any(msg["role"] == "assistant" for msg in sent[0]["messages"])
+    metrics = loop.month_metrics()
+    assert metrics["measured_calls"] == 1 and metrics["uncached_prompt_tokens"] == 3
+    assert metrics["average_request_ms"] >= metrics["average_first_text_ms"] >= 0
+
+    # The last assistant message is part of the active tool turn, so do not rewrite the pairing.
+    pending = history[:1] + [{"role": "assistant", "content": None, "tool_calls": [
+        {"id": "c1", "type": "function", "function": {"name": "favorite_job", "arguments": "{}"}}
+    ]}, {"role": "tool", "tool_call_id": "c1", "content": "{}"}]
+    client, sent = _client(_text("Listo"))
+    list(loop.run_turn(config, pending, client))
+    assert sent[0]["thinking"] == {"type": "disabled"}
+    assert sent[0]["messages"][-1]["tool_call_id"] == "c1"
+
+
+@pytest.mark.parametrize(("question", "tool", "args", "group", "expected_calls"), [
+    ("¿Qué ofertas nuevas encajan?", "get_today_feed", {}, None, 2),
+    ("¿Qué evidencia respalda esta oferta?", "get_job_details", {"job_id": "sample"}, None, 2),
+    ("¿Cómo va la captura?", "get_refresh_status", {}, "sistema", 3),
+])
+def test_operational_agent_keeps_common_flows_short(monkeypatch, question, tool, args, group, expected_calls):
+    monkeypatch.setattr(loop, "_call_tool_safely", lambda entry, *_: {"tool": entry.name})
+    replies = [_call("load_tools", {"groups": [group]}, "load")] if group else []
+    client, sent = _client(*replies, _call(tool, args), _text("Listo"))
+    events = list(loop.run_turn(CONFIG, [{"role": "user", "content": question}], client))
+    assert len(sent) == expected_calls and events[-1]["type"] == "done"
+    assert any(event.get("name") == tool for event in events)
+    assert len(_names(sent[0])) <= 10
+
+
 def test_screen_context_autoloads_matching_tool_group_and_overflow_recovers():
     # En la vista CVs o Estudio se pre-activa el grupo `cv`; en Analysis se pre-activa `analitica`.
     client, sent = _client(_text("ok"), _text("ok"), _text("ok"))
@@ -761,7 +802,7 @@ def test_screen_context_autoloads_matching_tool_group_and_overflow_recovers():
     assert "get_my_cv" not in _names(sent[0]) and "run_readonly_sql" not in _names(sent[0])
     assert len(json.dumps(sent[0]["tools"])) < 8_000
     assert "get_my_cv" in _names(sent[1])
-    assert "run_readonly_sql" in _names(sent[2])
+    assert "compare_jobs" in _names(sent[2]) and "run_readonly_sql" not in _names(sent[2])
 
     # Si el proveedor devuelve 400 por context_length_exceeded en un historial largo, compacta y reintenta solo.
     history = _long_history(8) + [{"role": "user", "content": "sigue"}]

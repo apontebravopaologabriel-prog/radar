@@ -1,5 +1,7 @@
 """Mejoras de cosecha: JobSpy hours_old/offset, paginación y liveness por API."""
 
+import pytest
+
 from radar import capture
 from radar.liveness import empleos_api_closed
 from radar.sources import computrabajo_native
@@ -44,10 +46,14 @@ def test_plan_rotates_jobspy_pages_and_env_limits(monkeypatch):
     monkeypatch.setenv("RADAR_LIMA_LIMIT", "70")
     steps = capture.plan_steps([], True, ("analista",), ())
     by_source = {s["source"]: s for s in steps}
-    assert by_source["indeed"]["limit"] == 70
+    # Computrabajo e Indeed fuerzan el doble (rinden y no se bloquean); LinkedIn a la mitad.
+    assert by_source["indeed"]["limit"] == 140
     assert by_source["linkedin"]["limit"] == 35
-    assert by_source["indeed"]["offset"] in {0, 70, 140}
-    assert by_source["indeed"]["offset"] % 70 == 0
+    assert by_source["computrabajo"]["limit"] == 140
+    assert by_source["bumeran"]["limit"] == 140
+    assert by_source["empleos"]["limit"] == 70
+    assert by_source["indeed"]["offset"] in {0, 140, 280}
+    assert by_source["indeed"]["offset"] % 140 == 0
     assert by_source["computrabajo"]["offset"] == 0
 
 
@@ -108,3 +114,112 @@ def test_computrabajo_paginates_with_p_param(monkeypatch):
     requested.clear()
     sliced = computrabajo_native.search("analista", "Lima", 2, enrich=False, offset=1)
     assert [item["offerId"] for item in sliced] == ["B", "C"]
+
+
+class _RowsFrame:
+    def __init__(self, rows):
+        self._rows = rows
+        self.attrs = {}
+
+    def to_dict(self, orient="records"):
+        return [dict(row) for row in self._rows]
+
+
+def test_computrabajo_shortens_query_when_full_phrase_is_empty(monkeypatch):
+    monkeypatch.setattr(computrabajo_native.httpx, "Client", lambda *a, **kw: _FakeClient())
+    monkeypatch.setattr(computrabajo_native, "fetch", lambda client, url: url)
+
+    def fake_cards(html):
+        if "analista-de-business-intelligence" in html:
+            return []
+        return [{"offerId": "A"}]
+
+    monkeypatch.setattr(computrabajo_native, "cards", fake_cards)
+    items = computrabajo_native.search("analista de business intelligence BI SQL Power BI", "Lima", 1, enrich=False)
+    assert [item["offerId"] for item in items] == ["A"]
+
+
+def test_indeed_retries_with_shorter_query_when_full_is_empty():
+    terms = []
+    row = {"site": "indeed", "title": "Analista", "company": "ACME", "job_url": "https://example.com/1",
+           "date_posted": "2026-12-10", "location": "Lima, Peru"}
+
+    def fake_scrape_jobs(**kwargs):
+        terms.append(kwargs["search_term"])
+        return _RowsFrame([row] if len(terms) > 1 else [])
+
+    jobs = JobSpySource(sites=["indeed"])._search(
+        fake_scrape_jobs, ["indeed"], "analista de datos reportes Excel Power BI", "Lima", 10)
+    assert terms[1] == "analista de datos reportes"
+    assert [job.title for job in jobs] == ["Analista"]
+
+
+def test_linkedin_details_only_second_phase_for_fresh_local_cards(monkeypatch):
+    captured = {}
+    detail_calls = []
+
+    def fake_scrape_jobs(**kwargs):
+        captured.update(kwargs)
+        base = {"site": "linkedin", "company": "ACME", "location": "Lima, Peru", "date_posted": "2026-12-10"}
+        return _RowsFrame([
+            {**base, "title": "Analista A", "job_url": "https://www.linkedin.com/jobs/view/111", "id": "li-111"},
+            {**base, "title": "Analista B", "job_url": "https://www.linkedin.com/jobs/view/222", "id": "li-222"},
+            {**base, "title": "Viejo", "date_posted": "2000-01-01",
+             "job_url": "https://www.linkedin.com/jobs/view/333", "id": "li-333"},
+        ])
+
+    def fake_detail(job_id):
+        detail_calls.append(job_id)
+        return {"description": f"Detalle {job_id}", "employment_type": "fulltime",
+                "job_level": "entry level", "job_function": None, "work_from_home_type": "Hybrid"}
+
+    monkeypatch.setattr(JobSpySource, "_fetch_linkedin_detail", staticmethod(fake_detail))
+    jobs = JobSpySource(sites=["linkedin"])._search(fake_scrape_jobs, ["linkedin"], "analista", "Lima", 10, hours_old=240)
+    assert captured["fetch_description"] is False
+    assert "linkedin_fetch_description" not in captured
+    assert detail_calls == ["111", "222"]  # la tarjeta vieja no gasta un request de detalle
+    fresh = [job for job in jobs if job.title.startswith("Analista")]
+    assert all(job.description and job.description.startswith("Detalle") for job in fresh)
+    assert all(job.work_mode == "hybrid" and job.raw_payload["job_level"] == "entry level" for job in fresh)
+
+
+def test_linkedin_cooldown_is_skipped_not_empty_success(tmp_path, monkeypatch):
+    from radar import pipeline
+    from radar.db.database import connection
+    from radar.sources import jobspy as module
+
+    monkeypatch.setenv("RADAR_STATE_DIR", str(tmp_path / "state"))
+    module._mark_linkedin_blocked()
+    with pytest.raises(module.SourceSkipped):
+        module.JobSpySource(sites=["linkedin"]).search("analista")
+    result = pipeline.run_ingestion("linkedin", "analista", "Lima", 25)
+    assert result["skipped"] is True
+    assert result["created"] == 0
+    with connection() as conn:
+        status = conn.execute("SELECT status FROM ingestion_runs ORDER BY rowid DESC LIMIT 1").fetchone()[0]
+    assert status == "skipped"
+
+
+def test_linkedin_429_frame_is_skipped_on_first_hit(monkeypatch):
+    from radar.sources.jobspy import SourceSkipped
+
+    def fake_scrape_jobs(**kwargs):
+        frame = _RowsFrame([])
+        frame.attrs = {"errors": {"linkedin": "response status code 429 (blocked: use a proxy)"}}
+        return frame
+
+    with pytest.raises(SourceSkipped):
+        JobSpySource(sites=["linkedin"])._search(fake_scrape_jobs, ["linkedin"], "analista", "Lima", 5)
+
+
+def test_ingest_radar_entrypoint_inserts_ingest_subcommand(monkeypatch, capsys):
+    import sys
+
+    from radar.cli import ingest_main
+
+    monkeypatch.setattr(sys, "argv", ["ingest-radar", "--help"])
+    with pytest.raises(SystemExit) as excinfo:
+        ingest_main()
+    assert excinfo.value.code == 0
+    out = capsys.readouterr().out
+    assert "--source" in out and "--query" in out  # ayuda del subcomando ingest, no del radar general

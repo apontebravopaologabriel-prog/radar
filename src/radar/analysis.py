@@ -17,9 +17,39 @@ from radar.db.queries import list_jobs
 from radar.freshness import PERU_UTC_OFFSET_HOURS, visible_date_bounds
 from radar.geolocation import infer_location, with_location
 from radar.normalize import normalize_text
+from radar.salary import MONTHLY_SALARY_PERIODS
 
 router = APIRouter(prefix="/api/analytics", tags=["analysis"])
-Dimension = Literal["area", "skill", "seniority", "work_mode", "district", "company", "source", "publication", "salary"]
+Dimension = Literal["area", "skill", "seniority", "work_mode", "district", "company", "source", "publication", "salary",
+                     "education", "experience_years"]
+
+EDUCATION_LABELS = {0: "Estudiante / en curso", 1: "Egresado", 2: "Bachiller", 3: "Titulado o superior"}
+
+
+def _education_label(value) -> str:
+    return EDUCATION_LABELS.get(value, "No indicada")
+
+
+EDUCATION_ORDER = [EDUCATION_LABELS[level] for level in sorted(EDUCATION_LABELS)] + ["No indicada"]
+EXPERIENCE_YEARS_ORDER = ["0–1 años", "2 años", "3–4 años", "5+ años", "No indicada"]
+
+
+def _ordered_breakdown(values, order: list[str]) -> list[Breakdown]:
+    rows = _breakdown(values)
+    rank = {label: index for index, label in enumerate(order)}
+    return sorted(rows, key=lambda row: (rank.get(row.value, len(order)), row.value))
+
+
+def _experience_years_label(months) -> str:
+    if months is None:
+        return "No indicada"
+    if months <= 12:
+        return "0–1 años"
+    if months <= 24:
+        return "2 años"
+    if months <= 48:
+        return "3–4 años"
+    return "5+ años"
 
 
 class AnalysisScope(BaseModel):
@@ -82,6 +112,8 @@ class Overview(BaseModel):
     skills: list[Breakdown]
     skill_groups: dict[str, list[Breakdown]]
     seniorities: list[Breakdown]
+    educations: list[Breakdown]
+    experience_years: list[Breakdown]
     work_modes: list[Breakdown]
     districts: list[Breakdown]
     companies: list[Breakdown]
@@ -135,7 +167,7 @@ def _salary_period(value: str | None) -> str:
     """Normalize explicit equivalent units without inventing a missing period."""
     value = (value or "").strip().lower()
     aliases = {
-        "month": {"month", "monthly", "mes", "mensual", "mensuales"},
+        "month": MONTHLY_SALARY_PERIODS,
         "year": {"year", "yearly", "annual", "annually", "anual", "anuales", "año"},
         "week": {"week", "weekly", "semana", "semanal", "semanales"},
         "day": {"day", "daily", "día", "diario", "diaria", "diarios", "diarias"},
@@ -179,6 +211,8 @@ def _annotated_jobs(scope: AnalysisScope) -> list[dict[str, Any]]:
                 job["publication"] = publication_day(job["published_at"])
                 job["salary_period"] = _salary_period(period)
                 job["salary_currency"] = job["salary_currency"] or "unknown"
+                job["education"] = _education_label(job.get("required_degree_min"))
+                job["experience_years"] = _experience_years_label(job.get("required_years_min"))
     return rows
 
 
@@ -292,6 +326,8 @@ def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:
         ]),
         skill_groups=_skill_groups(scope, rows),
         seniorities=_breakdown(job["seniority"] or "unknown" for job in rows),
+        educations=_ordered_breakdown((job["education"] for job in rows), EDUCATION_ORDER),
+        experience_years=_ordered_breakdown((job["experience_years"] for job in rows), EXPERIENCE_YEARS_ORDER),
         work_modes=_breakdown(job["work_mode"] or "unknown" for job in rows),
         districts=_breakdown(job["district"] or "Sin distrito" for job in rows),
         companies=companies,
@@ -317,6 +353,7 @@ def matching_jobs(scope: AnalysisScope, dimension: Dimension | None, value: str 
             return midpoint is not None and value == json.dumps([job["salary_currency"], job["salary_period"], _salary_bin(midpoint)], ensure_ascii=False, separators=(",", ":"))
         column, fallback = {"area": ("primary_area", "No indicada"), "company": ("company", "No indicada"),
                             "district": ("district", "Sin distrito"), "publication": ("publication", ""),
-                            "seniority": ("seniority", "unknown"), "work_mode": ("work_mode", "unknown")}[dimension]
+                            "seniority": ("seniority", "unknown"), "work_mode": ("work_mode", "unknown"),
+                            "education": ("education", "No indicada"), "experience_years": ("experience_years", "No indicada")}[dimension]
         return (job[column] or fallback) == value
     return [job for job in rows if matches(job)]

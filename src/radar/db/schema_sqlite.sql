@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     work_mode TEXT CHECK (work_mode IN ('onsite', 'hybrid', 'remote', 'unknown')) DEFAULT 'unknown',
     employment_type TEXT,
     seniority TEXT,
+    required_degree_min INTEGER,
+    required_years_min INTEGER,
     description_raw TEXT,
     description_clean TEXT,
     salary_min REAL,
@@ -235,6 +237,9 @@ CREATE TABLE IF NOT EXISTS agent_usage (
     model TEXT NOT NULL,
     prompt_tokens INTEGER NOT NULL DEFAULT 0,
     completion_tokens INTEGER NOT NULL DEFAULT 0,
+    prompt_cache_hit_tokens INTEGER,
+    duration_ms INTEGER,
+    first_text_ms INTEGER,
     created_at TEXT NOT NULL DEFAULT (now())
 );
 CREATE INDEX IF NOT EXISTS agent_usage_time_idx ON agent_usage (created_at DESC);

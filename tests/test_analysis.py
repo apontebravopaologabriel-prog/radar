@@ -55,6 +55,37 @@ def test_overview_matches_map_and_every_breakdown_drills_into_exact_offers(offer
     assert all_ids == {offers[0], offers[1], offers[2]}
 
 
+def test_tracking_actions_are_shared_with_the_analysis_breakdown(offers):
+    job_id = offers[0]
+    filters = {**BASE, "dimension": "work_mode", "value": "hybrid"}
+    assert client.put(f"/api/jobs/{job_id}/favorite").status_code == 200
+    breakdown = client.get("/api/analytics/offers", params=filters).json()
+    assert next(job for job in breakdown["jobs"] if job["id"] == job_id)["is_favorite"] is True
+
+    assert client.patch(f"/api/jobs/{job_id}/status", json={"status": "hidden", "reason": "not_interested"}).status_code == 200
+    assert client.get("/api/analytics/offers", params=filters).json()["total"] == breakdown["total"] - 1
+    assert client.patch(f"/api/jobs/{job_id}/status", json={"status": "visible"}).status_code == 200
+    assert client.get("/api/analytics/offers", params=filters).json()["total"] == breakdown["total"]
+
+    result = client.put(f"/api/applications/{job_id}", json={"status": "applied"})
+    assert result.status_code == 200
+    assert client.get(f"/api/jobs/{job_id}").json()["job"]["user_application"] == "applied"
+    assert client.get("/api/analytics/offers", params=filters).json()["total"] == breakdown["total"] - 1
+    assert overview()["total"] == 2
+
+
+def test_education_and_experience_breakdowns_match_stored_requirements(offers):
+    with connection() as conn:
+        conn.execute("UPDATE jobs SET required_degree_min=2, required_years_min=24 WHERE id=%s", (offers[0],))
+        conn.execute("UPDATE jobs SET required_degree_min=0, required_years_min=0 WHERE id=%s", (offers[1],))
+    result = overview()
+    assert [row["value"] for row in result["educations"]] == ["Estudiante / en curso", "Bachiller", "No indicada"]
+    assert [row["value"] for row in result["experience_years"]] == ["0–1 años", "2 años", "No indicada"]
+    for dimension, value in (("education", "Bachiller"), ("experience_years", "2 años")):
+        detail = client.get("/api/analytics/offers", params={**BASE, "dimension": dimension, "value": value}).json()
+        assert detail["total"] == 1 and detail["jobs"][0]["id"] == offers[0]
+
+
 def test_scope_filters_and_projected_skills_match_selected_market(offers):
     with connection() as conn:
         conn.execute("UPDATE job_market_classifications SET skills=%s WHERE job_id=%s AND market_id=%s", (json.dumps([{"name": "Selected market only"}]), offers[0], "sistemas_software"))

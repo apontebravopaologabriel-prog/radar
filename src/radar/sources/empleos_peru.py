@@ -90,9 +90,18 @@ class EmpleosPeruSource:
 
     def search(self, query: str, location: str | None = None, limit: int = 25,
                hours_old: int | None = None, offset: int = 0) -> list[RawJob]:
-        items = self._search_api(query, location, limit)
-        if not items:
+        try:
+            items = self._search_api(query, location, limit)
+        except (OSError, ValueError):
             items = self._search_html(query, location, limit)
+            if not items:
+                raise  # An empty HTML fallback does not establish coverage after an API failure.
+        else:
+            if not items:
+                try:
+                    items = self._search_html(query, location, limit)
+                except (OSError, ValueError):
+                    pass  # A successful API response can legitimately be empty.
         return [self._to_job(item) for item in items[:limit]]
 
     def _search_api(self, query: str, location: str | None, limit: int) -> list[dict[str, Any]]:
@@ -114,6 +123,8 @@ class EmpleosPeruSource:
         # distintas y el primer endpoint suele agotar el cupo con repetidas.
         collected: list[dict[str, Any]] = []
         seen: set[str] = set()
+        succeeded = False
+        last_error: OSError | ValueError | None = None
         for url in endpoints:
             if len(collected) >= limit:
                 break
@@ -128,14 +139,17 @@ class EmpleosPeruSource:
                 with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                     raw = resp.read().decode("utf-8", errors="replace")
                     data = json.loads(raw)
+                    succeeded = True
                     for item in self._extract_jobs(data):
                         key = str(item.get("id") or item.get("idVacante") or item.get("offerId") or item.get("url") or "")
                         if key and key in seen:
                             continue
                         seen.add(key)
                         collected.append(item)
-            except (urllib.error.URLError, TimeoutError, ValueError, OSError):
-                continue
+            except (OSError, ValueError) as exc:
+                last_error = exc
+        if not succeeded and last_error is not None:
+            raise last_error
         selected = collected[:limit]
         if len(selected) > 1:
             # El detalle es 1 HTTP por vacante sin descripcion: secuencial tardaba
@@ -174,12 +188,9 @@ class EmpleosPeruSource:
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             },
         )
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                page = resp.read().decode("utf-8", errors="replace")
-                return self._extract_from_html(page, base_url=self.base_url)[:limit]
-        except (urllib.error.URLError, TimeoutError, OSError):
-            return []
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            page = resp.read().decode("utf-8", errors="replace")
+            return self._extract_from_html(page, base_url=self.base_url)[:limit]
 
     @staticmethod
     def _extract_jobs(payload: Any) -> list[dict[str, Any]]:

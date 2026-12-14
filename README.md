@@ -1,90 +1,42 @@
 # Radar
 
-Version 1.0.2. Local-first career intelligence for the Peruvian job market (Lima first, then the rest of the country).
-Radar collects job offers, normalizes and classifies them, scores them against your profile with traceable
-rules, and shows them on a map. An optional chat agent and an optional MCP server query the same data.
+Radar is a local-first job search app for Peru, focused on Lima and Callao. It collects public offers, explains their fit against your factual profile, and keeps your applications and next steps in one place. Your data lives in local SQLite. Neither an AI account nor an external agent is required.
 
+## Get started
 
-```text
-search -> normalize -> classify -> deduplicate -> observe -> store -> score -> evolve
-```
-
-- **Source of truth:** a local SQLite file. No server, no cloud.
-- **Backend:** FastAPI (`radar-api`, port 8100). **Frontend:** Next.js static export served by FastAPI.
-- **Careers are data:** taxonomy, skills and score weights live in `src/radar/careers/packs/*.json`
-  (see [docs/careers.md](docs/careers.md)). Main packs: Industrial Engineering and Systems/Software; Mechanical Engineering is experimental.
-- **Hard limits:** no automatic applications, no messages sent, no personal portal sessions, the LLM never
-  decides a score, a competency level or whether an offer is still open.
-
-## Features
-
-| Area | What it does |
-| --- | --- |
-| Desktop `/radar` | Map views `Districts` and `Radar` (2/5/10 km), filters, offer tray, favorites (★), one-click `✓ Postulé`, reversible archive, `Analysis` (scoped market overview, drill-down and optional read-only SQL); optional `Mi CV` is accessed from Settings |
-| Mi búsqueda | Response-driven processes appear first with the next step and optional date; submitted offers remain in a compact searchable history. Open a row for actions and details. Archived shows the last seven Lima calendar days |
-| Chat agent (optional, off by default) | Floating window (`Ctrl+J`) or pinned panel; uses your own LLM API key; every write needs your approval; offers in its answers link to the map detail. See [docs/agent.md](docs/agent.md) |
-| MCP server (optional) | Exposes the same tool registry to external agents. See [docs/mcp.md](docs/mcp.md) |
-| My CV (optional) | Review and edit factual profile data (`cv_master.json`) or import from PDF/DOCX. Analysis compares requirements across starred and submitted offers. See [docs/cv.md](docs/cv.md) |
-| Refresh & Import | Scheduled or in-app market pull across Computrabajo, Bumeran, Empleos Perú, and Indeed/LinkedIn (JobSpy). Import a single offer URL with the desktop chat command `/importar` or the MCP tool `import_job_url`. See [docs/operations.md](docs/operations.md) and [docs/data-sources.md](docs/data-sources.md) |
-
-On desktop, **Filters → Market** switches Industrial/Systems without overwriting classifications.
-The market is saved automatically; both markets open with all areas, core and related roles from the
-last seven days. Extra criteria are collapsed under **Filter offers**. Systems classification requires
-digital role evidence; using a tool alone does not establish an IT occupation.
-**Settings → Search** contains capture controls for either market or both. See [career markets](docs/careers.md).
-
-## Quick start
+From a checkout, create a virtual environment and start Radar:
 
 ```bash
-cp .env.example .env
-python -m venv .venv && . .venv/bin/activate
+python -m venv .venv
+. .venv/bin/activate
 pip install -e '.[dev]'
-pytest
-(cd frontend && npm ci && npm run build)   # creates frontend/out (gitignored)
-.venv/bin/radar-api                        # http://127.0.0.1:8100/radar
+(cd frontend && npm ci && npm run build)
+radar-api
 ```
 
-The database is created on first use at `~/.local/share/radar/radar.db` (override with `RADAR_DB_PATH`).
-Desktop window without the installer: `radar-app`. FastAPI serves the built frontend at `http://127.0.0.1:8100/radar`.
-For frontend development, run `radar-api`, then `cd frontend && npm run dev` and open `http://localhost:3000/radar`.
-Desktop launcher: `scripts/radar-launch.sh` (see operations).
+Open [Radar](http://127.0.0.1:8100/radar). Choose a market, optionally import your PDF or Word CV, then run **Ajustes → Búsqueda → Actualizar mercado ahora**. Industrial Engineering and Systems/Software are the main markets. Add `jobspy` to the install extras for Indeed and LinkedIn; see [Operations](docs/operations.md) for desktop launchers, Windows and scheduled capture.
 
-First data:
+## Daily use
 
-```bash
-radar profile --name "Ana" --area "Procesos" --location Lima --skill Excel=advanced --skill SQL=intermediate
-radar ingest --source computrabajo --query "practicante de procesos" --location Lima --limit 10
-```
+- **Mapa:** use **Distritos** for coverage or **Radar** for approximate distance. Set your market and filters; star or archive offers from the tray. The salary filter compares monthly pay in soles.
+- **Análisis:** see demand and salary distributions for the current selection. Open a chart to inspect its offers, mark a favorite or register a past submission.
+- **Mi búsqueda:** register a submission or next step, or use **Pegar enlace** to bring in an offer you found elsewhere. Radar never submits applications or sends messages.
 
-On first launch, choose a market and optionally import a local PDF/DOCX CV, review the extracted fields and confirm.
-Setup can be resumed from Settings. Tools mentioned in a CV receive no invented proficiency level.
-The desktop defaults to Lima/Callao, all market areas and seven days. See [docs/careers.md](docs/careers.md).
+## Settings
 
-## Documentation
-
-Read in this order when changing behavior:
-
-| Doc | Content |
+| Section | Start here |
 | --- | --- |
-| [AGENTS.md](AGENTS.md) | Rules and code map for coding agents (start here) |
-| [docs/architecture.md](docs/architecture.md) | Components, data flow, design decisions, boundaries |
-| [docs/database.md](docs/database.md) | SQLite schema, persistence, deduplication, classification |
-| [docs/careers.md](docs/careers.md) | Career pack format and how to add a career |
-| [docs/operations.md](docs/operations.md) | Install, ingestion, refresh and scheduler, backups, remote access |
-| [docs/agent.md](docs/agent.md) | Chat agent: modes, tools, memory, UI |
-| [docs/mcp.md](docs/mcp.md) | External MCP clients |
-| [docs/cv.md](docs/cv.md) | My CV, local import, factual profile and saved-offer comparisons |
-| [docs/security.md](docs/security.md) | Threat model, controls, compliance |
-| [docs/troubleshooting.md](docs/troubleshooting.md) | Symptom → fix |
-| [docs/data-sources.md](docs/data-sources.md) | Portal adapters, data privacy, and third-party notices |
+| **Mi CV** | Edit or import factual experience, education and skills. |
+| **Búsqueda** | Choose a reference career, edit preferences and refresh offers. |
+| **IA** | Enable the [optional chat](docs/agent.md) to work with the current screen, or copy the [MCP configuration](docs/mcp.md) for an external client. MCP is read-only by default and does not require chat or a Radar API key. |
+| **Datos** | Back up the local database. See [what else to back up](docs/operations.md#what-to-back-up-and-where) for CV files and custom careers. |
 
-`docs/skills/radar/SKILL.md` is generated (`radar skill export --out docs/skills`); never edit it by hand.
+## Reference
 
-## Disclaimer & Legal Notice
+- [Operations](docs/operations.md) · [Troubleshooting](docs/troubleshooting.md) · [Data sources](docs/data-sources.md) · [Security](docs/security.md)
+- [Career packs](docs/careers.md) · [Mi CV](docs/cv.md) · [Agent](docs/agent.md) · [MCP](docs/mcp.md)
+- [Contributing and checks](AGENTS.md) · [Architecture](docs/architecture.md) · [SQLite schema](docs/database.md)
 
-Radar is a local-first personal career intelligence tool built for individual educational and analytical purposes.
+## License
 
-- **No affiliation:** Radar is an independent open-source project and is not affiliated, associated, authorized, endorsed by, or in any way officially connected with LinkedIn, Indeed, Computrabajo, Bumeran, or any of their subsidiaries or affiliates.
-- **Fair use and platform terms:** Users are solely responsible for ensuring their use of public connectors complies with the terms of service, robots.txt directives, and rate limits of third-party platforms.
-- **Safety by design:** Radar does not automate job applications, does not bypass authentication barriers, does not store login credentials for job boards, and does not perform high-frequency scraping. All data gathered remains strictly on the user's local machine in an SQLite database.
-- **No warranty:** The software is provided "as is", without warranty of any kind, as expressed in the [MIT License](LICENSE).
+[MIT](LICENSE). Radar is an independent project, not affiliated with the portals it reads. Use public connectors in line with the portals' terms, robots.txt and rate limits. Radar does not automate personal portal sessions, bypass authentication, or use a model to decide scores, competency levels or listing validity.

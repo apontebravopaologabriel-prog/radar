@@ -1,103 +1,47 @@
 # MCP server (optional)
 
-Radar works fully on its own with the integrated agent ([agent.md](agent.md)). The MCP server is an optional
-door for people who prefer an external agent (Claude Code, Antigravity, Hermes, any MCP client). It exposes
-a curated, high-cohesion subset of the registry (`MCP_TOOLS` in `src/radar/tools/registry.py`, 19 tools) over stdio (`radar-mcp`, FastMCP), omitting UI-only tools, duplicate aliases and unconfirmed system writes (see "Same as the in-app agent?" below). Nothing
-is registered or exposed unless you configure a client.
+Radar works without either agent. The optional internal chat understands the current screen and can propose operations in Radar. The MCP server gives an external client access to Radar's data so that it can combine it with its own notes, documents or calendar. MCP does not need the app window, the internal agent or Radar's LLM key. The external client controls the model and what it sends onward.
 
-An external agent can combine Radar with other MCP servers (calendar, mail, notes); the integrated agent cannot.
+## Connect a client
 
-## Connect a client (one step)
+1. Open **Ajustes → IA → Integración externa (MCP)** and choose your client.
+2. Copy the snippet or command. For Claude Desktop, Cursor and Gemini CLI, you can also install after confirming. Choose **Otro cliente** for generic stdio JSON.
+3. Restart the client and run `health` to check the connection.
 
-Settings → **Conectar IA** shows, per client (Claude Desktop, Claude Code, Cursor, Gemini CLI), the exact JSON to paste
-or the exact command, and can write it for you after an explicit confirmation. The same from the terminal:
+Automatic installation preserves other servers and the existing Radar environment settings, saves a `.radar-bak`, and replaces the file atomically.
 
 ```bash
-radar mcp config                     # prints every snippet and config path
-radar mcp install claude_desktop     # also: cursor, gemini_cli
+radar mcp config                     # show snippets and destinations
+radar mcp install cursor             # also claude_desktop or gemini_cli
 ```
 
-`install` merges Radar into the client's `mcpServers` without touching other servers, saves the previous file as
-`<name>.radar-bak`, writes atomically and refuses files that are not valid JSON. Claude Code has no config file to edit:
-copy its `claude mcp add ...` command. Restart the client afterwards. Endpoints: `GET /api/mcp/config`,
-`POST /api/mcp/install` (closed client list). In the packaged app the command points to `radar-mcp.exe` next to
-`Radar.exe`. Config file locations used: Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json` on Windows,
-`~/Library/Application Support/Claude/` on macOS, `~/.config/Claude/` on Linux), Cursor `~/.cursor/mcp.json`, Gemini CLI
-`~/.gemini/settings.json`; verify them against each client's current documentation.
-
-## Manual configuration
-
-Command (adjust the path to your installation): `/path/to/Radar/.venv/bin/radar-mcp`
+For other clients, use the portable stdio form (adjust the path; bundled Windows installs use `radar-mcp.exe`):
 
 ```json
 {
   "mcpServers": {
     "radar": {
-      "command": "/path/to/Radar/.venv/bin/radar-mcp",
-      "cwd": "/path/to/Radar"
+      "command": "/path/to/Radar/.venv/bin/radar-mcp"
     }
   }
 }
 ```
 
-The process needs read/write access to the SQLite file and its folder (including `cv_master.json`).
+If the app uses a custom database, pass the same `RADAR_DB_PATH` to the client process. Keep stdio local. Add the generated [Radar skill](skills/radar/SKILL.md) to teach the external agent what the tools return and how to interpret them.
 
-| Client | Setup |
-| --- | --- |
-| Claude Code | `claude mcp add radar -- /path/to/Radar/.venv/bin/radar-mcp` |
-| Antigravity | Add the block to `~/.gemini/config/mcp_config.json` and reload servers (`Additional Options > MCP Servers`) |
-| Hermes / others | Paste the JSON block into the client's server config |
+## Independent permissions
 
-Also copy the generated skill (`radar skill export --out docs/skills` → `docs/skills/radar/SKILL.md`) so the
-client knows when and how to use each tool; it is the always-current tool list (name, read/write, parameters).
-Reload the client's MCP server after Radar gains tools.
+Default connections expose 13 read tools. The client's MCP permissions are independent of the chat setting in Radar. Read-only here means the client cannot invoke Radar's write tools; it does **not** mean the data is public or safe to send onward.
 
-## Update an application from Antigravity
+- To expose the five write tools, add `"env": {"RADAR_MCP_ALLOW_WRITES": "1"}` to that client's `radar` entry and restart. This enables `favorite_job`, `track_job_application`, `import_job_url`, `update_profile_fields` and `update_cv`. Calls execute directly; only enable them in clients that ask before each write. Existing connections that used writes also need this opt-in after upgrading.
+- `run_readonly_sql` is not exposed by default. Advanced clients can add `RADAR_MCP_ALLOW_SQL=1` to their `env`. Queries are global (not scoped to the map) and return at most 50 rows. Prefer typed market tools.
+- `get_interview_dossier` returns the offer, relevant evidence and gaps, without private tracking notes or the full CV. Use `include_full_cv=true` or `get_my_cv` only when the task needs full trajectory data and the user consents.
 
-When you already have the offer ID, use `track_job_application(job_id, status="interview")` to move it to
-**Seguimiento → Entrevista**. Use `status="responded"` for Contact, `status="offer"` for Offer, or `status="rejected"` to archive it. A response preserves an existing active process stage. If you need the ID, call
-`list_job_applications(compact=true)` for titles, companies, IDs, statuses, submission dates and links.
-Keep the stdio server running between requests to reuse its startup work. Mi búsqueda picks up committed
-changes on its next refresh (roughly one second while visible). The client still controls model and approval latency.
+## Workflows
 
-## What it publishes
+- **Offer triage:** `get_today_feed`, `search_saved_jobs`, `find_jobs_near`, `get_job_details` and `compare_jobs`. Pass a `market_id` explicitly when comparing markets: MCP has no screen context and otherwise defaults to the reference career.
+- **Interview prep:** call `get_interview_dossier` with a known offer ID, title or company (including historical offers). Ask the external agent to combine it with relevant documents only as needed. Radar does not choose an output folder for that client.
+- **Tracking with opt-in writes:** use `track_job_application(job_id, status="interview")` to update a known application. `responded`, `offer` and `rejected` also synchronize the linked process. To disambiguate an offer, use `list_job_applications(compact=true)`. Mi búsqueda reflects committed changes on its next refresh.
+- **Market analysis:** use `get_market_breakdown`, `get_skill_demand`, `get_salary_stats` and `get_place_profile`. Report filters and distinguish missing data from confirmed results.
 
-- **Tools:** the registry. Group overview in [agent.md](agent.md#tool-catalog).
-- **Resources:** `radar://topics`, `radar://help/{topic}`, `radar://schema`.
-- **Prompts:** `configurar_radar`, `analizar_mercado`, `plan_de_aprendizaje`.
-- **Transport:** stdio by default (`RADAR_MCP_TRANSPORT`).
-
-## Same as the in-app agent?
-
-Same registry and same functions, with these differences:
-
-| | In-app agent | MCP server |
-| --- | --- | --- |
-| Tools | 38 (with on-demand groups) | **19 curated tools (`MCP_TOOLS`)**: focused on 1-call War-Room (`get_interview_dossier`), offer triage (`get_today_feed`, `search_saved_jobs`, `find_jobs_near`, `get_job_details`, `compare_jobs`), tracking (`track_job_application`, `favorite_job`, `list_job_applications`, `import_job_url`), CV & profile (`get_my_cv`, `update_cv`, `update_profile_fields`), market analytics (`get_market_breakdown`, `get_skill_demand`, `get_salary_stats`, `get_place_profile`, `run_readonly_sql`) and `health`. UI-coupled tools (`get_help`, `get_setup_status`, chat memory) and overlapping tools (`get_user_profile`, `plan_learning`) are omitted to maximize tool-selection accuracy and minimize round-trips |
-| Not exposed in either | `ingest_jobs`, `capture_market_history`, `update_profile` (writes that skip the confirmation card; CLI and onboarding only) | |
-| Writes | Always a confirmation card; none in plan or read-only mode | **Run directly**, with no card. Only Radar's read-only setting (`agent_read_only`) blocks them, plus whatever approval the client asks for |
-| Tool loading | `cv`, `perfil`, `sistema` groups load on demand | All tools visible at once (heavier for the client's context) |
-| Rules and persona | System prompt, persona, memory, screen context, auto-compaction | None: the client needs the generated skill (`docs/skills/radar/SKILL.md`) |
-| Extras | — | Resources and prompts |
-
-Write tools exposed through MCP are `update_cv`, `update_profile_fields`, `favorite_job`,
-`track_job_application` and `import_job_url`. Turn on Radar's read-only mode, or make the
-client ask before each call, when connecting an agent you do not fully trust.
-
-## Tools worth knowing
-
-| Tool | Notes |
-| --- | --- |
-| `health()` | Availability check; changes nothing |
-| `get_interview_dossier(query_or_job_id)` | Single-call interview prep dossier (searches saved offers by ID or text, including historical ones. Returns `job` with fit, `baseline`, `readiness`, the full factual profile in `real_cv` and `other_matches`) |
-
-`search_saved_jobs(limit, seniority, area, max_age_days=14, search, sector, exclude_sector)` excludes hidden
-offers and returns a description excerpt. `run_readonly_sql` accepts only a single `SELECT`/`WITH` (max 50 rows).
-LinkedIn, Bumeran, Laborum and Empleos Perú enter through CSV/JSON import, never through account automation.
-
-## Policy for external agents
-
-An external agent must: declare source and filters, distinguish `NULL` from confirmed data, respect scores and
-evidence, and ask the person before writing profile, CV or tracking data, or importing an offer. There
-are no tools to apply to jobs or send messages. Do not expose the stdio server over a network without
-authentication.
+The server also provides `health`, help and schema resources, and prompts for setup, market analysis and learning. Neither interface sends messages or submits applications. Capture and maintenance remain internal app/CLI operations.

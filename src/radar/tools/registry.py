@@ -147,16 +147,18 @@ MCP_TOOLS: frozenset[str] = frozenset({
 
 
 def mcp_tools() -> list[Tool]:
-    return [t for t in REGISTRY.values() if t.name in MCP_TOOLS and not (t.write and not t.chat)]
+    return [t for t in REGISTRY.values() if t.name in MCP_TOOLS]
 
 
 # Grupos que el chat carga bajo demanda con `load_tools`: sus esquemas pesan en cada mensaje y casi nunca
 # se usan. Las herramientas fuera de estos grupos (mercado, ofertas, seguimiento, memoria) van siempre.
 TOOL_GROUPS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "analitica": ("comparar puestos o distritos, estadísticas salariales, demanda de skills, plan de aprendizaje y consultas SQL libres",
-                  ("get_screen_analysis", "compare_jobs", "compare_places", "get_salary_stats", "get_skill_demand", "plan_learning", "run_readonly_sql")),
-    "cv": ("ver o editar el CV real",
-           ("get_my_cv", "update_cv")),
+    "analitica": ("comparar ofertas o zonas y analizar el mercado",
+                  ("get_screen_analysis", "compare_jobs", "compare_places", "get_place_profile", "get_salary_stats", "get_skill_demand", "plan_learning")),
+    "cv": ("consultar la trayectoria factual",
+           ("get_my_cv",)),
+    "historial": ("buscar conversaciones y consultar memoria",
+                  ("get_user_memory", "search_past_conversations", "remember_user")),
     "perfil": ("ver o editar el perfil, la línea profesional y la carrera activa",
                ("get_my_profile", "update_profile_fields", "record_career_event", "get_career_timeline",
                 "list_career_tracks", "set_career_track")),

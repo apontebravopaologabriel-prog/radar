@@ -343,7 +343,7 @@ def list_job_applications(limit: int = 20, compact: bool = False, query: str = "
     return {"applications": rows}
 
 
-@tool(write=True)
+@tool(write=True, chat=False)
 def import_job_url(
     url: str,
     title: str = "",

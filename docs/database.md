@@ -15,7 +15,7 @@ it). Never delete the `.db`.
 | --- | --- |
 | `sources` | Sources and connector type |
 | `companies` | Normalized companies (`normalized_name`) |
-| `jobs` | Canonical offer independent of source: work mode, sector, salary, schedule, relevance, application status |
+| `jobs` | Canonical offer independent of source: work mode, sector, salary, schedule, relevance, application status, stated minimum degree (`required_degree_min` 0–3) and experience (`required_years_min`, months) |
 | `job_sources` | One row per source appearance: URL, external id, `raw_payload` |
 | `industrial_areas` | Area catalog (the name predates multi-career; it holds areas for every pack) |
 | `job_areas` | Primary/secondary area per offer, evidence, confidence (max 3, one primary) |
@@ -32,7 +32,7 @@ it). Never delete the `.db`.
 | `job_user_status` | Visible/hidden state, optional reason (`closed`, `not_interested`, `applied`, `duplicate`, `other`), note |
 | `job_user_favorites` | Starred offers with save date (independent from hidden state) |
 | `app_settings` | Settings such as the chosen career and `classification_rules_hash` |
-| `agent_usage` | Token usage per month |
+| `agent_usage` | Per-request token usage, cache hits (when reported), total duration and latency to first text |
 | `conversations` | Saved chat conversations |
 | `agent_pending_proposals` | Server-verified pending write-tool proposals awaiting user confirmation |
 | `agent_memories` (+ FTS tables) | Durable agent memory with text search |

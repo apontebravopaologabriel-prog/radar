@@ -29,7 +29,7 @@ def get_my_cv() -> dict:
     }
 
 
-@tool(write=True)
+@tool(write=True, chat=False)
 def update_cv(section: str, action: str, item: dict | None = None, match: str | None = None) -> dict:
     """Edita tu CV real (Mi CV). section: certifications {name, issuer, date AAAA-MM}, experience {role,
     company, location, from, to, bullets[]}, education {institution, program, from, to, status, skills[]}, languages
@@ -47,10 +47,8 @@ def resolve_nearest_districts(reference: str, limit: int = 3) -> dict:
 
 
 @tool(chat=False)
-def get_interview_dossier(query_or_job_id: str) -> dict:
-    """Prepara una entrevista con una oferta guardada, por ID o texto, incluidas las históricas.
-    Devuelve ficha y encaje en job, brechas en baseline, readiness, el CV factual en real_cv
-    y coincidencias alternativas en other_matches."""
+def get_interview_dossier(query_or_job_id: str, include_full_cv: bool = False) -> dict:
+    """Prepara una entrevista: oferta, brechas y evidencia pertinente. Incluye el CV completo solo si se pide expresamente."""
     from radar import insights
     from radar.db.database import connection
 
@@ -67,13 +65,13 @@ def get_interview_dossier(query_or_job_id: str) -> dict:
         with connection() as conn:
             rows = conn.execute(
                 """SELECT j.id, j.title, c.name, j.location, j.published_at, j.relevance_score,
-                          a.status AS user_application, a.notes AS app_notes,
+                          a.status AS user_application,
                           EXISTS(SELECT 1 FROM job_user_favorites f WHERE f.job_id=j.id) AS is_favorite
                    FROM jobs j
                    LEFT JOIN companies c ON c.id=j.company_id
                    LEFT JOIN applications a ON a.job_id=j.id
                    WHERE j.duplicate_status='canonical'
-                     AND (j.title LIKE %s OR c.name LIKE %s OR a.notes LIKE %s OR j.description_clean LIKE %s)
+                     AND (j.title LIKE %s OR c.name LIKE %s OR j.description_clean LIKE %s)
                    ORDER BY CASE a.status
                               WHEN 'interview' THEN 0
                               WHEN 'interviewing' THEN 0
@@ -85,7 +83,7 @@ def get_interview_dossier(query_or_job_id: str) -> dict:
                             is_favorite DESC,
                             j.published_at DESC NULLS LAST
                    LIMIT 8""",
-                (like, like, like, like),
+                (like, like, like),
             ).fetchall()
         if not rows:
             return {"found": False, "query": needle, "matches": []}
@@ -99,15 +97,15 @@ def get_interview_dossier(query_or_job_id: str) -> dict:
                 "location": r[3],
                 "published_at": str(r[4] or ""),
                 "user_application": r[6],
-                "notes": r[7],
-                "is_favorite": bool(r[8]),
+                "is_favorite": bool(r[7]),
             }
             for r in rows[1:5]
         ]
 
     job_id = str(details["id"])
     raw_cv = cv_store.load_profile() or {}
-    clean_cv = {k: v for k, v in raw_cv.items() if not k.startswith("_") and k != "has_photo"} if raw_cv else None
+    if details.get("your_tracking"):
+        details = {**details, "your_tracking": {"status": details["your_tracking"]["status"]}}
     base = cv_baseline.baseline(job_id, raw_cv) if raw_cv else None
     readiness = cv_baseline.readiness(base, details.get("description") or "") if base else None
 
@@ -116,6 +114,7 @@ def get_interview_dossier(query_or_job_id: str) -> dict:
         "job": details,
         "baseline": base,
         "readiness": readiness,
-        "real_cv": clean_cv,
         "other_matches": other_matches,
+        **({"real_cv": {k: v for k, v in raw_cv.items() if not k.startswith("_") and k != "has_photo"} or None}
+           if include_full_cv else {}),
     }

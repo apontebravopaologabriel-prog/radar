@@ -56,19 +56,21 @@ def config_path(client: str) -> Path:
 
 def describe() -> dict[str, Any]:
     entry = server_entry()
+    snippet = json.dumps({"mcpServers": {SERVER_NAME: entry}}, indent=2, ensure_ascii=False)
     clients = []
     for client, label in LABELS.items():
         item: dict[str, Any] = {"id": client, "label": label}
         if client in JSON_CLIENTS:
             path = config_path(client)
             item |= {"config_file": str(path), "exists": path.exists(), "can_install": True,
-                     "snippet": json.dumps({"mcpServers": {SERVER_NAME: entry}}, indent=2, ensure_ascii=False)}
+                     "snippet": snippet}
         else:
             quoted = f'"{entry["command"]}"' if " " in entry["command"] else entry["command"]
             item |= {"can_install": False, "command": f"claude mcp add {SERVER_NAME} -- {quoted}"}
         clients.append(item)
+    clients.append({"id": "manual", "label": "Otro cliente · configuración manual", "can_install": False, "snippet": snippet})
     return {"command": entry["command"], "clients": clients,
-            "note": "Reinicia el cliente después de instalar. Radar no abre ningún puerto: el cliente lanza radar-mcp por stdio."}
+            "note": "Reinicia el cliente. La conexión local por stdio es de solo lectura; solo los clientes de confianza deberían habilitar RADAR_MCP_ALLOW_WRITES=1."}
 
 
 def install(client: str) -> dict[str, Any]:
@@ -91,7 +93,10 @@ def install(client: str) -> dict[str, Any]:
     if not isinstance(servers, dict):
         raise ValueError(f"{path}: 'mcpServers' no es un objeto.")  # noqa: TRY004 - el API lo trata como entrada inválida
     previous = servers.get(SERVER_NAME)
-    servers[SERVER_NAME] = server_entry()
+    entry = server_entry()
+    if isinstance(previous, dict) and isinstance(previous.get("env"), dict):
+        entry["env"] = {**previous["env"], **entry.get("env", {})}
+    servers[SERVER_NAME] = entry
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + ".radar-tmp")
     temp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

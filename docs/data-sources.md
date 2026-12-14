@@ -33,7 +33,16 @@ Radar reads public job postings and stores them in a local SQLite file. Nothing 
 - Liveness: Empleos Perú offers are verified against the MTPE detail API (`/api/jobs/{id}`:
   `active`/`expiration`, 404 = closed) because its public page is a generic SPA shell that always
   answers 200. Other portals keep the status/text heuristics (403/429 = unknown, anti-bot).
-- `RADAR_LIMA_LIMIT` / `RADAR_CITY_LIMIT` override the per-step limits (defaults 50/25).
+- `RADAR_LIMA_LIMIT` / `RADAR_CITY_LIMIT` override the base per-step limits (defaults 50/25); Computrabajo, Indeed and Bumeran request double
+  the base, LinkedIn half, Empleos Perú the base (its adapter caps each MTPE endpoint at 50 and merges
+  term variants; doubling it mostly harvests out-of-focus public-sector offers). All public and free: no API key, account or proxy anywhere.
+- Long pack phrases match nothing on slug/AND portals, so Computrabajo and JobSpy retry with shorter prefixes
+  (4, then 3, then 2 words) only when the full phrase answered empty — the same rule Bumeran already used.
+- LinkedIn details are a second, capped phase (`RADAR_LINKEDIN_DETAIL_LIMIT`, default 10 per search): search
+  cards first, then the public detail page only for fresh, plausibly-Peru cards. Asking JobSpy to fetch every
+  card is what triggered the 429 burst. A 429 (JobSpy `attrs` errors or its log) starts a 1-hour cooldown
+  (`RADAR_LINKEDIN_COOLDOWN_HOURS`); cooled-down searches are recorded as `skipped` in `ingestion_runs` and
+  counted as skipped per source, never as an empty success.
   `/api/doctor` reports per-source freshness (`sources_freshness`).
 
 ## What leaves your machine

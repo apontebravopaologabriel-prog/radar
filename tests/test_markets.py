@@ -89,7 +89,7 @@ def test_saved_search_filters_and_skill_counts_share_the_same_market_scope():
     from radar.markets import market_skills
 
     raw = RawJob("test", "Desarrollador Java Junior", "Example", "https://example.com/java",
-                 location="Lima", description="Java y SQL", published_at=datetime.now(UTC))
+                 location="Lima", description="Java y SQL. Experiencia mínima de 1 año.", published_at=datetime.now(UTC))
     ingest_jobs([raw, replace(raw, title="Desarrollador Python Junior", url="https://example.com/python",
                              description="Python", location="Arequipa")])
     save_search_profile("sistemas_software", {"roles": ["desarrollador"], "locations": ["Lima"],

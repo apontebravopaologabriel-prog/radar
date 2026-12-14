@@ -1,4 +1,4 @@
-"""Lectura del perfil factual (`cv_master.json`), distancias aproximadas y matriz de comparación."""
+"""Lectura del perfil factual (`cv_master.json`) y distancias aproximadas."""
 
 from __future__ import annotations
 
@@ -10,8 +10,6 @@ from typing import Any
 from radar.db.database import connection, database_path
 from radar.db.queries import get_profile
 from radar.geolocation import LIMA_DISTRICTS, LocationPoint, infer_location
-
-_STATUS_RANK = {"cubierto": 0, "parcial": 1, "falta": 2}
 
 
 def data_dir() -> Path:
@@ -42,37 +40,6 @@ def load_profile() -> dict[str, Any] | None:
             **{name: level for name, level in account["skills"].items() if level != "none"},
         }
     return profile
-
-
-def build_matrix(targets: list[dict[str, Any]]) -> dict[str, Any]:
-    """Requisitos con ``key`` cruzados por puesto; con varios ítems por clave gana el peor estado."""
-    columns = [
-        {"id": t["id"], "title": t.get("title"), "company": t.get("company")} for t in targets
-    ]
-    rows: dict[str, dict[str, Any]] = {}
-    for target in targets:
-        items = [*target.get("baseline", [])]
-        for section in ("experience", "tools"):
-            items.extend(target.get("sections", {}).get(section, []))
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            key, status = item.get("key"), item.get("status")
-            if not key or status not in _STATUS_RANK:
-                continue
-            label = item.get("label") or item.get("text") or key
-            row = rows.setdefault(key, {"key": key, "label": label, "cells": {}, "agent_cells": []})
-            current = row["cells"].get(target["id"])
-            if current is None or _STATUS_RANK[status] > _STATUS_RANK[current]:
-                row["cells"][target["id"]] = status
-            if item.get("status_source") == "agente" and target["id"] not in row["agent_cells"]:
-                row["agent_cells"].append(target["id"])
-    ordered = []
-    for row in rows.values():
-        open_count = sum(1 for status in row["cells"].values() if status != "cubierto")
-        ordered.append({**row, "open_count": open_count})
-    ordered.sort(key=lambda row: (-row["open_count"], row["label"]))
-    return {"columns": columns, "rows": ordered}
 
 
 def distance_km(a: LocationPoint, b: LocationPoint) -> float:

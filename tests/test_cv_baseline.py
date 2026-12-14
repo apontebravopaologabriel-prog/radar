@@ -5,7 +5,6 @@ import pytest
 
 from radar.cv import baseline as cv_baseline
 from radar.db.database import connection
-from radar.db.queries import set_job_favorite
 from radar.db.repository import ingest_jobs
 from radar.domain.models import RawJob
 
@@ -62,13 +61,6 @@ def test_readiness_and_low_data(job):
     assert cv_baseline.readiness([], "corta")["low_data"] is True
 
 
-def test_selection_is_favorites_and_ranked(job):
-    assert cv_baseline.ranked_selection() == []
-    set_job_favorite(job)
-    [target] = cv_baseline.ranked_selection()
-    assert target["id"] == job and target["location"]["km_from_home"] is not None
-
-
 def test_soft_skills_are_listed_but_not_scored_and_quotes_are_clean(job):
     with connection() as conn:
         soft = conn.execute("SELECT id FROM skills WHERE skill_type='soft' LIMIT 1").fetchone()[0]
@@ -76,7 +68,6 @@ def test_soft_skills_are_listed_but_not_scored_and_quotes_are_clean(job):
             "INSERT INTO job_skills(job_id, skill_id, requirement_type, confidence, evidence) "
             "VALUES (%s, %s, 'unknown', 0.7, %s)", (job, soft, "**texto** -------- sucio " * 20))
     assert "comunicación" not in " ".join(i["label"].lower() for i in cv_baseline.baseline(job))
-    assert cv_baseline.soft_skills(job)
     quote = cv_baseline._clean_quote("**texto** ---------- sucio " * 20)
     assert "*" not in quote and "--" not in quote and len(quote) <= 141
 

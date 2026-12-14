@@ -48,6 +48,16 @@ def run_ingestion(
     with connection() as conn:
         run = conn.execute("INSERT INTO ingestion_runs(query,context) VALUES (%s,%s) RETURNING id",
                            (query, json.dumps(context))).fetchone()[0]
+    if source_name.strip().lower() == "linkedin":
+        from radar.sources.jobspy import linkedin_blocked
+
+        if linkedin_blocked():
+            # Cooldown tras un 429: omitida a proposito, no un mercado vacio.
+            with connection() as conn:
+                conn.execute("UPDATE ingestion_runs SET status='skipped',finished_at=now(),jobs_found=0,errors=%s WHERE id=%s",
+                             (json.dumps(["linkedin_cooldown"]), run))
+            return {"created": 0, "updated": 0, "duplicates": 0, "discarded_stale_or_undated": 0,
+                    "max_age_days": max_age_days, "skipped": True, "skip_reason": "linkedin_cooldown"}  # type: ignore[return-value]
     try:
         source = resolve_source(source_name)
         fetch = lambda: list(source.search(query, location, limit, hours_old=hours_old, offset=offset))
@@ -63,6 +73,14 @@ def run_ingestion(
             conn.execute("UPDATE ingestion_runs SET jobs_found=%s WHERE id=%s", (len(jobs), run))
         stats = ingest_jobs(recent_jobs, pack, run_id=run)
     except Exception as exc:
+        from radar.sources.jobspy import SourceSkipped
+
+        if isinstance(exc, SourceSkipped):
+            with connection() as conn:
+                conn.execute("UPDATE ingestion_runs SET status='skipped',finished_at=now(),jobs_found=0,errors=%s WHERE id=%s",
+                             (json.dumps([str(exc)]), run))
+            return {"created": 0, "updated": 0, "duplicates": 0, "discarded_stale_or_undated": 0,
+                    "max_age_days": max_age_days, "skipped": True, "skip_reason": str(exc)}  # type: ignore[return-value]
         with connection() as conn:
             conn.execute("UPDATE ingestion_runs SET status=%s,finished_at=now(),errors=%s WHERE id=%s",
                          ("timeout" if isinstance(exc, TimeoutError) else "failed", json.dumps([str(exc)]), run))

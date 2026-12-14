@@ -3,9 +3,13 @@
 Si un portal cambia su formato, estas pruebas fallan en CI en lugar de que Radar muestre datos viejos sin avisar.
 """
 
+import io
 import json
 import math
 from datetime import UTC, datetime, timedelta
+from urllib.error import HTTPError
+
+import pytest
 
 from radar.sources.computrabajo import ComputrabajoSource
 from radar.sources.jobspy import JobSpySource
@@ -81,6 +85,28 @@ def test_jobspy_row_handles_nan_and_remote():
     assert JobSpySource(sites=["indeed"])._row_to_job({"title": None}).title == "Sin título"
     li_job = JobSpySource()._row_to_job({"site": "linkedin", "title": "Analista", "job_url": "https://www.linkedin.com/jobs/view/1"})
     assert li_job.source == "JobSpy/LinkedIn"
+
+
+@pytest.mark.parametrize(("api_works", "html_works"), [(True, False), (False, True), (False, False)])
+def test_empleos_peru_distinguishes_empty_results_from_a_blocked_api(monkeypatch, api_works, html_works):
+    from radar.sources.empleos_peru import EmpleosPeruSource
+
+    def urlopen(request, *, timeout):
+        url = request.full_url
+        if "/api/jobs?" in url and api_works:
+            return io.BytesIO(b"[]")
+        if "/search-jobs?" in url and html_works:
+            return io.BytesIO(b"<html></html>")
+        raise HTTPError(url, 403, "Forbidden", None, None)
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    source = EmpleosPeruSource()
+    if api_works:
+        assert source.search("analista compras", "Lima") == []
+    else:
+        with pytest.raises(HTTPError) as error:
+            source.search("analista compras", "Lima")
+        assert error.value.code == 403
 
 
 def test_bumeran_and_empleos_peru_map_to_rawjob():

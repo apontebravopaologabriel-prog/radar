@@ -47,6 +47,6 @@
 | "alcanzó el máximo de pasos" | A turn has 8 steps. The question probably needs SQL: try `get_market_breakdown` with filters (area, place, sector, `exclude_sector`, text) or `/plan` |
 | Cannot save CV, timer or maintenance changes | Check the footer. `read-only` or `plan` mode offers no write tools: `/readonly off`, and leave plan with `Shift+Tab` or `/plan off` |
 | `Shift+Tab` shows nothing | The footer shows the mode (`manual`, `auto`, `plan`) and, separately, `· read-only` |
-| Chat refuses | The agent is off (Settings → Agent) or the monthly token cap was reached |
+| Chat refuses | The agent is off (Ajustes → IA) or the monthly token cap was reached |
 | Provider errors | 401 bad key, 402 no credit, 429 rate limit; transient failures (network, 429, 5xx) are retried once; bad key or no credit show a clear message |
-| LinkedIn returns HTTP 429 during refresh | LinkedIn rate-limits scrapers. Radar detects the 429 logged by JobSpy and skips LinkedIn for `RADAR_LINKEDIN_COOLDOWN_HOURS` (default 12; state in `linkedin-cooldown.json` under the state folder) while Indeed and the native portals continue. No proxy or evasion is used. Delete the file to retry sooner, or set `RADAR_JOBSPY_SITES=indeed` to drop LinkedIn |
+| LinkedIn returns HTTP 429 during refresh | LinkedIn rate-limits scrapers. Radar detects the 429 reported by JobSpy and skips LinkedIn for `RADAR_LINKEDIN_COOLDOWN_HOURS` (default 1; state in `linkedin-cooldown.json` under the state folder) while Indeed and the native portals continue. Skipped searches are recorded as `skipped`, not as empty successes. No proxy or evasion is used. Delete the file to retry sooner, or set `RADAR_JOBSPY_SITES=indeed` to drop LinkedIn |

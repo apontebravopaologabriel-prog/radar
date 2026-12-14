@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 
 from dotenv import load_dotenv
 
@@ -28,7 +29,7 @@ def main() -> None:
 
     restrict_umask()
     load_dotenv()
-    parser = argparse.ArgumentParser(prog="radar")
+    parser = argparse.ArgumentParser(prog=sys.argv[0].rsplit("/", 1)[-1] or "radar")
     sub = parser.add_subparsers(dest="command", required=True)
     ingest = sub.add_parser("ingest", help="Busca, clasifica, deduplica y guarda ofertas")
     ingest.add_argument("--source", choices=["computrabajo", "jobspy"], default="computrabajo")
@@ -154,13 +155,16 @@ def main() -> None:
         raise SystemExit(1 if report["errors"] else 0)
     elif args.command == "refresh":
         from radar.capture import run_capture
+        from radar.scheduled_capture import capture_lock, run_scheduled
 
+        capture_args = (args.cities, args.max_age_days, False if args.no_computrabajo else None)
         if args.scheduled:
-            from radar.scheduled_capture import run_scheduled
-
-            summary = run_scheduled(args.cities, args.max_age_days, False if args.no_computrabajo else None)
+            summary = run_scheduled(*capture_args)
         else:
-            summary = run_capture(args.cities, args.max_age_days, False if args.no_computrabajo else None)
+            with capture_lock() as acquired:
+                if not acquired:
+                    raise SystemExit("Ya hay una captura en curso.")
+                summary = run_capture(*capture_args)
         raise SystemExit(2 if summary["status"] == "partial" else 1 if summary["status"] == "failed" else 0)
     elif args.command == "backup":
         from radar.system import backup_database
@@ -174,6 +178,13 @@ def main() -> None:
         print({"deactivated": expire_stale_jobs(args.days)})
     elif args.command == "check-applications":
         print(check_application_status(args.limit, args.recheck_after_days))
+
+
+def ingest_main() -> None:
+    """`ingest-radar` entry point: same as `radar ingest ...` without the subcommand."""
+    if len(sys.argv) < 2 or sys.argv[1] != "ingest":
+        sys.argv[1:1] = ["ingest"]
+    main()
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ from threading import Event
 import pytest
 from fastapi.testclient import TestClient
 
-from radar import refresh
+from radar import refresh, scheduled_capture
 from radar.api import app
 from radar.careers import load_pack
 from radar.db.repository import save_profile
@@ -74,6 +74,7 @@ def test_refresh_runs_steps_collects_errors_and_allows_one_at_a_time(monkeypatch
         assert running["running"] and running["current"] == "computrabajo · analista BI · Lima"
         assert running["started_at"] and running["finished_at"] is None
         assert api.post("/api/refresh", json={}).status_code == 409
+        assert scheduled_capture.run_scheduled()["reason"] == "capture already running"
     finally:
         release.set()
         state = _wait()
@@ -81,9 +82,35 @@ def test_refresh_runs_steps_collects_errors_and_allows_one_at_a_time(monkeypatch
     assert api.get("/api/refresh/status").json() == state
     assert state["done"] == state["total"] == 2 and state["created"] == 1
     assert state["errors"] == ["fuente caída"] and state["current"] is None
+    assert state["source_counts"] == {"computrabajo": {"succeeded": 0, "failed": 1, "skipped": 0},
+                                     "jobspy": {"succeeded": 1, "failed": 0, "skipped": 0}}
     assert state["finished_at"] >= state["started_at"]
     assert calls == [(source, "analista BI", "Lima", 5) for source in ("computrabajo", "jobspy")]
     assert [job["title"] for job in api.get("/api/jobs").json()["jobs"]] == ["Analista BI"]
+
+
+def test_exhaustive_refresh_respects_timer_lock_and_reports_portal_counts(monkeypatch):
+    api = TestClient(app)
+    counts = {"empleos": {"succeeded": 0, "failed": 2, "skipped": 1}}
+
+    def fake_capture(*, progress, **_):
+        progress({"event": "started", "total": 3, "market_ids": ["industrial_engineering"]})
+        for outcome in ("failed", "failed", "skipped"):
+            progress({"event": "step", "current": "empleos", outcome: True})
+        progress({"event": "finished", "status": "failed", "source_counts": counts})
+
+    monkeypatch.setattr("radar.capture.run_capture", fake_capture)
+    with scheduled_capture.capture_lock() as acquired:
+        assert acquired
+        with pytest.raises(RuntimeError, match="Ya hay una captura"):
+            refresh.start_exhaustive_refresh()
+        assert api.post("/api/refresh", json={}).status_code == 409
+    refresh.start_exhaustive_refresh()
+    state = _wait()
+    assert state["done"] == state["total"] == 3 and state["status"] == "failed"
+    assert api.get("/api/refresh/status").json()["source_counts"] == counts
+    with scheduled_capture.capture_lock() as acquired:
+        assert acquired
 
 
 def test_custom_career_endpoint_activates_it_and_refresh_uses_its_queries(monkeypatch):

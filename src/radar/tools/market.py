@@ -72,7 +72,7 @@ def search_saved_jobs(
     include_applied: bool = False,
     include_hidden: bool = False,
 ) -> dict:
-    """Busca ofertas activas (excluye cerradas, postuladas y ocultas). Filtra por `min_salary`/`max_salary` (S/), `place`,
+    """Busca ofertas activas (excluye cerradas, postuladas y ocultas). Filtra por `min_salary`/`max_salary` (S/ al mes), `place`,
     `work_mode`, `skill`, `area`, `seniority`, `relevance_tier`, `sector`, `exclude_sector` (coma) y `search` (centra `snippet`)."""
     limit = min(max(limit, 1), 30)
     excluded = [x.strip() for x in (exclude_sector or "").split(",") if x.strip()]
@@ -230,7 +230,7 @@ def get_data_schema() -> dict:
     return insights.data_schema()
 
 
-@tool()
+@tool(chat=False)
 def run_readonly_sql(sql: str) -> dict:
     """SELECT/WITH en SQLite (máx. 50 filas; último recurso). Empresa: `LEFT JOIN companies c ON c.id=j.company_id` (`c.name`, no existe `j.company`); fechas SQLite: `date('now','-7 days')` (no `INTERVAL`). Clasificación por mercado: `job_market_classifications m ON m.job_id=j.id AND m.market_id='...'` (`m.relevance_tier`, `m.areas`, `m.skills`). Prefiere `search_saved_jobs`."""
     return {**insights.readonly_sql(sql), "query_scope": "unscoped_sql"}

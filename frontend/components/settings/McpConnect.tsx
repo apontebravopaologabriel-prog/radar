@@ -3,46 +3,70 @@
 import { useEffect, useState } from "react";
 import { api, type McpClient } from "../../lib/desktop-api";
 
-/** «Conectar un cliente de IA»: muestra la configuración del servidor MCP de Radar y la instala con un clic confirmado. */
-export default function McpConnect({ onError }: { onError: (e: unknown) => void }) {
+export default function McpConnect({ onError }: { onError: (error: unknown) => void }) {
   const [clients, setClients] = useState<McpClient[]>([]);
-  const [note, setNote] = useState("");
-  const [confirming, setConfirming] = useState<string | null>(null);
+  const [selected, setSelected] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [message, setMessage] = useState("");
-  useEffect(() => { api.mcpConfig().then((c) => { setClients(c.clients); setNote(c.note); }).catch(onError); }, [onError]);
-  const copy = async (text: string) => {
-    try { await navigator.clipboard.writeText(text); setMessage("Copiado."); } catch { setMessage("No se pudo copiar; selecciona el texto a mano."); }
+
+  useEffect(() => {
+    let active = true;
+    api.mcpConfig().then(({ clients }) => {
+      if (active) setClients(clients);
+    }).catch((error) => {
+      if (active) { setLoadError(true); onError(error); }
+    });
+    return () => { active = false; };
+  }, [onError]);
+
+  const client = clients.find((item) => item.id === selected);
+  const snippet = client?.snippet || client?.command;
+  const copy = async () => {
+    if (!snippet) return;
+    try { await navigator.clipboard.writeText(snippet); setMessage("Copiado. Pégalo en tu cliente y reinícialo."); }
+    catch { setMessage("No se pudo copiar. Abre «Ver configuración» para copiarla a mano."); }
   };
-  const install = async (id: string) => {
+  const install = async () => {
+    if (!client || working) return;
+    setWorking(true);
+    setMessage("");
     try {
-      const result = await api.mcpInstall(id);
-      setConfirming(null);
-      setMessage(`Listo. ${result.restart}${result.backup ? ` Copia del archivo anterior: ${result.backup}` : ""}`);
-      setClients((await api.mcpConfig()).clients);
-    } catch (e) { onError(e); }
+      const result = await api.mcpInstall(client.id);
+      setConfirming(false);
+      setMessage(`Configuración guardada. ${result.restart}${result.backup ? ` Respaldo: ${result.backup}` : ""}`);
+    } catch (error) {
+      onError(error);
+    } finally {
+      setWorking(false);
+    }
   };
-  return (
-    <section className="set-section">
-      <h2>Conectar un cliente de IA</h2>
-      <p className="m-sub">Radar incluye un servidor MCP para que Claude, Cursor o Gemini CLI consulten tus ofertas, tu perfil y tus brechas. {note}</p>
-      <p className="m-sub">Todo lo que escribe pide tu confirmación en el cliente, y no existen herramientas que postulen o envíen mensajes.</p>
-      {clients.map((client) => (
-        <details key={client.id} className="set-advanced">
-          <summary>{client.label}{client.exists ? " (ya tiene configuración)" : ""}</summary>
-          {client.can_install ? (<>
-            <p className="m-sub">Archivo: <code>{client.config_file}</code></p>
-            <pre className="m-code">{client.snippet}</pre>
-            <button type="button" onClick={() => void copy(client.snippet ?? "")}>Copiar configuración</button>{" "}
-            {confirming === client.id
-              ? <><button className="m-primary" type="button" onClick={() => void install(client.id)}>Sí, escribir en ese archivo</button>{" "}<button type="button" onClick={() => setConfirming(null)}>Cancelar</button></>
-              : <button className="m-primary" type="button" onClick={() => setConfirming(client.id)}>Instalar en {client.label}</button>}
-          </>) : (<>
-            <pre className="m-code">{client.command}</pre>
-            <button type="button" onClick={() => void copy(client.command ?? "")}>Copiar comando</button>
-          </>)}
-        </details>
-      ))}
-      {message && <p className="m-sub" role="status">{message}</p>}
-    </section>
-  );
+
+  return <section className="set-section" aria-labelledby="mcp-settings-title">
+    <h2 id="mcp-settings-title">Integración externa (MCP)</h2>
+    <p className="m-sub">Conecta otro cliente a tus datos de Radar. No necesita el agente interno ni una clave en Radar. El acceso es de solo lectura por defecto; el cliente decide qué datos envía a su proveedor.</p>
+    {loadError ? <p className="m-sub" role="alert">No se pudo cargar la configuración de MCP.</p> :
+      <label>Cliente de IA<select value={selected} disabled={working || !clients.length} onChange={(event) => {
+        setSelected(event.target.value); setConfirming(false); setMessage("");
+      }}>
+        <option value="">{clients.length ? "Selecciona un cliente" : "Cargando clientes…"}</option>
+        {clients.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+      </select></label>}
+    {client && snippet && <>
+      <div className="set-actions">
+        <button type="button" className="m-primary" onClick={() => void copy()}>{client.snippet ? "Copiar configuración" : "Copiar comando"}</button>
+        {client.can_install && !confirming && <button type="button" className="set-secondary" onClick={() => setConfirming(true)}>Instalar en {client.label}</button>}
+      </div>
+      {confirming && <div className="set-confirm">
+        <p className="m-sub">Radar añadirá o actualizará su entrada en <code>{client.config_file}</code>. No cambia los otros servidores y guarda una copia del archivo anterior si existe.</p>
+        <div className="set-actions">
+          <button type="button" className="m-primary" disabled={working} onClick={() => void install()}>{working ? "Instalando…" : "Confirmar instalación"}</button>
+          <button type="button" className="set-secondary" disabled={working} onClick={() => setConfirming(false)}>Cancelar</button>
+        </div>
+      </div>}
+      <details key={client.id} className="set-advanced"><summary>Ver configuración</summary><pre className="m-code">{snippet}</pre></details>
+    </>}
+    {message && <p className="m-sub" role="status">{message}</p>}
+  </section>;
 }

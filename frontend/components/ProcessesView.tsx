@@ -1,6 +1,7 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from "react";
+import { api } from "../lib/desktop-api";
 import { applicationStatusForProcess, fetchProcesses, saveProcess, STAGES, type ProcessInput, type ProcessItem } from "../lib/processes-api";
 import { isRecentArchive, trackingDay } from "../lib/tracking-dates";
 import { fetchTrackingApplications, updateApplication, type TrackedApplication, type TrackingApplicationItem } from "../lib/applications-api";
@@ -35,6 +36,10 @@ export default function ProcessesView({ onContextChange }: { onContextChange?: (
   const [returning, setReturning] = useState<string | null>(null);
   const [today, setToday] = useState(trackingDay);
   const [loadError, setLoadError] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
+  const [importBusy, setImportBusy] = useState(false);
+  const [importError, setImportError] = useState("");
+  const [importNotice, setImportNotice] = useState("");
   useEffect(() => {
     let request: AbortController | undefined;
     let timer: ReturnType<typeof setTimeout>;
@@ -140,6 +145,29 @@ export default function ProcessesView({ onContextChange }: { onContextChange?: (
     }
   }
 
+  async function importOffer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (importBusy) return;
+    const data = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter);
+    const url = String(data.get("url") ?? "").trim();
+    if (!/^https?:\/\//i.test(url)) { setImportError("Introduce un enlace público que empiece por https:// o http://."); return; }
+    const title = String(data.get("title") ?? "").trim();
+    const applied = data.get("action") === "applied";
+    setImportBusy(true);
+    setImportError("");
+    try {
+      const offer = await api.importJobUrl({ url, title: title || undefined, favorite: !applied, application_status: applied ? "applied" : undefined });
+      const action = !applied ? "Guardada en favoritos" : offer.application_status === "applied" ? "Registrada en Mi búsqueda" : "Se conservó el seguimiento existente";
+      setImportNotice(`${action}: ${offer.title}`);
+      setImportOpen(false);
+      trackingChanged();
+    } catch (reason) {
+      setImportError(reason instanceof Error ? reason.message : "No se pudo importar la oferta.");
+    } finally {
+      setImportBusy(false);
+    }
+  }
+
   const groups = showArchived ? [] : (["offer", "interview", "assessment", "contact"] as const).map((stage) => ({ stage, rows: active.filter((item) => (item.stage ?? "contact") === stage) })).filter((group) => group.rows.length);
   const processRow = (item: ProcessItem) => <li key={item.id}>
     <button type="button" aria-pressed={selected === item.id} onClick={() => { setSelected(selected === item.id ? null : item.id); setEditing(null); }}>
@@ -150,7 +178,20 @@ export default function ProcessesView({ onContextChange }: { onContextChange?: (
   </li>;
 
   return <div className="processes-view" aria-label="Mi búsqueda">
-    <header className="processes-heading"><div><p>MI BÚSQUEDA</p><h1>Procesos</h1></div><button type="button" onClick={() => { setSelected(null); setEditing({ company: "", title: "", stage: "contact" }); }}>Agregar proceso</button></header>
+    <header className="processes-heading"><div><p>MI BÚSQUEDA</p><h1>Procesos</h1></div><div className="processes-heading-actions"><button type="button" aria-expanded={importOpen} aria-controls="processes-import" disabled={importBusy} onClick={() => { setImportOpen(!importOpen); setImportError(""); setImportNotice(""); }}>Pegar enlace</button><button type="button" onClick={() => { setSelected(null); setEditing({ company: "", title: "", stage: "contact" }); }}>Agregar proceso</button></div></header>
+    <div id="processes-import" hidden={!importOpen}>
+      {importOpen && <form className="processes-editor process-form" onSubmit={importOffer}>
+        <fieldset disabled={importBusy}>
+          <legend>Importar oferta</legend>
+          <label>Enlace público<input type="url" name="url" placeholder="https://…" required maxLength={2048} /></label>
+          <label>Título (opcional, si el portal no lo muestra)<input name="title" maxLength={300} /></label>
+          <div className="process-actions"><button type="submit" name="action" value="favorite">Guardar en favoritos</button><button type="submit" name="action" value="applied">Registrar que postulé</button></div>
+        </fieldset>
+        {importBusy && <p role="status" className="processes-message">Importando oferta…</p>}
+        {importError && <p role="alert" className="processes-message">{importError}</p>}
+      </form>}
+    </div>
+    {importNotice && <p role="status" className="processes-message">{importNotice}</p>}
     <div className="processes-summary">
       {nextCommitment && <button type="button" className="processes-next" onClick={() => {
         setShowArchived(false); setShowHistory(false); setEditing(null); setSelected(nextCommitment.id);

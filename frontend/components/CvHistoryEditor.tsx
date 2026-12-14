@@ -57,7 +57,7 @@ export default function CvHistoryEditor({ onChanged }: { onChanged?: () => void 
     finally { setBusy(false); }
   };
   return <section className="mycv-history" aria-label="Tu trayectoria">
-    <h2>Tu trayectoria</h2><p className="m-sub">Mantén aquí tu experiencia, estudios y proyectos. Se reutilizan al comparar ofertas y preparar tu CV.</p>
+    <h2>Tu trayectoria</h2><p className="m-sub">Mantén aquí tu experiencia, estudios y proyectos. Estos datos ayudan a evaluar tu encaje con las ofertas.</p>
     {saved?.original_name && <p><a className="mycv-link" href={ORIGINAL_CV_URL} download>Descargar mi archivo original · {saved.original_name}</a><small className="mycv-summary">Los cambios en tu perfil no modifican este archivo.</small></p>}
     {error && <div role="alert" className="mycv-message">{error} <button type="button" className="mycv-link" disabled={busy} onClick={() => void reload()}>Recargar datos</button></div>}
     {note && <p role="status" className="mycv-message">{note}</p>}

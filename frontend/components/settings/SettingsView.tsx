@@ -1,207 +1,125 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, type AgentSettings, type Career, type Doctor } from "../../lib/desktop-api";
+import { api, type Career, type Doctor } from "../../lib/desktop-api";
+import MarketProfileEditor from "../MarketProfileEditor";
+import MyCvProfile from "../MyCvProfile";
+import AgentSettingsPanel from "./AgentSettingsPanel";
 import CustomCareerForm from "./CustomCareerForm";
 import McpConnect from "./McpConnect";
-import MyCvProfile from "../MyCvProfile";
-import MarketProfileEditor from "../MarketProfileEditor";
 import RefreshPanel from "./RefreshPanel";
 import "./settings.css";
 
+const TABS = { perfil: "Mi CV", busqueda: "Búsqueda", ia: "IA", datos: "Datos" } as const;
+type SettingsTab = keyof typeof TABS;
 const WEIGHT_LABELS: Record<string, string> = {
-  area: "Área", skills: "Skills", seniority: "Nivel", education: "Formación", location: "Ubicación", preference: "Modalidad",
+  area: "Área", skills: "Competencias", seniority: "Nivel", education: "Formación", location: "Ubicación", preference: "Modalidad",
 };
 
-type SettingsTab = "perfil" | "busqueda" | "agente" | "conectar" | "apariencia";
-const TABS: [SettingsTab, string][] = [["perfil", "Mi CV"], ["busqueda", "Búsqueda"], ["agente", "Agente"], ["conectar", "Conectar IA"], ["apariencia", "Apariencia"]];
+function DataSettings({ onError }: { onError: (error: unknown) => void }) {
+  const [info, setInfo] = useState<Doctor | null>(null);
+  const [backup, setBackup] = useState("");
+  const [working, setWorking] = useState(false);
+  useEffect(() => { api.doctor().then(setInfo).catch(() => undefined); }, []);
+  const createBackup = async () => {
+    setWorking(true);
+    setBackup("");
+    try {
+      const result = await api.backupDatabase();
+      setBackup(`Respaldo creado (${result.size_mb} MB).`);
+      setInfo(await api.doctor().catch(() => null));
+    } catch (error) {
+      onError(error);
+    } finally {
+      setWorking(false);
+    }
+  };
 
-export default function SettingsView({ authRequired, onLogout, onError, onAgentChange }: { authRequired: boolean; onLogout: () => void; onError: (e: unknown) => void; onAgentChange?: (enabled: boolean) => void }) {
+  return <section className="set-section">
+    <h2>Respaldo de la base de datos</h2>
+    <p className="m-sub">Guarda una copia en <code>backups/</code> en este equipo. Radar conserva las últimas tres. No incluye los archivos de Mi CV ni las claves.</p>
+    {info && <p className="m-sub">Base de datos: {info.database.size_mb} MB · {info.jobs.active.toLocaleString("es-PE")} ofertas activas.</p>}
+    {info?.database.backups?.at(-1) && <p className="m-sub">Último respaldo: <code>{info.database.backups.at(-1)}</code></p>}
+    <div className="set-actions">
+      <button type="button" className="m-primary" disabled={working} onClick={() => void createBackup()}>{working ? "Creando respaldo…" : "Crear respaldo"}</button>
+      {backup && <span className="m-sub" role="status">{backup}</span>}
+    </div>
+  </section>;
+}
+
+export default function SettingsView({ onError }: { onError: (error: unknown) => void }) {
+  const [tab, setTab] = useState<SettingsTab>("perfil");
   const [career, setCareer] = useState<Career | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [weights, setWeights] = useState<Record<string, number>>({});
-  const [agent, setAgent] = useState<AgentSettings | null>(null);
-  const [provider, setProvider] = useState("deepseek");
-  const [model, setModel] = useState("");
-  const [reasoningEffort, setReasoningEffort] = useState<AgentSettings["reasoning_effort"]>("auto");
-  const [key, setKey] = useState("");
-  const [cap, setCap] = useState(500000);
-  const [ctxWindow, setCtxWindow] = useState(64000);
-  const [autoPct, setAutoPct] = useState(65);
-  const [enabled, setEnabled] = useState(false);
-  const [readOnly, setReadOnly] = useState(false);
   const [showCustom, setShowCustom] = useState(false);
   const [note, setNote] = useState("");
-  const [tab, setTab] = useState<SettingsTab>("perfil");
-  const [lite, setLite] = useState(false);
-  const [doctorInfo, setDoctorInfo] = useState<Doctor | null>(null);
-  const [backingUp, setBackingUp] = useState(false);
-  useEffect(() => { if (window.location.hash === "#mercados") setTab("busqueda"); }, []);
-  useEffect(() => { try { setLite(localStorage.getItem("radar.perf") === "lite"); } catch { /* sin almacenamiento */ } }, []);
-  const toggleLite = (on: boolean) => {
-    setLite(on);
-    if (on) document.documentElement.dataset.perf = "lite"; else delete document.documentElement.dataset.perf;
-    try { if (on) localStorage.setItem("radar.perf", "lite"); else localStorage.removeItem("radar.perf"); } catch { /* sin almacenamiento */ }
-  };
+  const updateCareer = (next: Career) => { setCareer(next); setWeights(next.weights); };
 
   useEffect(() => {
-    Promise.all([api.career(), api.agentSettings(), api.doctor().catch(() => null)]).then(([c, a, d]) => {
-      setCareer(c); setWeights(c.weights); setAgent(a); setProvider(a.provider); setModel(a.model); setReasoningEffort(a.reasoning_effort); setCap(a.monthly_token_cap); setCtxWindow(a.context_window); setAutoPct(a.autocompact_pct); setEnabled(a.enabled); setReadOnly(a.read_only);
-      if (d) setDoctorInfo(d);
-    }).catch(onError);
+    const navigate = () => {
+      const hash = window.location.hash.slice(1);
+      setTab(hash === "mercados" ? "busqueda" : hash === "agente" || hash === "conectar" ? "ia" :
+        hash === "apariencia" ? "datos" : Object.hasOwn(TABS, hash) ? hash as SettingsTab : "perfil");
+    };
+    navigate();
+    window.addEventListener("hashchange", navigate);
+    return () => window.removeEventListener("hashchange", navigate);
+  }, []);
+  useEffect(() => {
+    let active = true;
+    api.career().then((next) => { if (active) updateCareer(next); }).catch((error) => {
+      if (active) { setLoadError(true); onError(error); }
+    });
+    return () => { active = false; };
   }, [onError]);
 
-  const flash = (text: string) => { setNote(text); setTimeout(() => setNote(""), 2500); };
-  const saveAgent = async () => {
-    try {
-      const next = await api.saveAgentSettings({ provider, model: model || undefined, reasoning_effort: reasoningEffort, api_key: key || undefined, monthly_token_cap: cap, context_window: ctxWindow, autocompact_pct: autoPct, enabled, read_only: readOnly });
-      setAgent(next); setKey(""); flash("Guardado"); onAgentChange?.(next.enabled);
-    } catch (error) { onError(error); }
-  };
-  const pickProvider = (value: string) => {
-    setProvider(value);
-    setModel(agent?.providers[value]?.model ?? "");
-    setReasoningEffort("auto");
-  };
-
-  if (!career || !agent) return <p className="m-empty">Cargando…</p>;
-  return (
-    <div className="m-stack settings-stack">
-      <header className="m-head"><span className="m-eyebrow">[AJUSTES]</span><h1>Ajustes</h1>{note && <p role="status">{note}</p>}</header>
-      <div className="set-shell">
-      <nav className="set-rail" role="tablist" aria-label="Secciones de ajustes">
-        {TABS.map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={tab === value} className={tab === value ? "active" : ""} onClick={() => setTab(value)}>{label}</button>)}
+  return <div className="m-stack settings-stack">
+    <header className="m-head"><h1>Ajustes</h1></header>
+    <div className="set-shell">
+      <nav className="set-rail" aria-label="Secciones de ajustes">
+        {Object.entries(TABS).map(([id, label]) => <a key={id} href={`#${id}`} aria-current={tab === id ? "page" : undefined}>{label}</a>)}
       </nav>
       <div className="set-content">
-      {tab === "perfil" && <><MyCvProfile career={career} /><a className="m-link" href="/radar" onClick={() => { try { localStorage.setItem("radar.tips.pending", "1"); } catch { /* Optional. */ } }}>Ver guía rápida →</a></>}
+        {(tab === "perfil" || tab === "busqueda") && !career && <p className="m-sub" role={loadError ? "alert" : "status"}>{loadError ? "No se pudo cargar la carrera." : "Cargando…"}</p>}
+        {tab === "perfil" && career && <><MyCvProfile career={career} /><a className="m-link" href="/radar" onClick={() => {
+          try { localStorage.setItem("radar.tips.pending", "1"); } catch { /* Storage is optional. */ }
+        }}>Ver guía rápida →</a></>}
 
-      {tab === "busqueda" && (<>
-      <MarketProfileEditor />
-      <section className="set-section">
-        <h2>Carrera de referencia</h2>
-        <p className="m-sub">Carrera de referencia para tu perfil y recomendaciones. Para explorar Industrial o Sistemas, elige Mercado en los filtros del mapa.</p>
-        <select value={career.active} onChange={async (e) => { try { const c = await api.setCareer(e.target.value); setCareer(c); setWeights(c.weights); flash("Carrera cambiada"); } catch (error) { onError(error); } }} aria-label="Carrera">
-          {career.tracks.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-        </select>
-        <button className="m-link" onClick={() => setShowCustom(!showCustom)}>{showCustom ? "Cancelar" : "Mi carrera no está en la lista"}</button>
-        {showCustom && <CustomCareerForm onError={onError} onCreated={(c) => { setCareer(c); setWeights(c.weights); setShowCustom(false); flash("Carrera creada"); }} />}
-      </section>
-
-      <section className="set-section">
-        <h2>Mercado</h2>
-        <p className="m-sub">Actualiza Industrial, Sistemas o ambos mercados. La captura corre en tu equipo; puedes seguir usando el mapa.</p>
-        <RefreshPanel places={[]} onError={onError} chooseMarkets />
-      </section>
-
-      <details className="set-section set-advanced">
-        <summary>Qué pesa más en el encaje (avanzado)</summary>
-        {Object.keys(WEIGHT_LABELS).map((k) => (
-          <label className="m-slider" key={k}>
-            <span>{WEIGHT_LABELS[k]} <b>{Math.round((weights[k] ?? 0) * 100)}%</b></span>
-            <input type="range" min={0} max={100} value={Math.round((weights[k] ?? 0) * 100)} onChange={(e) => setWeights({ ...weights, [k]: Number(e.target.value) / 100 })} />
-          </label>
-        ))}
-        <button className="m-primary" onClick={async () => { try { const c = await api.setWeights(weights); setCareer(c); setWeights(c.weights); flash("Pesos aplicados"); } catch (error) { onError(error); } }}>Aplicar y recalcular</button>
-      </details>
-      </>)}
-
-      {tab === "conectar" && <McpConnect onError={onError} />}
-
-      {tab === "apariencia" && (<>
-      <section className="set-section">
-        <h2>Rendimiento <b>{lite ? "(modo ligero)" : "(efectos retro)"}</b></h2>
-        <p className="m-sub">El modo ligero quita las líneas de escaneo, la rejilla y el barrido del mapa, y los desenfoques de los paneles. Es lo más rápido en equipos modestos. Se guarda solo en este navegador.</p>
-        <label className="m-check"><input type="checkbox" checked={lite} onChange={(e) => toggleLite(e.target.checked)} />Modo ligero (sin efectos retro)</label>
-      </section>
-
-      <section className="set-section">
-        <h2>Respaldo local de datos</h2>
-        <p className="m-sub">
-          Guarda una copia consistente de tu base de datos SQLite en la carpeta <code>backups/</code> junto a tus datos locales (se conservan las últimas 5 copias).
-          {doctorInfo ? ` Tamaño actual: ${doctorInfo.database.size_mb} MB · ${doctorInfo.jobs.active.toLocaleString("es-PE")} ofertas activas.` : ""}
-        </p>
-        {doctorInfo?.database.backups && doctorInfo.database.backups.length > 0 && (
-          <p className="m-sub">Último respaldo: <code>{doctorInfo.database.backups[doctorInfo.database.backups.length - 1]}</code></p>
-        )}
-        <button
-          type="button"
-          className="m-primary"
-          disabled={backingUp}
-          onClick={async () => {
-            setBackingUp(true);
-            try {
-              const res = await api.backupDatabase();
-              const updated = await api.doctor().catch(() => null);
-              if (updated) setDoctorInfo(updated);
-              flash(`Respaldo creado (${res.size_mb} MB)`);
-            } catch (error) {
-              onError(error);
-            } finally {
-              setBackingUp(false);
-            }
-          }}
-        >
-          {backingUp ? "Creando respaldo…" : "Crear respaldo ahora"}
-        </button>
-      </section>
-
-      </>)}
-
-      {tab === "agente" && (
-      <section className="set-section">
-        <h2>Agente de IA <b>{enabled ? "(activado)" : "(apagado)"}</b></h2>
-        <p className="m-sub">Es opcional: Radar funciona completo sin él. Usa tu propia clave: pagas al proveedor por lo que uses. La clave se guarda en tu equipo con permisos privados y nunca vuelve al navegador.</p>
-        <label className="m-check"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />Activar el agente</label>
-        <label className="m-check"><input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} />Solo lectura (no puede guardar nada)</label>
-        <div className="settings-agent-fields">
-          <label>Proveedor
-            <select value={provider} onChange={(e) => pickProvider(e.target.value)}>
-              {Object.keys(agent.providers).map((p) => <option key={p} value={p}>{p}</option>)}
+        {tab === "busqueda" && career && <>
+          <MarketProfileEditor />
+          <section className="set-section">
+            <h2>Carrera de referencia</h2>
+            <p className="m-sub">Se usa para calcular tu encaje. Para explorar otro mercado, usa los filtros del mapa.</p>
+            <select value={career.active} onChange={async (e) => {
+              try { updateCareer(await api.setCareer(e.target.value)); setNote("Carrera cambiada."); } catch (error) { onError(error); }
+            }} aria-label="Carrera de referencia">
+              {career.tracks.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
-          </label>
-          <label>Modelo
-            {(agent.providers[provider]?.models?.length ?? 0) > 0 ? (
-              <select value={model} onChange={(e) => setModel(e.target.value)}>
-                {agent.providers[provider].models?.map((name) => <option key={name} value={name}>{agent.providers[provider].model_names?.[name] ?? name}</option>)}
-                {!agent.providers[provider].models?.includes(model) && model && <option value={model}>{model} (actual)</option>}
-              </select>
-            ) : <input value={model} onChange={(e) => setModel(e.target.value)} />}
-          </label>
-          {(agent.providers[provider]?.reasoning_efforts?.length ?? 0) > 0 && <label>Esfuerzo de razonamiento
-            <select value={reasoningEffort} onChange={(e) => setReasoningEffort(e.target.value as AgentSettings["reasoning_effort"])}>
-              <option value="auto">Auto (predeterminado)</option>
-              <option value="none">None · más rápido</option>
-              <option value="low">Low</option>
-              <option value="high">High</option>
-              <option value="max">Max · más lento</option>
-            </select>
-          </label>}
-          <label>Clave de API {agent.has_key && provider === agent.provider && <b>(guardada)</b>}
-            <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={agent.has_key ? "Dejar vacío para conservar" : "sk-…"} />
-          </label>
-          <details className="set-advanced set-span">
-            <summary>Límites (avanzado)</summary>
-          <label>Tope mensual de tokens
-            <input type="number" min={1000} step={50000} value={cap} onChange={(e) => setCap(Number(e.target.value))} />
-          </label>
-          <label>Ventana de contexto del modelo (tokens; el medidor y la compactación automática la usan)
-            <input type="number" min={2000} step={1000} value={ctxWindow} onChange={(e) => setCtxWindow(Number(e.target.value))} />
-          </label>
-          <label>Compactar la conversación sola al llenar este % de la ventana (0 = apagado)
-            <input type="number" min={0} max={90} step={5} value={autoPct} onChange={(e) => setAutoPct(Number(e.target.value))} />
-          </label>
+            <button type="button" className="m-link" onClick={() => setShowCustom(!showCustom)}>{showCustom ? "Cancelar" : "Mi carrera no está en la lista"}</button>
+            {showCustom && <CustomCareerForm onError={onError} onCreated={(next) => { updateCareer(next); setShowCustom(false); setNote("Carrera creada."); }} />}
+          </section>
+          <section className="set-section">
+            <h2>Captura de ofertas</h2>
+            <p className="m-sub">Elige qué mercado actualizar. Puedes seguir usando Radar durante la captura.</p>
+            <RefreshPanel places={[]} onError={onError} chooseMarkets />
+          </section>
+          <details className="set-section set-advanced">
+            <summary>Pesos del encaje · Avanzado</summary>
+            {Object.entries(WEIGHT_LABELS).map(([key, label]) => <label className="m-slider" key={key}>
+              <span>{label} <b>{Math.round((weights[key] ?? 0) * 100)}%</b></span>
+              <input type="range" min={0} max={100} value={Math.round((weights[key] ?? 0) * 100)} onChange={(e) => setWeights({ ...weights, [key]: Number(e.target.value) / 100 })} />
+            </label>)}
+            <button className="m-primary" type="button" onClick={async () => {
+              try { updateCareer(await api.setWeights(weights)); setNote("Pesos aplicados."); } catch (error) { onError(error); }
+            }}>Aplicar y recalcular</button>
           </details>
-        </div>
-        <p className="m-sub">Usado este mes: {agent.tokens_used_this_month.toLocaleString("es-PE")} de {agent.monthly_token_cap.toLocaleString("es-PE")}.</p>
-        <button className="m-primary" onClick={saveAgent}>Guardar agente</button>
-      </section>
-      )}
+          {note && <p className="m-sub" role="status">{note}</p>}
+        </>}
 
-      <footer className="set-footer">
-        <a className="m-link" href="/radar">Abrir mapa, análisis y Mi CV</a>
-        {authRequired && <button className="m-link" onClick={onLogout}>Cerrar sesión</button>}
-      </footer>
-      </div>
+        {tab === "ia" && <><AgentSettingsPanel onError={onError} /><McpConnect onError={onError} /></>}
+        {tab === "datos" && <DataSettings onError={onError} />}
       </div>
     </div>
-  );
+  </div>;
 }
