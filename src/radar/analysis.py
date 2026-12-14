@@ -21,7 +21,7 @@ from radar.salary import MONTHLY_SALARY_PERIODS
 
 router = APIRouter(prefix="/api/analytics", tags=["analysis"])
 Dimension = Literal["area", "skill", "seniority", "work_mode", "district", "company", "source", "publication", "salary",
-                     "education", "experience_years"]
+                     "education", "experience_years", "work_days", "shift", "labor_regime"]
 
 EDUCATION_LABELS = {0: "Estudiante / en curso", 1: "Egresado", 2: "Bachiller", 3: "Titulado o superior"}
 
@@ -115,6 +115,9 @@ class Overview(BaseModel):
     educations: list[Breakdown]
     experience_years: list[Breakdown]
     work_modes: list[Breakdown]
+    work_days: list[Breakdown]
+    shifts: list[Breakdown]
+    labor_regimes: list[Breakdown]
     districts: list[Breakdown]
     companies: list[Breakdown]
     sources: list[Breakdown]
@@ -309,6 +312,26 @@ def _skill_groups(scope: AnalysisScope, rows: list[dict]) -> dict[str, list[Brea
     return {group: _skill_breakdown(values) for group, values in names.items()}
 
 
+def offer_conditions(job: dict) -> dict:
+    from radar.work_conditions import work_conditions
+
+    return work_conditions(job.get("description") or job.get("schedule_text") or "")
+
+
+WORK_DAYS_GROUPS = {
+    "Lunes a viernes": "Lunes a viernes",
+    "Incluye sábado": "Lunes a sábado",
+    "Sábado alterno o rotativo": "Lunes a sábado",
+    "Incluye domingo o fin de semana": "Lunes a sábado",
+    "Fin de semana opcional": "Lunes a sábado",
+    "Otros días declarados": "Otros",
+}
+
+
+def _work_days_bucket(label: str) -> str:
+    return WORK_DAYS_GROUPS.get(label, label)
+
+
 def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:
     start, end = visible_date_bounds(scope.max_age_days)
     last = (datetime.fromisoformat(end) - timedelta(days=1)).date().isoformat()
@@ -327,6 +350,7 @@ def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:
                                   bins=[Breakdown(value=label, count=counts[label]) for label in ("< 1,500", "1,500–2,499", "2,500–3,999", "4,000–5,999", "6,000+")]))
     salary_count = sum(g.count for g in groups)
     companies = _breakdown(job["company"] for job in rows if _identified_company(job["company"]))
+    conditions = [offer_conditions(job) for job in rows]
     return Overview(
         scope=scope, start_date=start, end_date=last, total=len(rows),
         employers=len(companies), salary_count=salary_count,
@@ -342,6 +366,9 @@ def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:
         educations=_ordered_breakdown((job["education"] for job in rows), EDUCATION_ORDER),
         experience_years=_ordered_breakdown((job["experience_years"] for job in rows), EXPERIENCE_YEARS_ORDER),
         work_modes=_breakdown(job["work_mode"] or "unknown" for job in rows),
+        work_days=_breakdown(_work_days_bucket(facts["work_days"][0]) for facts in conditions),
+        shifts=_breakdown(facts["shift"][0] for facts in conditions),
+        labor_regimes=_breakdown(facts["labor_regime"][0] for facts in conditions),
         districts=_breakdown(job["district"] or "Sin distrito" for job in rows),
         companies=companies,
         sources=_breakdown(source for job in rows for source in job["sources"]),
@@ -401,6 +428,11 @@ def matching_jobs(scope: AnalysisScope, dimension: Dimension | None, value: str 
     if dimension is None:
         return rows
     def matches(job):
+        if dimension == "work_days":
+            label = offer_conditions(job)[dimension][0]
+            return _work_days_bucket(label) == value or (value not in WORK_DAYS_GROUPS.values() and label == value)
+        if dimension in {"shift", "labor_regime"}:
+            return offer_conditions(job)[dimension][0] == value
         if dimension in {"skill", "source"}:
             return value in job["skills" if dimension == "skill" else "sources"]
         if dimension == "salary":

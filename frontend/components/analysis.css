@@ -35,8 +35,8 @@
 .analysis-view .analysis-question { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 0 0 16px; border: 0; background: transparent; text-align: left; }
 .analysis-question > span { color: #888; font-size: 10px; white-space: nowrap; }
 .analysis-wide { grid-column: 1 / -1; }
-.analysis-ranked { display: grid; gap: 4px; }
-.analysis-view .analysis-rank { position: relative; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 3px 16px; width: 100%; border: 0; padding: 6px 0; text-align: left; background: transparent; }
+.analysis-ranked { display: grid; gap: 2px; }
+.analysis-view .analysis-rank { position: relative; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 3px 16px; width: 100%; border: 0; padding: 5px 0; text-align: left; background: transparent; }
 .analysis-rank-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .analysis-rank-meta { color: #8c8c8c; font-size: 10px; font-weight: 400; }
 .analysis-rank strong { font-weight: 500; font-size: 11px; color: #ddd; }
@@ -66,6 +66,7 @@
 .analysis-view .analysis-offer-open:hover:not(:disabled) { background: transparent; }
 .analysis-view .analysis-offer-open:focus-visible { outline-offset: -1px; }
 .analysis-offer-open strong { grid-column: 1 / -1; }
+.analysis-condition-evidence { grid-column: 1 / -1; color: #bbb; overflow-wrap: anywhere; padding-bottom: 4px; }
 .analysis-offer-open :is(strong, span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .analysis-offers .offer-scroll-actions { position: absolute; right: 4px; bottom: 5px; gap: 1px; }
 .analysis-view .analysis-offer-action { display: grid; place-items: center; width: 16px; min-height: 24px; margin: 0; padding: 0; border: 0; color: #858585; }
@@ -115,6 +116,8 @@
 
 .analysis-view .analysis-coverage { margin-top: 8px; padding: 4px 0; border: 0; background: transparent; color: #aaa; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
 .analysis-view .analysis-coverage:hover { background: transparent; color: #eee; }
+.analysis-condition-notes { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.analysis-condition-notes .analysis-coverage { margin-top: 4px; }
 .analysis-group-options .analysis-group-label { margin: 5px 8px 2px; padding-top: 5px; border-top: 1px solid #3a3a3a; color: #aaa; font-size: 10px; }
 
 

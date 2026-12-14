@@ -156,7 +156,7 @@ export interface paths {
         };
         /**
          * Job Description
-         * @description Descripción completa de una oferta; los listados con `slim=1` no la incluyen (pesa ~80 % del payload).
+         * @description Descripción completa de una oferta y evidencia opcional de una segunda sede.
          */
         get: operations["job_description_api_jobs__job_id__description_get"];
         put?: never;
@@ -342,6 +342,84 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AnalysisJob */
+        AnalysisJob: {
+            /** Application Checked At */
+            application_checked_at: string | null;
+            /** Application Status */
+            application_status: string;
+            /** Company */
+            company: string | null;
+            /** Condition Evidence */
+            condition_evidence?: string | null;
+            /** District */
+            district: string | null;
+            /** Geocoding Source */
+            geocoding_source: string | null;
+            /** Has Description */
+            has_description: boolean;
+            /** Hours Per Week */
+            hours_per_week: number | null;
+            /** Id */
+            id: string;
+            /** Is Favorite */
+            is_favorite: boolean;
+            /** Latitude */
+            latitude: number | null;
+            /** Location */
+            location: string | null;
+            /** Location Confidence */
+            location_confidence: number;
+            /** Location Precision */
+            location_precision: string;
+            /** Longitude */
+            longitude: number | null;
+            /** Place Id */
+            place_id: string | null;
+            /** Primary Area */
+            primary_area: string | null;
+            /** Published At */
+            published_at: string | null;
+            /** Relevance Evidence */
+            relevance_evidence: string | null;
+            /** Relevance Score */
+            relevance_score: number;
+            /** Relevance Tier */
+            relevance_tier: string;
+            /** Salary Currency */
+            salary_currency: string | null;
+            /** Salary Max */
+            salary_max: number | null;
+            /** Salary Min */
+            salary_min: number | null;
+            /** Schedule Text */
+            schedule_text: string | null;
+            /** Sector */
+            sector: string | null;
+            /** Seniority */
+            seniority: string | null;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string | null;
+            /** User Application */
+            user_application: string | null;
+            /** User Reason */
+            user_reason: string | null;
+            /** User Status */
+            user_status: string;
+            /** Work Mode */
+            work_mode: string | null;
+        };
+        /** AnalysisJobPage */
+        AnalysisJobPage: {
+            /** Jobs */
+            jobs: components["schemas"]["AnalysisJob"][];
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
         /** AnalysisScope */
         AnalysisScope: {
             /** Area */
@@ -600,6 +678,8 @@ export interface components {
             description: string | null;
             /** Id */
             id: string;
+            /** Worksite Evidence */
+            worksite_evidence?: string | null;
         };
         /** JobMap */
         JobMap: {
@@ -664,6 +744,8 @@ export interface components {
             end_date: string;
             /** Experience Years */
             experience_years: components["schemas"]["Breakdown"][];
+            /** Labor Regimes */
+            labor_regimes: components["schemas"]["Breakdown"][];
             /** Publications */
             publications: components["schemas"]["Breakdown"][];
             /** Salaries */
@@ -675,6 +757,8 @@ export interface components {
             scope: components["schemas"]["AnalysisScope"];
             /** Seniorities */
             seniorities: components["schemas"]["Breakdown"][];
+            /** Shifts */
+            shifts: components["schemas"]["Breakdown"][];
             /** Skill Groups */
             skill_groups: {
                 [key: string]: components["schemas"]["Breakdown"][];
@@ -687,6 +771,8 @@ export interface components {
             start_date: string;
             /** Total */
             total: number;
+            /** Work Days */
+            work_days: components["schemas"]["Breakdown"][];
             /** Work Modes */
             work_modes: components["schemas"]["Breakdown"][];
         };
@@ -975,7 +1061,7 @@ export interface operations {
         parameters: {
             query?: {
                 area?: string | null;
-                dimension?: ("area" | "skill" | "seniority" | "work_mode" | "district" | "company" | "source" | "publication" | "salary" | "education" | "experience_years") | null;
+                dimension?: ("area" | "skill" | "seniority" | "work_mode" | "district" | "company" | "source" | "publication" | "salary" | "education" | "experience_years" | "work_days" | "shift" | "labor_regime") | null;
                 district?: string | null;
                 empty?: boolean;
                 geo_scope?: "lima_callao" | null;
@@ -1009,7 +1095,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["JobPage"];
+                    "application/json": components["schemas"]["AnalysisJobPage"];
                 };
             };
             /** @description Validation Error */

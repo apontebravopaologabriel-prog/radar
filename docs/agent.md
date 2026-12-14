@@ -14,9 +14,8 @@ tool registry (`src/radar/tools/registry.py`) with the MCP server, but the two e
 ## Identity
 
 The system prompt has two parts: operational rules (`SYSTEM_PROMPT` in `src/radar/agent/loop.py`) and the
-persona (`src/radar/agent/soul.md`, packaged with the `radar` package). The persona covers Industrial and
-Systems/Software using validated market packs and Peruvian market judgment: direct,
-realistic, independent, loyal to the data and to the person's future rather than to agreeing with them.
+persona (`src/radar/agent/soul.md`, packaged with the `radar` package). The persona sets the voice and judgment style.
+Market packs determine classification; operational rules tell the agent how to use and report it.
 
 - Loads the selected pack's areas; ISEBoK describes Industrial, not the Systems/Software taxonomy.
 - Separates data (tool output) from inference or projection and states its confidence.
@@ -61,6 +60,8 @@ are planned for later phases.
 
 `@tool(write=..., chat=...)` in the tool modules declares each tool. Write tools require confirmation in chat.
 `chat=False` excludes the tool from chat. MCP exposure uses its own allowlist and opt-ins. **On-demand loading:** `load_tools` adds a group for the current user turn and its confirmation continuation, not for the whole conversation. Analysis may prime `analitica` and Mi CV may prime `cv`. Keep heavy, rarely used tools grouped.
+
+Search returns up to eight offers by default; the agent can request more with `limit`. Offer evidence uses the same classification market as the offer detail.
 
 | Group | Tools |
 | --- | --- |

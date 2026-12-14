@@ -56,7 +56,7 @@ def _smart_snippet(description: str, search: str | None, default_len: int = 110,
 
 @tool()
 def search_saved_jobs(
-    limit: int = 20,
+    limit: int = 8,
     seniority: str | None = None,
     area: str | None = None,
     max_age_days: int = DEFAULT_MAX_AGE_DAYS,

@@ -147,6 +147,21 @@ _DESC_LOCATION_CLAUSE = re.compile(
 )
 
 
+def mentioned_lima_districts(text: str) -> set[str]:
+    """Recognize catalog aliases without counting a shorter district inside a longer name."""
+    normalized = normalize_text(text)
+    matches: list[tuple[int, int]] = []
+    districts = set()
+    for pattern, point in _DISTRICT_INDEX:  # Longest aliases first.
+        for match in pattern.finditer(normalized):
+            start, end = match.span()
+            if any(start < right and end > left for left, right in matches):
+                continue
+            matches.append((start, end))
+            districts.add(point.label)
+    return districts
+
+
 def place_catalog() -> dict[str, list[dict[str, object]]]:
     """Lugares elegibles como referencia: distritos de Lima/Callao y ciudades del resto del Perú."""
     districts = sorted({label for label, _, _ in LIMA_DISTRICTS.values()})

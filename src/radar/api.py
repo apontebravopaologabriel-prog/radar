@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.gzip import GZipMiddleware
 
 from radar import __version__
-from radar.analysis import AnalysisScope, Dimension, matching_jobs
+from radar.analysis import AnalysisScope, Dimension, matching_jobs, offer_conditions
 from radar.analysis import router as analysis_router
 from radar.auth import AccessMiddleware
 from radar.auth import router as auth_router
@@ -202,6 +202,7 @@ class JobById(BaseModel):
 class JobDescription(BaseModel):
     id: str
     description: str | None
+    worksite_evidence: str | None = None
 
 
 class JobMapPoint(BaseModel):
@@ -236,14 +237,27 @@ class AnalysisOffersScope(AnalysisScope):
     offset: int = Field(default=0, ge=0)
 
 
-@app.get("/api/analytics/offers", response_model=JobPage)
+class AnalysisJob(SlimJob):
+    condition_evidence: str | None = None
+
+
+class AnalysisJobPage(JobPage):
+    jobs: list[AnalysisJob]
+
+
+@app.get("/api/analytics/offers", response_model=AnalysisJobPage)
 def analysis_offers(
     scope: Annotated[AnalysisOffersScope, Query()],
 ):
     base = AnalysisScope.model_validate(scope.model_dump(exclude={"dimension", "value", "limit", "offset"}))
     rows = matching_jobs(base, scope.dimension, scope.value)
-    return {"jobs": [_slimmed(dict(row), True) for row in rows[scope.offset:scope.offset + scope.limit]],
-            "total": len(rows), "offset": scope.offset}
+    jobs = []
+    for row in rows[scope.offset:scope.offset + scope.limit]:
+        job = _slimmed(dict(row), True)
+        if scope.dimension in {"work_days", "shift", "labor_regime", "work_mode"}:
+            job["condition_evidence"] = offer_conditions(row)[scope.dimension][1] or None
+        jobs.append(job)
+    return {"jobs": jobs, "total": len(rows), "offset": scope.offset}
 
 
 @app.get("/api/jobs", response_model=JobPage)
@@ -301,16 +315,18 @@ def jobs(
     return {"jobs": [_slimmed(_with_location(row), slim) for row in page], "total": len(rows), "offset": offset}
 
 
-@app.get("/api/jobs/{job_id}/description", response_model=JobDescription)
+@app.get("/api/jobs/{job_id}/description", response_model=JobDescription, response_model_exclude_unset=True)
 def job_description(job_id: str) -> dict[str, Any]:
-    """Descripción completa de una oferta; los listados con `slim=1` no la incluyen (pesa ~80 % del payload)."""
+    """Descripción completa de una oferta y evidencia opcional de una segunda sede."""
     from radar.db.database import connection
+    from radar.work_sites import additional_worksite
 
     with connection() as conn:
-        row = conn.execute("SELECT description_clean FROM jobs WHERE id=%s", (job_id,)).fetchone()
+        row = conn.execute("SELECT description_clean, location FROM jobs WHERE id=%s", (job_id,)).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Oferta no encontrada")
-    return {"id": job_id, "description": row[0]}
+    evidence = additional_worksite(*row)
+    return {"id": job_id, "description": row[0], **({"worksite_evidence": evidence} if evidence else {})}
 
 
 @app.get("/api/map/jobs", response_model=JobMap)
