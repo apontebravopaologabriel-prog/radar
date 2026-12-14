@@ -80,12 +80,13 @@ def classify(job: RawJob, pack: CareerPack | None = None) -> ClassifiedJob:
     text = f"{title} {description}"
     matched: list[tuple[float, int, Evidence]] = []
     commercial_title = None
+    has_core_target = any(_contains(title, p) for p in (*pack.target_titles, *pack.target_secondary_titles))
     for area, phrases in pack.out_of_focus_rules.items():
         title_phrase = next((p for p in sorted(phrases, key=len, reverse=True) if _contains(title, p)), None)
         phrase = title_phrase or next((p for p in phrases if p in description and len(_word(p).findall(description)) >= 3), None)
         if phrase:
             commercial_title = commercial_title or title_phrase
-            weight = 4.0 if title_phrase else 0.5
+            weight = (2.0 if has_core_target else 4.0) if title_phrase else 0.5
             matched.append((weight + len(phrase) / 100, -1, Evidence(area, 0.94 if title_phrase else 0.55, _evidence(text, phrase))))
     excluded_title = next((p for p in pack.excluded_title_signals if _contains(title, p)), None)
     any_title_hit = False

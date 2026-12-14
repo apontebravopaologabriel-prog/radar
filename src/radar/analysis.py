@@ -163,6 +163,9 @@ def scoped_jobs(scope: AnalysisScope) -> list[dict[str, Any]]:
         if scope.radius_km is not None:
             if job["latitude"] is None or job["longitude"] is None:
                 continue
+            # Generic "Lima, Peru" shares Cercado's centroid; exclude it on local district-scale radius filters.
+            if scope.radius_km <= 25 and job.get("location_precision") != "district":
+                continue
             if _distance(scope.latitude, scope.longitude, job) > scope.radius_km:
                 continue
         result.append(job)

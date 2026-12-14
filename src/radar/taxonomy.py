@@ -50,9 +50,14 @@ def infer_relevance(
     areas = [area for area in [primary_area, *(secondary_areas or [])] if area]
     tier = _tier_for_area(primary_area, pack)
 
+    _COMMERCIAL_SOFT_EXCLUDES = {"comercial", "ventas", "analista comercial", "inteligencia comercial"}
     excluded = next((phrase for phrase in pack.excluded_title_signals if contains(title, phrase)), None)
     if excluded:
-        return Relevance("out_of_focus", 0.98, f"Título excluido: {excluded}")
+        has_core_target = excluded in _COMMERCIAL_SOFT_EXCLUDES and any(
+            contains(title, phrase) for phrase in (*pack.target_titles, *pack.target_secondary_titles)
+        )
+        if not has_core_target:
+            return Relevance("out_of_focus", 0.98, f"Título excluido: {excluded}")
 
     excluded_role = next((p for p in pack.excluded_role_signals if contains(description, p)), None)
     if excluded_role:
