@@ -3,7 +3,7 @@ import type { components } from "./lib/api-schema";
 type FullJob = components["schemas"]["FullJob"];
 
 // A map row can receive its description and distance after the list is loaded.
-export type Job = Omit<FullJob, "description"> & Partial<Pick<FullJob, "description">> & { distance_km?: number };
+export type Job = Omit<FullJob, "description"> & Partial<Pick<FullJob, "description">> & { distance_km?: number; worksite_evidence?: string | null };
 
 export type Filters = {
   geo_scope?: string;

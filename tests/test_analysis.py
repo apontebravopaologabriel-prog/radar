@@ -55,6 +55,29 @@ def test_overview_matches_map_and_every_breakdown_drills_into_exact_offers(offer
     assert all_ids == {offers[0], offers[1], offers[2]}
 
 
+def test_work_condition_bars_drill_into_the_same_visible_offers_with_quotes(offers):
+    description = ("L-S 8am - 4.45pm. Horario rotativo. Modalidad híbrida: 2 días presenciales. "
+                   "Ingreso a planilla bajo Régimen General, almuerzo al 50%.")
+    with connection() as conn:
+        for index in (0, 4):  # The second listing is hidden and must not contribute.
+            conn.execute("UPDATE jobs SET description_clean=%s WHERE id=%s", (description, offers[index]))
+    data = overview()
+    for field, dimension, label, quote in (
+        ("work_days", "work_days", "Lunes a sábado", "4.45pm"),
+        ("shifts", "shift", "Rotativo", "Horario rotativo"),
+        ("labor_regimes", "labor_regime", "Régimen General explícito", "Régimen General"),
+        ("work_modes", "work_mode", "hybrid", "2 días presenciales"),
+    ):
+        bucket = next(row for row in data[field] if row["value"] == label)
+        page = client.get("/api/analytics/offers", params={**BASE, "dimension": dimension, "value": label}).json()
+        assert page["total"] == bucket["count"]
+        selected = next(job for job in page["jobs"] if job["id"] == offers[0])
+        assert quote in selected["condition_evidence"]
+        assert all(job["id"] != offers[4] for job in page["jobs"])
+    detailed = client.get("/api/analytics/offers", params={**BASE, "dimension": "work_days", "value": "Incluye sábado"}).json()
+    assert [job["id"] for job in detailed["jobs"]] == [offers[0]]
+
+
 def test_tracking_actions_are_shared_with_the_analysis_breakdown(offers):
     job_id = offers[0]
     filters = {**BASE, "dimension": "work_mode", "value": "hybrid"}

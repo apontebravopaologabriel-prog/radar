@@ -82,6 +82,21 @@ def test_mcp_window_market_overrides_and_salary_period_share_the_same_sample(mon
     assert configured.fn()["query_context"]["market_id"] == "sistemas_software"
 
 
+def test_internal_search_limit_and_offer_evidence_use_the_selected_market(monkeypatch):
+    from inspect import signature
+
+    from radar.agent.loop import _call_tool_safely
+    from radar.cv import baseline as cv_baseline
+
+    seen = []
+    monkeypatch.setattr(cv_baseline, "baseline", lambda *args, market_id, **kwargs: seen.append(market_id) or [])
+    job = _seed_market()[0]
+    detail = _call_tool_safely(tools.REGISTRY["get_job_details"],
+                               {"job_id": job["id"], "market_id": "sistemas_software"})
+    assert "requirement_evidence" in detail and seen == ["sistemas_software"]
+    assert signature(tools.search_saved_jobs).parameters["limit"].default == 8
+
+
 def test_mcp_write_tools_require_their_own_permission(monkeypatch):
     from radar.settings import set_setting
 

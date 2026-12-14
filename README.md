@@ -19,7 +19,7 @@ Open [Radar](http://127.0.0.1:8100/radar). Choose a market, optionally import yo
 ## Daily use
 
 - **Mapa:** use **Distritos** for coverage or **Radar** for approximate distance. Set your market and filters; star or archive offers from the tray. The salary filter compares monthly pay in soles.
-- **Análisis:** see demand and salary distributions for the current selection. Open a chart to inspect its offers, mark a favorite or register a past submission.
+- **Análisis:** see demand, salary, advertised work days and employment terms for the current selection. Open a chart to inspect its offers, mark a favorite or register a past submission.
 - **Mi búsqueda:** register a submission or next step, or use **Pegar enlace** to bring in an offer you found elsewhere. Radar never submits applications or sends messages.
 
 ## Settings

@@ -18,8 +18,12 @@ export async function fetchJobs(filters: Filters, signal?: AbortSignal): Promise
   return (await requestJson<JobPage>(`/api/jobs?${params.toString()}`, { signal })).jobs;
 }
 
+export function fetchJobContent(id: string, signal?: AbortSignal): Promise<JobDescription> {
+  return requestJson<JobDescription>(`/api/jobs/${encodeURIComponent(id)}/description`, { signal });
+}
+
 export async function fetchJobDescription(id: string, signal?: AbortSignal): Promise<JobDescription["description"]> {
-  return (await requestJson<JobDescription>(`/api/jobs/${encodeURIComponent(id)}/description`, { signal })).description;
+  return (await fetchJobContent(id, signal)).description;
 }
 
 async function fetchPersonalJobs(path: PersonalJobsPath, signal?: AbortSignal): Promise<PersonalJobs["jobs"]> {

@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { FormEvent, PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { confirmInboxProposal, fetchFavoriteJobs, fetchHiddenJobs, fetchJob, fetchJobDescription, fetchJobs, fetchSkillOverview, markJobApplied, reviewInboxProposal, updateJobFavorite, updateJobStatus } from "../lib/api";
+import { confirmInboxProposal, fetchFavoriteJobs, fetchHiddenJobs, fetchJob, fetchJobContent, fetchJobs, fetchSkillOverview, markJobApplied, reviewInboxProposal, updateJobFavorite, updateJobStatus } from "../lib/api";
 import type { AnalysisScope } from "../lib/analysis-api";
 import { analysisScope, filtersFromScope } from "../lib/analysis-scope";
 import { districtKey } from "../lib/districts";
@@ -144,19 +144,19 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     });
     return () => controller.abort();
   }, []);
-  const [descriptions, setDescriptions] = useState<Record<string, string | null>>({});
+  const [descriptions, setDescriptions] = useState<Record<string, Awaited<ReturnType<typeof fetchJobContent>>>>({});
   const baseJob = useMemo(() => [...jobs, ...hiddenJobs, ...favoriteJobs, ...chatJobs].find((job) => job.id === selectedId) || null, [chatJobs, favoriteJobs, hiddenJobs, jobs, selectedId]);
   // Los listados llegan sin descripción (slim): se pide la de la oferta abierta y se guarda en memoria.
   useEffect(() => {
-    if (!baseJob || baseJob.description !== undefined || descriptions[baseJob.id] !== undefined) return;
+    if (!baseJob || descriptions[baseJob.id] !== undefined) return;
     const controller = new AbortController();
-    fetchJobDescription(baseJob.id, controller.signal)
-      .then((text) => setDescriptions((current) => ({ ...current, [baseJob.id]: text })))
+    fetchJobContent(baseJob.id, controller.signal)
+      .then((content) => setDescriptions((current) => ({ ...current, [baseJob.id]: content })))
       .catch(() => {});
     return () => controller.abort();
   }, [baseJob, descriptions]);
   const selectedJob = useMemo(
-    () => baseJob ? { ...baseJob, description: baseJob.description !== undefined ? baseJob.description : (descriptions[baseJob.id] === undefined ? "_Cargando descripción…_" : descriptions[baseJob.id]) } : null,
+    () => baseJob ? { ...baseJob, ...(descriptions[baseJob.id] ?? { description: baseJob.description === undefined ? "_Cargando descripción…_" : baseJob.description }) } : null,
     [baseJob, descriptions],
   );
 

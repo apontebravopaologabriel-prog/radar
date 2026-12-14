@@ -1,0 +1,148 @@
+"""Conservative work-condition signals from the advertised description."""
+
+from __future__ import annotations
+
+import re
+from functools import lru_cache
+
+UNKNOWN = "No indicado"
+DAY_RANGE = re.compile(
+    r"\blun(?:es)?\.?\s*(?:a|hasta|[-–/])\s*(?P<end>vier(?:nes|es)?|vie|s[áa]b(?:ados?)?|dom(?:ingos?)?|jue(?:ves)?)\b"
+    r"|\bl(?:\s+a\s+|\s*[-–/]\s*)(?P<short>[vsd])\b|(?P<missing_link>\blunes\s+viernes\b)", re.IGNORECASE,
+)
+SATURDAY = re.compile(r"\bs[áa]b(?:ados?)?\b", re.IGNORECASE)
+ALT_SATURDAY = re.compile(r"\bs[áa]b(?:ados?)?\s*\(?\s*(?:altern\w+|intercal\w+|rotativ\w+|al mes|cada\s+\d+\s+semanas?)", re.IGNORECASE)
+WEEKEND = re.compile(r"\b(?:domingos?|fin(?:es)? de semana)\b", re.IGNORECASE)
+WEEKEND_WORK = re.compile(r"\b(?:laborar|trabajar|turnos?|horarios?|incluye(?:ndo)?)\s*(?::|los|en)?\s+(?:s[áa]bados?|domingos?|fin(?:es)? de semana)\b", re.IGNORECASE)
+NOT_WEEKEND = re.compile(
+    r"\b(?:sin|no se (?:trabaja|labora)|descansos?(?:\s+fijos?)?(?:\s+los\s+d[ií]as?)?)\s*[:\-]?\s*"
+    r"(?:(?:los|el|en)\s+)?(?:s[áa]bados?|domingos?|fin(?:es)? de semana)\b", re.IGNORECASE,
+)
+OPTIONAL_WEEKEND = re.compile(r"\b(s[áa]bados?|domingos?|fin(?:es)? de semana)\s*\(?\s*opcional(?:es)?\b", re.IGNORECASE)
+RECRUITING = re.compile(r"\b(?:entrevistas?|postulaciones?|ac[ée]rcate|pres[eé]ntate|trae tu cv|cv actualizado y dni)\b", re.IGNORECASE)
+WORK_SCHEDULE = re.compile(r"\b(?:jornada laboral|horarios? (?:de trabajo|laborales?)|laborar|trabajar)\b", re.IGNORECASE)
+WEEK_SCHEME = re.compile(r"\b(?:jornada|r[ée]gimen|modalidad)\s*(?:laboral|de trabajo)?\s*[:\-]?\s*(\d{1,2})\s*[x×]\s*(\d{1,2})\b", re.IGNORECASE)
+WEEKDAY_PAIR = re.compile(r"\blunes\s+y\s+viernes\b", re.IGNORECASE)
+WEEKDAY_FRIDAY = re.compile(r"\bviernes\b", re.IGNORECASE)
+DAY_SECTION = re.compile(r"\b(?:funciones|requisitos|beneficios|qu[ée] ofrecemos|lugar de trabajo|remuneraci[oó]n|salario)\b", re.IGNORECASE)
+
+
+def _in_recruiting_context(text: str, start: int) -> bool:
+    before = text[max(0, start - 140):start]
+    # A later work-specific anchor can introduce the actual schedule after an invitation to apply.
+    return max((m.start() for m in RECRUITING.finditer(before)), default=-1) > max(
+        (m.start() for m in WORK_SCHEDULE.finditer(before)), default=-1,
+    )
+SHIFT = re.compile(r"\b(?:turnos?|horarios?|jornadas?)\s+(rotati(?:v|b)\w*|fij[oa]s?|flexibles?|a coordinar|(?:de )?(?:noche|mañana|tarde)|nocturn\w+)", re.IGNORECASE)
+PRESENCE = re.compile(r"\b(?:[1-7](?:\s*(?:a|[-–])\s*[1-7])?|un[oa]?|dos|tres|cuatro|cinco)\s+d[ií]as?\s+(?:de\s+)?(?:trabajo\s+)?(?:presencial\w*|remot\w*|en (?:oficina|sede|remoto)|teletrabajo)", re.IGNORECASE)
+REGIME = re.compile(
+    r"(?P<general>\br[ée]gimen\s+(?:laboral\s+)?(?:general\b|general(?=(?:horario|modalidad|beneficios|sueldo|salario|jornada|tipo)\b)))"
+    r"|(?P<mype>\b(?:re\s*[-–]?\s*mype|mype|microempresa|pequeña\s+empresa|r[ée]gimen\s+(?:laboral\s+)?(?:de\s+)?(?:la\s+)?(?:micro|pequeña)\s*empresa)\b)"
+    r"|(?P<fees>\b(?:recibos?\s+por\s+honorarios|locaci[oó]n\s+de\s+servicios|rxh)\b)", re.IGNORECASE,
+)
+TERMS = re.compile(
+    # No leading boundary: listings often glue headings to the previous token (`3000Planilla`).
+    r"(?:planilla|contrat(?:o|aci[oó]n)|ofrecemos|ofrece(?:mos)?|beneficios|ingreso|ingresar\w*|condiciones(?: laborales)?|pagos?|remuneraci[oó]n|modalidad)\b",
+    re.IGNORECASE,
+)
+KNOWLEDGE_CUE = r"(?:conocimientos?|dominio|manejo|experiencia|validaci[oó]n|emisi[oó]n|gesti[oó]n|asesor\w*)"
+# Knowledge only disqualifies when it syntactically governs the regime term; an unrelated
+# salary/experience clause elsewhere in the same sentence must not hide an offer condition.
+KNOWLEDGE_GOVERNING = re.compile(rf"\b{KNOWLEDGE_CUE}\s+(?:de|en|sobre|del)\b", re.IGNORECASE)
+STRONG_ANCHOR = re.compile(r"\b(?:planilla|beneficios|r[ée]gimen|condiciones|ingreso)\b", re.IGNORECASE)
+KNOWLEDGE_HEADING = re.compile(rf"^\W*{KNOWLEDGE_CUE}\b", re.IGNORECASE)
+NEGATION = re.compile(r"\bno\s+(?:estamos\s+en|es|aplica\s+en|en)\s*$", re.IGNORECASE)
+SALARY_QUESTION = re.compile(r"\b(?:expectativa|pretension\w*|cu[áa]l es tu|cu[áa]nto esperas)\b[^.;•*]{0,45}$", re.IGNORECASE)
+BENEFIT_PERCENT = re.compile(r"\b(?:cts|gratificaciones?)\b\s*[\s:*–-]*(?:al\s+)?50\s*%", re.IGNORECASE)
+
+
+def _quote(text: str, match: re.Match, before: int = 20, after: int = 42) -> str:
+    start, end = max(0, match.start() - before), min(len(text), match.end() + after)
+    return ('…' if start else '') + text[start:end].strip() + ('…' if end < len(text) else '')
+
+
+def _clause_around(text: str, start: int, end: int) -> tuple[str, int]:
+    boundaries = [0, len(text)] + [m.end() for m in re.finditer(r'[.;•*]', text)]
+    left = max(b for b in boundaries if b <= start)
+    right = min(b for b in boundaries if b >= end)
+    return text[left:right], start - left
+
+
+def _regime_is_offered(text: str, hit: re.Match) -> bool:
+    clause, offset = _clause_around(text, hit.start(), hit.end())
+    before = clause[:offset].replace('*', ' ')
+    heading = KNOWLEDGE_HEADING.match(before)
+    if heading and not STRONG_ANCHOR.search(before[heading.end():]):
+        return False
+    governing = list(KNOWLEDGE_GOVERNING.finditer(before))[-1] if KNOWLEDGE_GOVERNING.search(before) else None
+    if governing and len(before) - governing.end() <= 70 and not STRONG_ANCHOR.search(before[governing.end():]):
+        return False
+    if NEGATION.search(before) or SALARY_QUESTION.search(before):
+        return False
+    if hit.lastgroup == 'mype' and hit.group().casefold() in {'microempresa', 'pequeña empresa'}:
+        local = clause[max(0, offset - 45):offset + len(hit.group()) + 45]
+        return bool(STRONG_ANCHOR.search(local))
+    return bool(TERMS.search(clause) or offset <= 2 or len(clause.strip()) <= 45)
+
+
+def _work_days(text: str) -> tuple[str, str]:
+    day = next((match for match in DAY_RANGE.finditer(text) if not _in_recruiting_context(text, match.start())), None)
+    if day:
+        # Preserve continuing clauses such as a separate Saturday shift, but not unrelated sections.
+        quote = DAY_SECTION.split(text[day.start():day.end() + 160], maxsplit=1)[0].strip()
+        tail = NOT_WEEKEND.sub('', quote[day.end() - day.start():])
+        optional = OPTIONAL_WEEKEND.search(tail)
+        tail = OPTIONAL_WEEKEND.sub('', tail)
+        end = (day['end'] or day['short'] or 'viernes').lower()
+        if end.startswith('d') or WEEKEND.search(tail):
+            return 'Incluye domingo o fin de semana', quote
+        if ALT_SATURDAY.search(tail):
+            return 'Sábado alterno o rotativo', quote
+        if end.startswith(('s', 'sá')) or SATURDAY.search(tail):
+            return 'Incluye sábado', quote
+        if optional:
+            return 'Fin de semana opcional', quote
+        if end.startswith('jue') and not WEEKDAY_FRIDAY.search(tail):
+            return 'Otros días declarados', quote
+        return 'Lunes a viernes', quote
+    weekend = next((m for m in WEEKEND_WORK.finditer(text) if not _in_recruiting_context(text, m.start())), None)
+    if weekend:
+        quote = _quote(text, weekend)
+        if OPTIONAL_WEEKEND.search(text[weekend.start():weekend.end() + 20]):
+            return 'Fin de semana opcional', quote
+        return ('Incluye domingo o fin de semana' if WEEKEND.search(weekend[0]) else 'Incluye sábado'), quote
+    other = next((m for pattern in (WEEK_SCHEME, WEEKDAY_PAIR) for m in pattern.finditer(text)
+                  if not _in_recruiting_context(text, m.start())), None)
+    return ('Otros días declarados', _quote(text, other)) if other else (UNKNOWN, '')
+
+
+@lru_cache(maxsize=2048)
+def work_conditions(description: str) -> dict[str, tuple[str, str]]:
+    text = ' '.join(description.split())
+    days_label, day_quote = _work_days(text)
+    shift = SHIFT.search(text)
+    shift_label = UNKNOWN
+    if shift:
+        value = shift[1].lower()
+        shift_label = ('Rotativo' if value.startswith('rotati') else 'Fijo' if value.startswith('fij')
+                       else 'Flexible o por coordinar' if value.startswith(('flex', 'a coord')) else 'Franja indicada')
+    presence = PRESENCE.search(text)
+    regimes: dict[str, str] = {}
+    for hit in REGIME.finditer(text):
+        if _regime_is_offered(text, hit):
+            regimes.setdefault(hit.lastgroup, _quote(text, hit))
+    signal = BENEFIT_PERCENT.search(text)
+    generic = re.search(r'\b(?:planilla(?: completa)?|beneficios de ley)\b', text, re.IGNORECASE)
+    if len(regimes) > 1:
+        regime = ('Por confirmar', ' · '.join(regimes.values()))
+    elif regimes:
+        key, quote = next(iter(regimes.items()))
+        regime = ({'general': 'Régimen General explícito', 'mype': 'MYPE/REMYPE explícito', 'fees': 'Honorarios explícitos'}[key], quote)
+    elif signal:
+        regime = ('Por confirmar', _quote(text, signal))
+    elif generic:
+        regime = ('Planilla o beneficios sin régimen indicado', _quote(text, generic))
+    else:
+        regime = (UNKNOWN, '')
+    return {'work_days': (days_label, day_quote), 'shift': (shift_label, _quote(text, shift) if shift else ''),
+            'labor_regime': regime, 'work_mode': (UNKNOWN, _quote(text, presence) if presence else '')}

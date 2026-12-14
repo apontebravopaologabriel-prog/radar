@@ -35,7 +35,7 @@ DEFAULT_MONTHLY_TOKEN_CAP = 500_000
 
 SOUL = Path(__file__).with_name("soul.md").read_text(encoding="utf-8")
 
-SYSTEM_PROMPT = """Eres el agente de inteligencia de carrera de Radar. Responde en español, directo y breve.
+SYSTEM_PROMPT = """Eres el agente de inteligencia de carrera de Radar. Responde de forma breve y directa.
 Usa los datos de Radar para ayudar a elegir ofertas, interpretar el mercado peruano y explicar qué evidencia del CV respalda un requisito.
 
 Pantalla y herramientas:
@@ -47,9 +47,11 @@ Pantalla y herramientas:
 - Usa search_saved_jobs para buscar por requisitos o beneficios: snippet trae un extracto. Abre get_job_details
   para los detalles o el encaje de una oferta concreta. Pasa requirement si preguntan por un requisito específico.
   Cita la oferta y el fragmento del CV. Una mención o nivel declarado no demuestra dominio ni experiencia aplicada. Consulta get_my_cv si te preguntan por su trayectoria o
-  necesitas evidencia del CV que las herramientas de encaje no devuelven.
+  necesitas evidencia del CV que las herramientas de encaje no devuelven. El encaje no es probabilidad de contratación;
+  no uses un puntaje vencido como actual.
 - Usa herramientas independientes en paralelo. Cita los filtros de cada cifra. No presentes la muestra de Radar como todo el
-  mercado ni «Lima» sin distrito identificado como un distrito. Si los datos no alcanzan, explica qué falta.
+  mercado ni «Lima» sin distrito identificado como un distrito. Usa las áreas del mercado consultado; si comparas
+  mercados, mantén el periodo y no dupliques ofertas compartidas. Audita las clasificaciones dudosas antes de concluir.
 - En búsquedas ordinarias excluye postuladas, archivadas y ofertas cerradas. Incluye postuladas u ocultas solo si te lo
   piden. Usa list_job_applications para el historial personal y get_help para explicar la interfaz.
 - Con saludos responde SIN llamar herramientas. Si aluden a una conversación anterior, usa search_past_conversations.
@@ -376,7 +378,7 @@ def _call_tool_safely(entry: tools.Tool, args: dict[str, Any], query=None) -> An
             with using_query(query):
                 result = entry.call(args)
             profile = cv_store.load_profile()
-            market = result.get("query_context", {}).get("market_id")
+            market = result["classification_market_id"]
             items = baseline(result["id"], profile, include_evidence=True, market_id=market)
             needle = normalize_text(focus[:200]) if focus else ""
             if needle:

@@ -67,16 +67,15 @@ def _market_defaults() -> dict[str, str | int]:
     return {"market_id": market, "max_age_days": days}
 
 
-def _scoped_market_tool(fn, defaults: dict, *, limit_default: int | None = None):
+def _scoped_market_tool(fn, defaults: dict):
     from radar.query_context import QueryContext, using_query
 
     scope = QueryContext(tuple({**defaults, "relevance_tier": "market", "include_applied": False,
                                 "include_hidden": False}.items()))
     signature = inspect.signature(fn)
     hints = get_type_hints(inspect.unwrap(fn))
-    tool_defaults = defaults if limit_default is None else {**defaults, "limit": limit_default}
     advertised = signature.replace(parameters=[
-        p.replace(default=tool_defaults.get(p.name, p.default), annotation=hints.get(p.name, p.annotation))
+        p.replace(default=defaults.get(p.name, p.default), annotation=hints.get(p.name, p.annotation))
         for p in signature.parameters.values()
     ], return_annotation=hints.get("return", signature.return_annotation))
 
@@ -109,7 +108,7 @@ def _register_tools(server: FastMCP) -> None:
             continue
         fn = _guarded(tool.fn, tool.name) if tool.write else tool.fn
         if tool.name in MCP_LEGACY_TOOLS | MARKET_LOOKUPS | {"search_saved_jobs", "analyze_market"}:
-            fn = _scoped_market_tool(fn, defaults, limit_default=8 if tool.name == "search_saved_jobs" else None)
+            fn = _scoped_market_tool(fn, defaults)
         annotations = WRITE_TOOL if tool.write else READ_ONLY
         if tool.name == "import_job_url":
             annotations = annotations.model_copy(update={"openWorldHint": True})
