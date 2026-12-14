@@ -24,7 +24,7 @@ class QueryContext:
 
 CURRENT_QUERY: ContextVar[QueryContext | None] = ContextVar("radar_query", default=None)
 FILTERS = {"geo_scope", "market_id", "max_age_days", "area", "seniority", "work_mode", "min_salary", "max_salary",
-           "source", "skill", "search", "relevance_tier", "profile_mode", "place", "near", "radius_km",
+           "source", "skill", "work_days", "search", "relevance_tier", "profile_mode", "place", "near", "radius_km",
            "include_applied", "include_hidden", "sector", "exclude_sector"}
 
 

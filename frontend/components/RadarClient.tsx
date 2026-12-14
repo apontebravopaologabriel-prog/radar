@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { FormEvent, PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { confirmInboxProposal, fetchFavoriteJobs, fetchHiddenJobs, fetchJob, fetchJobContent, fetchJobs, fetchSkillOverview, markJobApplied, reviewInboxProposal, updateJobFavorite, updateJobStatus } from "../lib/api";
+import { confirmInboxProposal, fetchFavoriteJobs, fetchHiddenJobs, fetchJob, fetchJobContent, fetchJobs, markJobApplied, reviewInboxProposal, updateJobFavorite, updateJobStatus } from "../lib/api";
 import type { AnalysisScope } from "../lib/analysis-api";
 import { analysisScope, filtersFromScope } from "../lib/analysis-scope";
 import { districtKey } from "../lib/districts";
@@ -15,7 +15,7 @@ import {
   RADAR_RADII,
   type RadarView,
 } from "../lib/radar-format";
-import type { DistrictSummary, Filters, Job, MapMode, SkillOverview } from "../types";
+import type { DistrictSummary, Filters, Job, MapMode } from "../types";
 import { OPEN_JOB_EVENT } from "./agent/Markdown";
 import ApplicationsView from "./ProcessesView";
 import MarketControls from "./MarketControls";
@@ -82,7 +82,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     const next = { ...INITIAL_FILTERS, market_id: id };
     try { localStorage.setItem("radar.market", id); } catch { /* Storage is optional. */ }
     setFilters(next); setDraftSearch(next.search); setSelectedSkill(null); setSelectedId(null);
-    setJobs([]); setSkillOverview(null); setChatJobs([]); setSelectedDistrictKey(null);
+    setJobs([]); setChatJobs([]); setSelectedDistrictKey(null);
     setShowFavorites(false); setShowHidden(false);
   };
   const [draftSearch, setDraftSearch] = useState("");
@@ -95,8 +95,6 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
   const [selectedDistrictKey, setSelectedDistrictKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [skillOverview, setSkillOverview] = useState<SkillOverview | null>(null);
-  const [skillsLoading, setSkillsLoading] = useState(false);
   const [radarCenter, setRadarCenter] = useState({ longitude: -77.043, latitude: -12.046 });
   const [radarRadiusKm, setRadarRadiusKm] = useState<number>(5);
   const [radarDistrictKey, setRadarDistrictKey] = useState<string | null>(null);
@@ -176,18 +174,6 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [filters, selectedSkill, marketReady, salaryRangeInvalid, marketRevision]);
-
-  useEffect(() => {
-    if (!filtersOpen) return;
-    const controller = new AbortController();
-    setSkillsLoading(true);
-    setSkillOverview(null);
-    fetchSkillOverview(filters, controller.signal)
-      .then((result) => { if (!controller.signal.aborted) setSkillOverview(result); })
-      .catch(() => {})
-      .finally(() => { if (!controller.signal.aborted) setSkillsLoading(false); });
-    return () => controller.abort();
-  }, [filtersOpen, filters, mode]);
 
   const activeBaseJobs = useMemo(
     () => jobs.filter((job) => !APPLIED_STATES.includes(job.user_application || "") && job.user_status !== "hidden" && !removedIds.has(job.id)),
@@ -673,7 +659,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
 
             <div className="two-columns"><label>Seniority<select value={filters.seniority} onChange={(event) => updateFilter("seniority", event.target.value)}><option value="">Todos</option><option value="intern">Intern</option><option value="junior">Junior</option><option value="mid">Intermedio</option><option value="senior">Senior</option></select></label><label>Modalidad<select value={filters.work_mode} onChange={(event) => updateFilter("work_mode", event.target.value)}><option value="">Todas</option><option value="onsite">Presencial</option><option value="hybrid">Híbrido</option><option value="remote">Remoto</option></select></label></div>
             <fieldset className="salary-range"><legend>Sueldo publicado (S/ al mes)</legend><div className="two-columns"><label>Desde<input aria-label="Sueldo desde" type="number" min="0" placeholder="Sin mínimo" value={filters.min_salary} onChange={(event) => updateFilter("min_salary", event.target.value)} /></label><label>Hasta<input aria-label="Sueldo hasta" type="number" min="0" placeholder="Sin máximo" value={filters.max_salary} onChange={(event) => updateFilter("max_salary", event.target.value)} /></label></div><small>{salaryRangeInvalid ? "El mínimo no puede superar el máximo." : "Con un límite, solo se incluyen sueldos en soles mensuales o sin periodo indicado."}</small></fieldset>
-            <div className="two-columns"><label>Portal<select value={filters.source || ""} onChange={(event) => updateFilter("source", event.target.value)}><option value="">Todos</option><option value="indeed">Indeed</option><option value="computrabajo">Computrabajo</option><option value="linkedin">Linkedin</option><option value="google">Google Jobs</option><option value="bumeran">Bumeran</option><option value="laborum">Laborum</option><option value="empleos">Empleos Perú</option></select></label><label>Competencia<select value={selectedSkill || ""} onChange={(event) => { setSelectedSkill(event.target.value || null); setSelectedId(null); }}><option value="">Todas</option>{selectedSkill && !skillOverview?.skills.some((skill) => skill.name === selectedSkill) && <option value={selectedSkill}>{SCOPE_LABELS[selectedSkill] || selectedSkill}</option>}{skillsLoading && <option disabled>Cargando…</option>}{(skillOverview?.skills || []).map((skill) => <option key={skill.name} value={skill.name}>{SCOPE_LABELS[skill.name] || skill.name}</option>)}</select></label></div>
+            <div className="two-columns"><label>Portal<select value={filters.source || ""} onChange={(event) => updateFilter("source", event.target.value)}><option value="">Todos</option><option value="indeed">Indeed</option><option value="computrabajo">Computrabajo</option><option value="linkedin">Linkedin</option><option value="google">Google Jobs</option><option value="bumeran">Bumeran</option><option value="laborum">Laborum</option><option value="empleos">Empleos Perú</option></select></label><label>Días de trabajo<select value={filters.work_days || ""} onChange={(event) => updateFilter("work_days", event.target.value)}><option value="">Todos</option><option value="Lunes a viernes">Lunes a viernes</option><option value="Lunes a sábado">Lunes a sábado</option><option value="Otros">Otros</option><option value="No indicado">No indicado</option></select></label></div>
           </div></details>
 
           <div className="map-mode"><div className="section-label">Visualización</div><div className="segmented">{([["jobs", "Ofertas"], ["heatmap", "Distritos"], ["radar", "Radar"]] as const).map(([value, label]) => <button key={value} className={mode === value ? "active" : ""} onClick={() => changeMode(value)} type="button">{label}</button>)}</div>{mode === "radar" && <div className="radar-controls"><div className="radar-center-control"><span>Centro del radar</span><div className="radar-center-select"><button className={radarCenterOpen ? "open" : ""} type="button" aria-haspopup="listbox" aria-expanded={radarCenterOpen} onClick={() => setRadarCenterOpen((current) => !current)}>{radarDistrict ? `${radarDistrict.district} · ${radarDistrict.count} ofertas` : "Selecciona un distrito"}<b>⌄</b></button>{radarCenterOpen && <div className="radar-center-menu" role="listbox" aria-label="Centro del radar">{districtStats.map((district) => <button key={district.key} className={radarDistrictKey === district.key ? "active" : ""} type="button" role="option" aria-selected={radarDistrictKey === district.key} onClick={() => selectRadarDistrict(district.key)}>{district.district}<span>{district.count} ofertas</span></button>)}</div>}</div></div><div className="radar-locate-row"><button className="radar-locate" type="button" disabled={locating} onClick={locateMe}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></svg>{locating ? "Localizando…" : "Mi ubicación"}</button><small>o elige un punto en el mapa</small></div><span className="radar-readout">Ubicación aproximada · {visibleJobs.length} ofertas</span><label className="radar-radius-select">Radio<select aria-label="Radio del radar" value={radarRadiusKm} onChange={(event) => { setRadarRadiusKm(Number(event.target.value)); setSelectedId(null); }}>{radarRadiusCounts.map(({ radius, count }) => <option key={radius} value={radius}>{radius} km · {count} ofertas</option>)}</select></label></div>}</div>

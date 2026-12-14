@@ -17,6 +17,7 @@ export type Filters = {
   max_salary: string;
   max_age_days: string;
   source?: string;
+  work_days?: "" | "Lunes a viernes" | "Lunes a sábado" | "Otros" | "No indicado";
   skill?: string;
   relevance_tier?: string;
 };

@@ -472,6 +472,8 @@ export interface components {
             skill?: string | null;
             /** Source */
             source?: string | null;
+            /** Work Days */
+            work_days?: ("Lunes a viernes" | "Lunes a sábado" | "Otros" | "No indicado") | null;
             /** Work Mode */
             work_mode?: string | null;
         };
@@ -1081,6 +1083,7 @@ export interface operations {
                 skill?: string | null;
                 source?: string | null;
                 value?: string | null;
+                work_days?: ("Lunes a viernes" | "Lunes a sábado" | "Otros" | "No indicado") | null;
                 work_mode?: string | null;
             };
             header?: never;
@@ -1129,6 +1132,7 @@ export interface operations {
                 seniority?: string | null;
                 skill?: string | null;
                 source?: string | null;
+                work_days?: ("Lunes a viernes" | "Lunes a sábado" | "Otros" | "No indicado") | null;
                 work_mode?: string | null;
             };
             header?: never;
@@ -1318,6 +1322,7 @@ export interface operations {
                 skill?: string | null;
                 slim?: boolean;
                 source?: string | null;
+                work_days?: string | null;
                 work_mode?: string | null;
             };
             header?: never;

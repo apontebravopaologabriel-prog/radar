@@ -6,6 +6,19 @@ import re
 from functools import lru_cache
 
 UNKNOWN = "No indicado"
+WORK_DAYS_GROUPS = {
+    "Lunes a viernes": "Lunes a viernes",
+    "Incluye sábado": "Lunes a sábado",
+    "Sábado alterno o rotativo": "Lunes a sábado",
+    "Incluye domingo o fin de semana": "Lunes a sábado",
+    "Fin de semana opcional": "Lunes a sábado",
+    "Otros días declarados": "Otros",
+}
+WORK_DAYS_BUCKETS = frozenset(WORK_DAYS_GROUPS.values()) | {UNKNOWN}
+
+
+def work_days_bucket(label: str) -> str:
+    return WORK_DAYS_GROUPS.get(label, label)
 DAY_RANGE = re.compile(
     r"\blun(?:es)?\.?\s*(?:a|hasta|[-–/])\s*(?P<end>vier(?:nes|es)?|vie|s[áa]b(?:ados?)?|dom(?:ingos?)?|jue(?:ves)?)\b"
     r"|\bl(?:\s+a\s+|\s*[-–/]\s*)(?P<short>[vsd])\b|(?P<missing_link>\blunes\s+viernes\b)", re.IGNORECASE,

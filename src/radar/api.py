@@ -270,6 +270,7 @@ def jobs(
     area: str | None = None,
     work_mode: str | None = None,
     source: str | None = None,
+    work_days: str | None = Query(default=None, pattern="^(Lunes a viernes|Lunes a sábado|Otros|No indicado)$"),
     skill: str | None = None,
     relevance_tier: str | None = None,
     min_salary: Annotated[float | None, Query(ge=0)] = None,
@@ -308,6 +309,7 @@ def jobs(
         include_hidden=include_hidden,
         include_applied=include_applied,
         source=source,
+        work_days=work_days,
         skill=skill,
         relevance_tier=relevance_tier,
     )
@@ -322,10 +324,10 @@ def job_description(job_id: str) -> dict[str, Any]:
     from radar.work_sites import additional_worksite
 
     with connection() as conn:
-        row = conn.execute("SELECT description_clean, location FROM jobs WHERE id=%s", (job_id,)).fetchone()
+        row = conn.execute("SELECT description_clean, location, title FROM jobs WHERE id=%s", (job_id,)).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Oferta no encontrada")
-    evidence = additional_worksite(*row)
+    evidence = additional_worksite(row[0], row[1], row[2])
     return {"id": job_id, "description": row[0], **({"worksite_evidence": evidence} if evidence else {})}
 
 
