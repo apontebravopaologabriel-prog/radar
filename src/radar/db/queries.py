@@ -32,6 +32,7 @@ def list_jobs(
     include_hidden: bool = False,
     include_applied: bool = True,
     source: str | None = None,
+    work_days: str | None = None,
     skill: str | None = None,
     relevance_tier: str | None = None,
     market_id: str | None = None,
@@ -46,6 +47,8 @@ def list_jobs(
     place = scope.values().get("place") if scope else None
     near = scope.values().get("near") if scope else None
     requested_limit = limit
+    if work_days:
+        limit = None
     if place or near or geo_scope:
         limit = None
     if scope:
@@ -61,6 +64,7 @@ def list_jobs(
         max_salary = values.get("max_salary", max_salary)
         max_salary = None if max_salary == "" else max_salary
         source = values.get("source", source) or None
+        work_days = values.get("work_days", work_days) or None
         skill = values.get("skill", skill) or None
         search = values.get("search", search) or None
         sector = values.get("sector", sector) or None
@@ -70,6 +74,12 @@ def list_jobs(
         profile_mode = values.get("profile_mode", profile_mode)
         include_applied = values.get("include_applied", include_applied)
         include_hidden = values.get("include_hidden", include_hidden)
+    if work_days:
+        limit = None
+        from radar.work_conditions import WORK_DAYS_BUCKETS, WORK_DAYS_GROUPS
+
+        if work_days not in WORK_DAYS_BUCKETS and work_days not in WORK_DAYS_GROUPS:
+            raise ValueError("Días de trabajo inválidos")
     if geo_scope not in {None, "", "lima_callao"}:
         raise ValueError("Ámbito geográfico inválido")
     if geo_scope:
@@ -226,9 +236,17 @@ def list_jobs(
             return point and (point.label == target.label or
                              (target.label == "Lima" and point.precision == "district"))
         result = [job for job in result if matches(job)]
-        if requested_limit is not None:
-            result = result[:max(requested_limit, 1)]
-    return result[:max(requested_limit, 1)] if geo_scope and requested_limit is not None else result
+    if work_days:
+        from radar.work_conditions import work_conditions, work_days_bucket
+
+        def matches_work_days(job):
+            label = work_conditions(job.get("description") or job.get("schedule_text") or "")["work_days"][0]
+            return work_days_bucket(label) == work_days or label == work_days
+
+        result = [job for job in result if matches_work_days(job)]
+    if requested_limit is not None and (geo_scope or place or near or work_days):
+        result = result[:max(requested_limit, 1)]
+    return result
 
 
 def list_hidden_jobs() -> list[dict[str, Any]]:

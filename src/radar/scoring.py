@@ -108,6 +108,31 @@ class Score:
     assessment: dict = field(default_factory=dict)
 
 
+def _location_assessment(job: RawJob, profile: dict) -> dict:
+    locations = profile.get("locations") or []
+    if not locations or not job.location:
+        return assessment("unknown", "No hay ubicación o preferencia suficiente.")
+    norm_loc = normalize_text(job.location)
+    if job.work_mode == "remote" and ("remote" in (profile.get("work_modes") or []) or any(normalize_text(x) == "remoto" for x in locations)):
+        return assessment("met", "Modalidad remota coincide con tus preferencias.")
+    if any(normalize_text(x) in norm_loc for x in locations):
+        return assessment("met", "Coincidencia geográfica aproximada; no mide tiempo de viaje.")
+    # Fallback por radio aproximado (centroides de distrito) cuando el distrito vecino no figura literal.
+    from radar.cv.store import distance_km
+    from radar.geolocation import infer_location
+
+    target = infer_location(job.location)
+    if target and target.precision == "district":
+        origins = [p for x in locations if (p := infer_location(x)) and p.precision == "district"]
+        if origins:
+            nearest = min(distance_km(o, target) for o in origins)
+            if nearest <= 5.0:
+                return assessment("met", f"Distrito cercano (~{nearest:.1f} km).")
+            if nearest <= 10.0:
+                return assessment("partial", f"Distrito a distancia media (~{nearest:.1f} km).", lower=70, upper=70)
+    return assessment("missing", "Coincidencia geográfica aproximada; no mide tiempo de viaje.")
+
+
 def score_job(
     job: RawJob,
     profile: dict,
@@ -156,8 +181,7 @@ def score_job(
         dimensions["skills"] = assessment("unknown", "No hay habilidades suficientes para comparar.")
     dimensions["seniority"] = experience_assessment(job.description, profile, job_skills)
     dimensions["education"] = education_assessment(job.description, profile)
-    dimensions["location"] = assessment("unknown", "No hay ubicación o preferencia suficiente.") if not profile.get("locations") or not job.location else assessment(
-        "met" if any(normalize_text(x) in normalize_text(job.location) for x in profile["locations"]) else "missing", "Coincidencia geográfica aproximada; no mide tiempo de viaje.")
+    dimensions["location"] = _location_assessment(job, profile)
     dimensions["preference"] = assessment("unknown", "Modalidad o preferencia sin especificar.") if not profile.get("work_modes") or job.work_mode in {None, "unknown"} else assessment(
         "met" if job.work_mode in profile["work_modes"] else "missing", "Comparación de modalidad.")
     total = round(sum(dimensions[k]["lower"]*w[k] for k in w), 2)

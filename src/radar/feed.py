@@ -10,6 +10,123 @@ from radar.db.queries import get_profile, list_jobs, recommendations
 from radar.freshness import DEFAULT_MAX_AGE_DAYS
 
 HIGH_FIT = 70.0
+DEFAULT_MIN_SALARY_PEN = 2000.0
+INTERN_MIN_SALARY_PEN = 1130.0
+MYPE_EQUIVALENT_FACTOR = 0.85
+FEES_EQUIVALENT_FACTOR = 0.80
+TIER_ORDER = {"A": 0, "B": 1, "C": 2}
+
+
+def _home_origin():
+    from radar.cv import store as cv_store
+    from radar.geolocation import infer_location
+
+    cv = cv_store.load_profile() or {}
+    place = cv.get("home_district") or default_place()
+    return infer_location(place) if place else None
+
+
+def _descriptions_by_id(job_ids: list[str]) -> dict[str, str]:
+    if not job_ids:
+        return {}
+    import json
+
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT id, COALESCE(description_clean, description_raw, '') FROM jobs "
+            "WHERE id IN (SELECT value FROM json_each(%s))",
+            (json.dumps(job_ids),),
+        ).fetchall()
+    return {str(r[0]): r[1] or "" for r in rows}
+
+
+def prioritize_recommendations(
+    jobs: list[dict[str, Any]],
+    *,
+    min_salary: float = DEFAULT_MIN_SALARY_PEN,
+) -> list[dict[str, Any]]:
+    """Enriquece ofertas ya puntuadas con régimen, días, km y prioridad A/B/C sin leer descripciones vía IA."""
+    if not jobs:
+        return []
+    from radar.cv.store import distance_km
+    from radar.geolocation import infer_location
+    from radar.work_conditions import work_conditions
+
+    descs = _descriptions_by_id([j["id"] for j in jobs])
+    origin = _home_origin()
+    enriched: list[dict[str, Any]] = []
+
+    for job in jobs:
+        desc = descs.get(job["id"], "")
+        cond = work_conditions(desc) if desc else {}
+        regime = (cond.get("labor_regime") or ("No indicado", ""))[0]
+        work_days = (cond.get("work_days") or ("No indicado", ""))[0]
+
+        km: float | None = None
+        if origin and job.get("location") and job.get("work_mode") != "remote":
+            point = infer_location(job["location"])
+            if point and point.precision == "district":
+                km = round(distance_km(origin, point), 1)
+
+        raw_sal = job.get("salary_min") or job.get("salary_max")
+        currency = (job.get("salary_currency") or "PEN").upper()
+        plausible_pen = raw_sal is not None and currency == "PEN" and raw_sal >= 500
+        factor = MYPE_EQUIVALENT_FACTOR if regime == "MYPE/REMYPE explícito" else (
+            FEES_EQUIVALENT_FACTOR if regime == "Honorarios explícitos" else 1.0
+        )
+        eff_sal = round(raw_sal * factor) if plausible_pen else None
+
+        is_intern = "practicante" in (job.get("title") or "").lower()
+        floor = min(min_salary, INTERN_MIN_SALARY_PEN) if is_intern else min_salary
+        score = job.get("score") or 0.0
+
+        flags: list[str] = []
+        if not plausible_pen:
+            flags.append("Sin sueldo publicado")
+        elif eff_sal is not None and eff_sal < floor:
+            flags.append(f"Bajo piso (equiv. S/ {eff_sal:,})")
+        if regime == "MYPE/REMYPE explícito":
+            flags.append(f"MYPE (equiv. S/ {eff_sal:,})" if eff_sal else "MYPE/REMYPE")
+        elif regime == "Honorarios explícitos":
+            flags.append("Honorarios (RxH)")
+        if work_days not in {"Lunes a viernes", "No indicado"}:
+            flags.append(work_days)
+        if km is not None and km > 10.0 and job.get("work_mode") != "remote":
+            flags.append(f"{km} km")
+
+        if (
+            score < 55.0
+            or (eff_sal is not None and eff_sal < floor)
+            or (regime == "Honorarios explícitos" and (eff_sal is None or eff_sal < floor * 1.12))
+        ):
+            tier = "C"
+        elif (
+            score >= 65.0
+            and regime not in {"MYPE/REMYPE explícito", "Honorarios explícitos"}
+            and work_days in {"Lunes a viernes", "No indicado"}
+            and (km is None or km <= 10.0 or job.get("work_mode") == "remote")
+        ):
+            tier = "A"
+        else:
+            tier = "B"
+
+        item = dict(job)
+        item["labor_regime"] = regime
+        item["work_days"] = work_days
+        item["distance_km"] = km
+        item["effective_salary"] = eff_sal
+        item["priority_tier"] = tier
+        item["priority_flags"] = flags
+        enriched.append(item)
+
+    enriched.sort(
+        key=lambda j: (
+            TIER_ORDER[j["priority_tier"]],
+            -(j.get("score") or 0.0),
+            -(1 if (j.get("effective_salary") or 0) >= min_salary else 0),
+        )
+    )
+    return enriched
 
 
 def _excluded_job_ids() -> set[str]:
@@ -40,17 +157,29 @@ def _why(job: dict[str, Any]) -> str:
         parts.append(f"cobertura {evidence['coverage']:g}%")
         if evidence.get("unaccredited_requirements"):
             parts.append("requisitos no acreditados")
+    tier = job.get("priority_tier")
+    if tier:
+        parts.append(f"Prioridad {tier}")
+    if job.get("labor_regime") and job["labor_regime"] != "No indicado":
+        parts.append(job["labor_regime"])
+    if job.get("distance_km") is not None:
+        parts.append(f"~{job['distance_km']} km")
     return " · ".join(parts) or job.get("reason") or "Sin señales suficientes"
 
 
-def today_feed(limit: int = 5, max_age_days: int = DEFAULT_MAX_AGE_DAYS) -> dict[str, Any]:
-    """Pocas ofertas frescas que encajan, con el motivo en una línea y sin las ya gestionadas."""
+def today_feed(
+    limit: int = 5,
+    max_age_days: int = DEFAULT_MAX_AGE_DAYS,
+    min_salary: float = DEFAULT_MIN_SALARY_PEN,
+) -> dict[str, Any]:
+    """Pocas ofertas frescas que encajan, priorizadas (A/B/C) con régimen, km y sueldo equivalente."""
     limit = min(max(limit, 1), 20)
     excluded = _excluded_job_ids()
     favorites = _favorite_ids()
     rec = recommendations(50, max_age_days)
     if rec.get("profile_configured"):
-        picks = [j for j in rec["jobs"] if j["id"] not in excluded][:limit]
+        candidates = [j for j in rec["jobs"] if j["id"] not in excluded]
+        picks = prioritize_recommendations(candidates, min_salary=min_salary)[:limit]
         for job in picks:
             job["why"] = _why(job)
             job["is_favorite"] = job["id"] in favorites

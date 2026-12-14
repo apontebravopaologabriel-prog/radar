@@ -16,6 +16,6 @@ export default function JobFacts({ job }: { job: OfferFacts }) {
     <div><span>Nivel</span><strong>{seniority}</strong></div>
     <div><span>Portal</span><strong>{job.url ? sourceName(job.url) : "No indicado"}</strong></div>
   </div>
-  {job.worksite_evidence && <p className="popover-company"><strong>Sede adicional / traslado:</strong> {job.worksite_evidence}</p>}
+  {job.worksite_evidence && <p className="popover-company"><strong>Lugares de trabajo:</strong> {job.worksite_evidence}</p>}
   </>;
 }

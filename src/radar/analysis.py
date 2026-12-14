@@ -18,6 +18,8 @@ from radar.freshness import PERU_UTC_OFFSET_HOURS, visible_date_bounds
 from radar.geolocation import infer_location, with_location
 from radar.normalize import normalize_text
 from radar.salary import MONTHLY_SALARY_PERIODS
+from radar.work_conditions import WORK_DAYS_GROUPS
+from radar.work_conditions import work_days_bucket as _work_days_bucket
 
 router = APIRouter(prefix="/api/analytics", tags=["analysis"])
 Dimension = Literal["area", "skill", "seniority", "work_mode", "district", "company", "source", "publication", "salary",
@@ -60,6 +62,7 @@ class AnalysisScope(BaseModel):
     search: str | None = None
     area: str | None = None
     skill: str | None = None
+    work_days: Literal["Lunes a viernes", "Lunes a sábado", "Otros", "No indicado"] | None = None
     source: str | None = None
     seniority: str | None = None
     work_mode: str | None = None
@@ -316,20 +319,6 @@ def offer_conditions(job: dict) -> dict:
     from radar.work_conditions import work_conditions
 
     return work_conditions(job.get("description") or job.get("schedule_text") or "")
-
-
-WORK_DAYS_GROUPS = {
-    "Lunes a viernes": "Lunes a viernes",
-    "Incluye sábado": "Lunes a sábado",
-    "Sábado alterno o rotativo": "Lunes a sábado",
-    "Incluye domingo o fin de semana": "Lunes a sábado",
-    "Fin de semana opcional": "Lunes a sábado",
-    "Otros días declarados": "Otros",
-}
-
-
-def _work_days_bucket(label: str) -> str:
-    return WORK_DAYS_GROUPS.get(label, label)
 
 
 def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:

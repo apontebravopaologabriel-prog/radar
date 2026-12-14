@@ -13,6 +13,7 @@ export const INITIAL_FILTERS: Filters = {
   max_salary: "",
   max_age_days: "7",
   source: "",
+  work_days: "",
   relevance_tier: "market",
 };
 

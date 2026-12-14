@@ -147,19 +147,22 @@ _DESC_LOCATION_CLAUSE = re.compile(
 )
 
 
-def mentioned_lima_districts(text: str) -> set[str]:
-    """Recognize catalog aliases without counting a shorter district inside a longer name."""
+def mentioned_district_spans(text: str) -> list[tuple[int, int, str]]:
+    """Catalog district mentions as spans in normalized text, longest aliases first."""
     normalized = normalize_text(text)
-    matches: list[tuple[int, int]] = []
-    districts = set()
-    for pattern, point in _DISTRICT_INDEX:  # Longest aliases first.
+    matches: list[tuple[int, int, str]] = []
+    for pattern, point in _DISTRICT_INDEX:
         for match in pattern.finditer(normalized):
             start, end = match.span()
-            if any(start < right and end > left for left, right in matches):
+            if any(start < right and end > left for left, right, _ in matches):
                 continue
-            matches.append((start, end))
-            districts.add(point.label)
-    return districts
+            matches.append((start, end, point.label))
+    return sorted(matches)
+
+
+def mentioned_lima_districts(text: str) -> set[str]:
+    """Recognize catalog aliases without counting a shorter district inside a longer name."""
+    return {label for _, _, label in mentioned_district_spans(text)}
 
 
 def place_catalog() -> dict[str, list[dict[str, object]]]:
