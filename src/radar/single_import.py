@@ -15,6 +15,7 @@ from radar.db.queries import get_job, set_job_favorite, set_job_user_status
 from radar.db.repository import (
     ingest_jobs,
     recompute_scores,
+    record_application,
     track_application,
     untrack_application,
 )
@@ -118,7 +119,7 @@ def _lookup_existing_in_db(clean_url: str, candidate_ids: list[str]) -> dict[str
             row = conn.execute(
                 f"""SELECT j.title, c.name, j.location, j.description_raw, j.published_at,
                 j.salary_min, j.salary_max, j.salary_currency, j.employment_type, j.work_mode,
-                js.external_id, js.source_url
+                js.external_id, js.source_url, j.salary_period
                 FROM jobs j
                 JOIN job_sources js ON js.job_id = j.id
                 LEFT JOIN companies c ON c.id = j.company_id
@@ -130,7 +131,7 @@ def _lookup_existing_in_db(clean_url: str, candidate_ids: list[str]) -> dict[str
             row = conn.execute(
                 """SELECT j.title, c.name, j.location, j.description_raw, j.published_at,
                 j.salary_min, j.salary_max, j.salary_currency, j.employment_type, j.work_mode,
-                js.external_id, js.source_url
+                js.external_id, js.source_url, j.salary_period
                 FROM jobs j
                 JOIN job_sources js ON js.job_id = j.id
                 LEFT JOIN companies c ON c.id = j.company_id
@@ -158,6 +159,7 @@ def _lookup_existing_in_db(clean_url: str, candidate_ids: list[str]) -> dict[str
                 "work_mode": str(row[9]) if row[9] else None,
                 "external_id": str(row[10]) if row[10] else None,
                 "canonical_url": str(row[11]) if row[11] else clean_url,
+                "salary_period": row[12],
             }
     return None
 
@@ -335,7 +337,7 @@ def extract_raw_job_from_url(
     if not final_title:
         raise ValueError(
             "No se pudo extraer el título de la oferta desde el enlace (el portal puede requerir sesión o bloquear accesos automáticos). "
-            "Pásale al agente el título y/o pega el texto de la descripción junto con el link."
+            "Añade el título de la oferta e inténtalo de nuevo."
         )
 
     return RawJob(
@@ -350,6 +352,7 @@ def extract_raw_job_from_url(
         salary_min=extracted.get("salary_min"),
         salary_max=extracted.get("salary_max"),
         salary_currency=extracted.get("salary_currency"),
+        salary_period=extracted.get("salary_period"),
         employment_type=extracted.get("employment_type"),
         work_mode=extracted.get("work_mode"),
         raw_payload={"imported_from_url": clean_url, "manual_override": bool(title or description)},
@@ -418,6 +421,19 @@ def fetch_and_ingest_single_job(
         if application_status == "visible":
             untrack_application(job_id)
             set_job_user_status(job_id, "visible")
+        elif application_status == "applied":
+            # Importing a link is not a request to reset an existing process or application.
+            with connection() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                tracked = conn.execute(
+                    """SELECT 1 FROM processes WHERE job_id=%s UNION ALL
+                    SELECT 1 FROM applications WHERE job_id=%s
+                    AND (applied_at IS NOT NULL OR status NOT IN ('new','reviewed','saved'))""",
+                    (job_id, job_id),
+                ).fetchone()
+                if not tracked:
+                    record_application(conn, job_id, "applied", notes)
+                conn.commit()
         elif application_status == "ignored":
             set_job_user_status(job_id, "hidden", "not_interested", notes)
             track_application(job_id, "ignored", notes)
@@ -455,7 +471,7 @@ def fetch_and_ingest_single_job(
         "salary_currency": job_data.get("salary_currency"),
         "fit_score": fit_score,
         "is_favorite": bool(job_data.get("is_favorite") or favorite),
-        "application_status": application_status or job_data.get("user_application"),
+        "application_status": job_data.get("user_application") if application_status == "applied" else application_status or job_data.get("user_application"),
         "url": raw.url,
         "radar_link": f"radar:job:{job_id}",
     }

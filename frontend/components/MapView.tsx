@@ -216,9 +216,6 @@ export default function MapView(props: MapViewProps) {
     map.on("error", () => {
       if (!loaded) setWebglAvailable(false);
     });
-    const setMoving = (moving: boolean) => document.body.classList.toggle("is-map-moving", moving);
-    map.on("movestart", () => setMoving(true));
-    map.on("moveend", () => setMoving(false));
 
     map.on("load", () => {
       loaded = true;
@@ -307,7 +304,6 @@ export default function MapView(props: MapViewProps) {
     }
     return () => {
       canvas.removeEventListener("webglcontextlost", handleContextLost);
-      document.body.classList.remove("is-map-moving");
       map.remove();
       mapRef.current = null;
     };

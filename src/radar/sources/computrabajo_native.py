@@ -10,6 +10,7 @@ from bs4 import BeautifulSoup
 
 from radar import __version__
 from radar.normalize import normalize_text
+from radar.sources.base import query_variants
 
 BASE = "https://pe.computrabajo.com"
 DETAIL = "https://oferta.computrabajo.com/offer/"
@@ -95,7 +96,20 @@ def _enrich_item(client, item):
     return item
 
 
+# El slug une todas las palabras de la frase del paquete: una consulta larga puede
+# no devolver nada aunque el mercado tenga ofertas del rol (igual que en Bumeran).
+# Se reintenta con prefijos mas cortos solo cuando la frase completa quedo vacia.
+
+
 def search(query, location, limit, enrich=True, offset=0):
+    for variant in query_variants(query):
+        items = _search_once(variant, location, limit, enrich=enrich, offset=offset)
+        if items:
+            return items
+    return []
+
+
+def _search_once(query, location, limit, enrich=True, offset=0):
     base_url = BASE + "/trabajo-de-" + _slug(query)
     if location:
         base_url += "-en-" + _slug(location)

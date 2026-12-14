@@ -1,7 +1,7 @@
 # My CV: factual profile and offer matching
 
 The workflow is **Mi CV / Settings → import or edit factual trajectory → match against offers**.
-No agent or API key is required; the factual profile (`cv_master.json`) feeds deterministic scoring, `Analysis → Comparar ★`, and the agent's `get_my_cv` / `get_interview_dossier` tools.
+No agent or API key is required; the factual profile (`cv_master.json`) feeds deterministic scoring and the agent's `get_my_cv` / `get_interview_dossier` tools.
 
 ## Import and review
 
@@ -29,4 +29,4 @@ Identity and search preferences reuse `ProfileTab` and `cv/profile_edit.py`.
 ## Offer matching
 
 - `cv/baseline.py` deterministically compares offer requirements against factual profile evidence (no invented skills or hiring probabilities).
-- `Analysis → Comparar ★` compares up to four starred or submitted offers against factual profile evidence.
+- Offer matching evidence is available through the agent's `get_job_details` tool and the MCP interview dossier.

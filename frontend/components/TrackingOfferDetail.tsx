@@ -39,7 +39,8 @@ export default function TrackingOfferDetail({ item, children }: { item: Tracking
       salary_max: item.salary_max ?? null,
       salary_currency: item.salary_currency ?? null,
       published_at: item.published_at ?? null,
-      application_status: "unknown",
+      seniority: null,
+      url: url ?? null,
     }} />}
     {children}
     {jobId && <JobDescriptionBlock key={jobId} jobId={jobId} />}

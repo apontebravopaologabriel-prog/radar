@@ -22,6 +22,7 @@ export type Career = { active: string; name: string; areas: { core: string[]; ad
 export type AgentSettings = { provider: string; base_url: string; model: string; has_key: boolean; needs_key: boolean;
   ready: boolean; enabled: boolean; read_only: boolean; reasoning_effort: "auto" | "none" | "low" | "high" | "max";
   context_window: number; autocompact_pct: number; monthly_token_cap: number; tokens_used_this_month: number;
+  usage_metrics?: { measured_calls: number; uncached_prompt_tokens: number | null; average_request_ms: number | null; average_first_text_ms: number | null };
   providers: Record<string, { base_url: string; model: string; models?: string[]; model_names?: Record<string, string>; reasoning_efforts?: string[] }> };
 export type Mention = { type: "place"; name: string } | { type: "job"; id: string; name: string; company?: string | null };
 export type AgentContext = {
@@ -33,7 +34,7 @@ export type AgentContext = {
   selectedJob?: { id: string; title: string; company?: string; district?: string };
   visibleCount?: number;
   districtJobs?: number;
-  analysis?: { scope?: AnalysisScope; tab?: "overview" | "compare" | "sql"; comparisonJobIds?: string[]; selectedJobId?: string; ready: boolean; updatedAt: string; windows: { title: string; sql: string; columns: string[]; rows: (string | number | null)[][]; rowCount: number }[]; recentQueries: string[] };
+  analysis?: { scope?: AnalysisScope; tab?: "overview" | "sql"; selectedJobId?: string; ready: boolean; updatedAt: string; windows: { title: string; sql: string; columns: string[]; rows: (string | number | null)[][]; rowCount: number }[]; recentQueries: string[] };
 };
 export type Doctor = { version: string; database: { path: string; size_mb: number; backups?: string[] }; jobs: { active: number; last_14_days: number; newest_published: string | null };
   career: string; agent: { enabled: boolean; provider: string; model: string; key: boolean; read_only: boolean; conversations: number }; refresh: RefreshState; tools: number };
@@ -63,7 +64,7 @@ export const api = {
     request<Nearby>(`/api/nearby?place=${encodeURIComponent(place)}&radius_km=${radiusKm}&limit=40`),
   impact: () => request<SkillImpact>("/api/skills/impact?limit=4"),
   importJobUrl: (body: { url: string; title?: string; company?: string; location?: string; description?: string; favorite?: boolean; application_status?: string }) =>
-    request<{ job_id: string; status: string; source: string; title: string; company: string | null; location: string | null; district: string | null; primary_area: string | null; fit_score: number | null; radar_link: string }>("/api/jobs/import-url", { method: "POST", body: JSON.stringify(body) }),
+    request<{ job_id: string; status: string; source: string; title: string; company: string | null; location: string | null; district: string | null; primary_area: string | null; fit_score: number | null; radar_link: string; application_status: string | null }>("/api/jobs/import-url", { method: "POST", body: JSON.stringify(body) }),
   career: () => request<Career>("/api/career"),
   setCareer: (careerId: string) => request<Career>("/api/career", { method: "PUT", body: JSON.stringify({ career_id: careerId }) }),
   setWeights: (weights: Record<string, number>) =>

@@ -58,7 +58,7 @@ def exhaustive_market_capture() -> dict:
 
 @tool()
 def get_refresh_status() -> dict:
-    """Avance de la captura de ofertas en curso o de la última: pasos hechos, ofertas nuevas y errores."""
+    """Avance y resultado de la captura: ofertas nuevas, errores y búsquedas completadas, fallidas y omitidas por portal."""
     return refresh_status()
 
 

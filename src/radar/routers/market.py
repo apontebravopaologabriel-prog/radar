@@ -147,6 +147,12 @@ class RefreshRequest(BaseModel):
     limit: int = Field(default=50, ge=1, le=50)
 
 
+class RefreshSourceCounts(BaseModel):
+    succeeded: int
+    failed: int
+    skipped: int
+
+
 class RefreshStatus(BaseModel):
     running: bool
     done: int
@@ -159,6 +165,7 @@ class RefreshStatus(BaseModel):
     market_ids: list[str] = Field(default_factory=list)
     mode: str = "focused"
     status: str = "idle"
+    source_counts: dict[str, RefreshSourceCounts] = Field(default_factory=dict)
 
 
 @router.post("/refresh", status_code=202, response_model=RefreshStatus, response_model_exclude_unset=True)

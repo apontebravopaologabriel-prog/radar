@@ -20,7 +20,9 @@ def _home(tmp_path, monkeypatch):
 def test_describe_lists_every_client_with_a_ready_snippet_or_command():
     info = mcp_config.describe()
     by_id = {c["id"]: c for c in info["clients"]}
-    assert set(by_id) == {"claude_desktop", "claude_code", "cursor", "gemini_cli"}
+    assert set(by_id) == {"claude_desktop", "claude_code", "cursor", "gemini_cli", "manual"}
+    assert not by_id["manual"]["can_install"]
+    assert by_id["manual"]["snippet"] == by_id["cursor"]["snippet"]
     assert json.loads(by_id["cursor"]["snippet"])["mcpServers"]["radar"]["command"] == "/opt/radar/radar-mcp"
     assert by_id["claude_code"]["command"] == "claude mcp add radar -- /opt/radar/radar-mcp"
     assert by_id["claude_code"]["can_install"] is False
@@ -43,6 +45,18 @@ def test_install_keeps_other_servers_and_backs_up_the_old_file(tmp_path):
     assert out["backup"].endswith(".radar-bak")
     again = mcp_config.install("gemini_cli")
     assert again["replaced_existing_radar_entry"] is False  # misma entrada: nada que reemplazar
+
+
+def test_reinstall_keeps_existing_mcp_permissions(monkeypatch):
+    path = mcp_config.config_path("cursor")
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"mcpServers": {"radar": {"command": "old", "env": {"RADAR_MCP_ALLOW_WRITES": "1"}}}}))
+    monkeypatch.setenv("RADAR_DB_PATH", "/data/radar.db")
+    mcp_config.install("cursor")
+    assert json.loads(path.read_text())["mcpServers"]["radar"] == {
+        "command": "/opt/radar/radar-mcp",
+        "env": {"RADAR_MCP_ALLOW_WRITES": "1", "RADAR_DB_PATH": "/data/radar.db"},
+    }
 
 
 def test_install_refuses_broken_json_and_unknown_clients(tmp_path):

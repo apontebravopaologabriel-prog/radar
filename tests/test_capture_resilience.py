@@ -68,6 +68,8 @@ def test_pause_forbidden_source_without_stopping_market(isolated, monkeypatch):
     assert calls.count("computrabajo") == 2
     assert calls.count("indeed") + calls.count("linkedin") > 2
     assert result["status"] == "partial" and result["skipped"]
+    assert result["source_counts"]["computrabajo"] == {"succeeded": 0, "failed": 2, "skipped": len(result["skipped"])}
+    assert result["source_counts"]["indeed"] == {"succeeded": calls.count("indeed"), "failed": 0, "skipped": 0}
     assert result["created"] == len([source for source in calls if source != "computrabajo"])
 
 
@@ -119,6 +121,15 @@ def test_internal_partial_waits_for_interval(isolated, monkeypatch):
     assert get_setting("refresh_last_at") == previous
     assert get_setting("refresh_last_status") == "partial"
     assert not scheduler.is_due(datetime.now(UTC)+timedelta(minutes=16))
+
+
+def test_internal_scheduler_defers_when_another_capture_holds_the_lock(isolated, monkeypatch):
+    monkeypatch.setattr(capture, "run_capture", lambda **_: pytest.fail("Capture overlapped"))
+    with scheduled_capture.capture_lock() as acquired:
+        assert acquired
+        scheduler._capture()
+    assert get_setting("refresh_last_attempt_at") is None
+    assert scheduler._running is False
 
 
 def test_total_source_failure_is_fatal(isolated, monkeypatch):

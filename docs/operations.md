@@ -31,15 +31,18 @@ No external service is needed. SQLite is created on first use.
 | `RADAR_ACCESS_TOKEN` | unset | Enables the access key for `/api/*` (see Remote access) |
 | `RADAR_CAREER` | `industrial_engineering` | Default career pack when none is stored |
 | `RADAR_JOBSPY_SITES` | `indeed,linkedin` | JobSpy portals |
+| `RADAR_LINKEDIN_COOLDOWN_HOURS` / `RADAR_LINKEDIN_DETAIL_LIMIT` | `1` / `10` | LinkedIn 429 cooldown; LinkedIn detail pages fetched per search (second phase) |
 | `RADAR_COMPUTRABAJO_COMMAND` / `_ARGS` | unset | Optional legacy MCP command/arguments; default capture uses native Python HTTP |
 | `RADAR_COMPUTRABAJO_ENABLED` | `1` | `0` pauses Computrabajo in the refresh |
 | `RADAR_COMPUTRABAJO_DETAILS` | on | `0` skips the per-offer detail call (fast tests) |
 | `RADAR_MAX_AGE_DAYS` | `10` | Freshness window of the refresh script |
 | `RADAR_STALE_AFTER_DAYS` | `45` | Days unseen before an offer is deactivated |
 | `RADAR_LIVENESS_CHECK_LIMIT` | `150` | URLs visited per refresh to detect closed offers |
-| `RADAR_LIMA_LIMIT` / `RADAR_CITY_LIMIT` | `50` / `25` | Per-step result limits (LinkedIn uses half the Lima limit) |
+| `RADAR_LIMA_LIMIT` / `RADAR_CITY_LIMIT` | `50` / `25` | Base per-step result limits. Computrabajo, Indeed and Bumeran request double the base; LinkedIn uses half (guest endpoint, 429-prone) |
 | `RADAR_CITIES` | empty (Lima only) | Comma list of extra cities for the refresh, e.g. `Arequipa,Trujillo` |
 | `RADAR_MCP_TRANSPORT` | `stdio` | MCP transport |
+| `RADAR_MCP_ALLOW_WRITES` | off | Set to `1` in a trusted MCP client's server environment to expose write tools |
+| `RADAR_MCP_ALLOW_SQL` | off | Set to `1` to expose global read-only SQL to that MCP client |
 
 ## Ingestion
 
@@ -57,6 +60,8 @@ company and location fields do not erase known values. Historical orphan records
 
 ```bash
 .venv/bin/radar ingest --source computrabajo --query "practicante de procesos" --location Lima --limit 10
+# shorthand installed by the package (same arguments, no subcommand):
+ingest-radar --source computrabajo --query "practicante de procesos" --location Lima --limit 10
 ```
 
 - Computrabajo reads public result cards and detail pages over native HTTP by default. The optional legacy
@@ -136,7 +141,7 @@ which controls the next full-market capture. Partial captures keep their warning
 entire market every 15 minutes. Complete failures in the internal scheduler back off for 15 minutes.
 The systemd path persists its result in `RADAR_STATE_DIR/scheduled-capture.json`, retries full failures
 after one hour, and honors the configured interval after successful or partial completion.
-A file lock serializes timer invocations.
+A shared file lock in `RADAR_STATE_DIR` prevents overlap between the timer, internal scheduler, app refresh (including exhaustive capture) and `radar refresh`. Keep `RADAR_STATE_DIR` the same for those entry points. The scheduler defers if the lock is held, without recording a failed capture; a manual request reports that another capture is running.
 
 The capture itself is `radar refresh [--cities A,B] [--max-age-days N] [--no-computrabajo]` (`src/radar/capture.py`):
 cross-platform, driven by the active career pack (`market_queries` for Lima, `queries` for extra cities).
@@ -195,11 +200,11 @@ Computrabajo the district is appended to the keyword, so the result is biased, n
 
 Ask the internal agent for an "ingesta exhaustiva". It proposes `exhaustive_market_capture` for confirmation,
 then runs the normal capture pipeline in the background using all configured markets (or the active market if none
-are configured), every pack query, a 10-day freshness window, and up to 100 results per Lima search (Indeed and
-LinkedIn use 100 and 50 respectively; extra-city limits are 50 and 25). JobSpy page rotation is disabled for that run.
+are configured), every pack query, a 10-day freshness window, and up to 200 results per Lima search on
+Computrabajo/Indeed/Bumeran (LinkedIn uses 50, Empleos Perú 100; extra-city limits are half). JobSpy page rotation is disabled for that run.
 It can take over an hour, depending on the number of queries
-and source response times. `get_refresh_status` reports completed searches, new offers, current search and errors.
-It also runs the usual quality checks, market snapshot and local backup. This one-off run does not change the timer,
+and source response times. `get_refresh_status` reports progress, new offers and errors. The final result splits successful, failed and skipped searches by portal; the same breakdown appears under **Settings → Search → Búsquedas por portal**. Empleos Perú treats an unsuccessful API and unusable HTML fallback as a failed search, not as a successful search with zero offers.
+The capture also runs the usual quality checks, market snapshot and local backup. This one-off run does not change the timer,
 configured markets, normal limits or future rotation. The chat uses tokens to understand the request and request
 confirmation; downloading, parsing and storing offers happens locally and does not consume LLM tokens.
 
@@ -225,14 +230,15 @@ nohup .venv/bin/radar-api >>~/.local/state/radar/api.log 2>&1 &
 
 ## Saving application status and hiding offers
 
-Use the star for offers of interest that are not yet submitted. Marking `✓ Postulé` records the application,
+Use the star for offers of interest that are not yet submitted. In **Mi búsqueda → Pegar enlace**, paste a public job URL to save it as a favorite or record an application you already sent. If the portal does not provide a title, add it manually. Recording a submission through import preserves any existing application progress and never applies on your behalf. The chat agent is not required.
+
+Marking `✓ Postulé` records the application,
 removes the offer from active map results and lists it in the personal progress view, without switching views.
 Move it through
 `Respondieron`, `Entrevista`, `Oferta` or `Cerradas` as events happen. If a recruiter responds, optional contact
 and next-step details can be added under “Me contactaron”. Archiving is a separate, reversible
 way to remove an offer from the map; it asks no reason. The archive tab restores it. Hiding wins over the star:
-an archived offer stays out of the active listings, ★ favorites and the `Comparing ★` selection until it is
-restored. `jobs` is never modified.
+an archived offer stays out of the active listings and ★ favorites until it is restored. `jobs` is never modified.
 
 ## Remote desktop access
 
@@ -256,7 +262,7 @@ screen. `RADAR_API_HOST` is added to the accepted `Host` names automatically; ad
 
 ## Agent configuration
 
-Settings → Agent: provider, model, reasoning effort, API key, monthly token cap, context window, read-only.
+Open **Ajustes → IA** and enable **Agente interno** to set the provider, model and API key. Reasoning, spending limits, context and read-only mode are under **Opciones avanzadas**. Configure external clients separately in the MCP section.
 The key is stored in `secrets.json` (`0600`), never in the database or the browser. Usage is counted in
 `agent_usage` and the chat stops at the cap. DeepSeek model ids: `deepseek-flash` (V4.1 Flash) and
 `deepseek-v4-pro`; `deepseek-v4-flash` is a legacy alias shown only if already stored. Flash uses low reasoning when set to Auto. Set the effort explicitly in Settings or with `/effort` for a different behavior. See [agent.md](agent.md).
@@ -273,11 +279,11 @@ Everything personal lives outside the repository (and must stay out), in the dat
 | `secrets.json` (provider keys) | **No.** Keys are re-enterable; keeping them out of copies avoids leaking them |
 | `backups/`, old `*.bak*` copies | These are the copies, not originals; prune the old manual ones |
 
-`radar backup` (also the last step of every refresh) writes a consistent copy to `backups/` and keeps the last 3. That
+Use **Ajustes → Datos → Crear respaldo** or `radar backup` to write a consistent copy to `backups/`. Radar keeps the last three copies. That
 folder is on the **same disk**, so it protects against mistakes, not against losing the machine. For a real backup copy
 `backups/` plus the CV files to another place: an external drive, or a cloud folder through an encrypted remote
 (`rclone` with a `crypt` remote) because the data is personal. A mirror of `~/Documents` does not include this folder. The
-installer's uninstaller never deletes the data folder. A backup/restore screen and a JSON/CSV export are planned for v1.0.
+installer's uninstaller never deletes the data folder. Restore and JSON/CSV export are not available from Settings.
 
 ## Verification
 

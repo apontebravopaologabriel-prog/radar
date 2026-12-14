@@ -31,17 +31,19 @@ def assessment(status, reason, quote="", required=True, **extra):
 
 
 def optional(text):
-    return any(contains(text, t) for t in ("deseable", "preferible", "preferentemente", "preferred", "plus", "no indispensable", "no excluyente"))
+    return any(contains(text, t) for t in ("deseable", "preferible", "preferentemente", "preferred", "plus", "no indispensable", "no excluyente", "valorara", "valorable"))
 
 
-_DEGREE = re.compile(r"\b(estudiant\w*|en curso|ultimos ciclos|egresad\w*|graduad\w*|bachiller|bachelor|titulad\w*|licenciad\w*)\b")
+_DEGREE = re.compile(r"\b(estudiant\w*|cursand\w*|en curso|ultimos ciclos|egresad\w*|graduad\w*|bachiller\w*|bachelor|titul\w*|licenciad\w*|maestri\w*|maestro|magister|doctorad\w*|phd|mba)\b")
 
 
 def degree_level(text):
     found = []
     for m in _DEGREE.finditer(normalize_text(text)):
         word = m.group()
-        level = 0 if word.startswith("estudiant") or word in {"en curso", "ultimos ciclos"} else 1 if word.startswith(("egresad", "graduad")) else 2 if word in {"bachiller", "bachelor"} else 3
+        level = (0 if word.startswith(("estudiant", "cursand")) or word in {"en curso", "ultimos ciclos"}
+                 else 1 if word.startswith(("egresad", "graduad"))
+                 else 2 if word.startswith("bachiller") or word == "bachelor" else 3)
         found.append((m.start(), level))
     return found
 
@@ -139,13 +141,24 @@ def month_set(entries, now=None):
     return months
 
 
-_YEARS = re.compile(r"(?:experiencia\s+(?:minima\s+)?(?:de\s+)?|minimum\s+)?(\d+(?:[.,]\d+)?)\s*(?:(?:a|-|–|y)\s*\d+\s*)?(anos?|years?|meses?|months?)\s*(?:de\s+)?(?:experiencia|experience)?")
+_WORD_YEARS = {"uno": 1, "un": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5,
+               "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12}
+_YEARS = re.compile(
+    r"(?:experiencia\s+(?:minima\s+)?(?:de\s+)?|minimum\s+)?"
+    r"(\d+(?:[.,]\d+)?|uno|una|un|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)"
+    r"\s*(?:(?:a|-|–|y)\s*(?:\d+(?:[.,]\d+)?|uno|una|un|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)\s*)?"
+    r"(anos?|years?|meses?|months?)\s*(?:de\s+)?(?:experiencia|experience)?")
+
+
+def _years_to_months(raw, unit) -> float:
+    value = _WORD_YEARS[raw] if raw in _WORD_YEARS else float(raw.replace(",", "."))
+    return value * (12 if unit.startswith(("ano", "year")) else 1)
 
 
 def experience_assessment(description, profile, skill_names=()):
     found = []
     for clause in clauses(description):
-        if "experiencia" not in clause and "experience" not in clause:
+        if not _EXPERIENCE_WORD.search(clause):
             continue
         if re.search(r"\b(?:no se requiere|sin necesidad de|no requiere)\b", clause):
             continue
@@ -156,7 +169,7 @@ def experience_assessment(description, profile, skill_names=()):
                 r"\b(?:buscamos|busqueda|requisitos|requerimos|candidato|postulante|perfil)\b", prefix
             ):
                 continue
-            required = float(match[1].replace(",", ".")) * (12 if match[2].startswith(("ano", "year")) else 1)
+            required = _years_to_months(match[1], match[2])
             scope = clause[match.end():].strip(" .,:-")
             # Match an explicit specialization conservatively; generic experience uses all dated work.
             scope = re.sub(r"^(?:de experiencia|experience|en|in)\s*", "", scope)
@@ -190,6 +203,67 @@ def experience_assessment(description, profile, skill_names=()):
         return assessment("unknown", "La oferta no concreta meses o años de experiencia.")
     mandatory = [item for item in found if item["required"]]
     return min(mandatory or found, key=lambda r: {"missing": 0, "unknown": 1, "partial": 2, "met": 3}[r["status"]])
+
+
+_EDUCATION_CONTEXT = re.compile(
+    r"requisit\w*|formaci\w*|educaci\w*|estudios|carrera|profesional|universitari\w*|grado|titulo|licenciatura|bachiller|titul\w*|licenciad\w*|bachelor|maestri\w*|maestro|magister|doctorad\w*|ciclos|aceptan|se requiere|busc\w*|necesit\w*|considerar\w*|perfil|candidato")
+_BULLET_DEGREE = re.compile(r"^\s*[-•*]?\s*(tecnico|bachiller|egresad\w*|titul\w*|licenciad\w*|estudiant\w*|profesional)\b")
+_EXPERIENCE_WORD = re.compile(r"experienci\w*|experience")
+_NO_DEGREE = re.compile(r"\b(?:no se requiere|no requiere|sin necesidad de|no indispensable)\b.{0,40}\b(titulo|grado|bachiller|licenciatura)\b")
+_NO_EXPERIENCE = re.compile(r"\b(?:sin experiencia|no se requiere experiencia|no requiere experiencia|no es necesaria experiencia|recien egresad\w*)\b")
+
+
+def required_degree(description):
+    """Strict minimum degree stated in the role text: 0 student, 1 graduate, 2 bachelor, 3 titled/licensed."""
+    candidates = []
+    for clause in clauses(description):
+        if _NO_DEGREE.search(clause):
+            continue
+        levels = degree_level(clause)
+        if not levels:
+            continue
+        if not (_EDUCATION_CONTEXT.search(clause) or _families(clause) or _BULLET_DEGREE.search(clause)):
+            continue
+        # Company self-description ("somos bachilleres") is not a candidate requirement.
+        if re.search(r"\b(?:empresa|compania|organizacion|somos|nuestro equipo)\b", clause) and not re.search(r"requisit|formaci|busc\w*|necesit\w*|perfil|candidato", clause):
+            continue
+        # Employer benefits before the degree ("descuentos en maestrías") are not requirements.
+        first_degree = min(pos for pos, _ in levels)
+        prefix = clause[:first_degree]
+        if re.search(r"\b(?:descuentos|beneficios|convenios)\b", prefix) and not re.search(r"requisit|formaci|educacion minima|estudios minimos", prefix):
+            continue
+        candidates.append((min(level for _, level in levels), optional(clause), clause))
+    mandatory = [c for c in candidates if not c[1]]
+    pool = mandatory or candidates
+    if not pool:
+        return None, ""
+    level, _, quote = min(pool, key=lambda c: c[0])
+    return level, quote
+
+
+def required_years(description):
+    """Strict minimum experience stated in months, with its clause as evidence."""
+    candidates = []
+    for clause in clauses(description):
+        if _NO_EXPERIENCE.search(clause):
+            candidates.append((0, optional(clause), clause))
+            continue
+        if not _EXPERIENCE_WORD.search(clause):
+            continue
+        match = _YEARS.search(clause)
+        if not match:
+            continue
+        prefix = clause[:match.start()]
+        if re.search(r"\b(?:empresa|compania|organizacion|somos)\b", prefix) and not re.search(
+                r"\b(?:buscamos|busqueda|requisitos|requerimos|candidato|postulante|perfil)\b", prefix):
+            continue
+        candidates.append((round(_years_to_months(match[1], match[2])), optional(clause), clause))
+    mandatory = [c for c in candidates if not c[1]]
+    pool = mandatory or candidates
+    if not pool:
+        return None, ""
+    months, _, quote = min(pool, key=lambda c: c[0])
+    return months, quote
 
 
 _LEVEL_CUES = re.compile(

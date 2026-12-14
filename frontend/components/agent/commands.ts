@@ -1,6 +1,6 @@
 import { fetchProcesses, STAGES } from "../../lib/processes-api";
 import { api, type ConversationInfo } from "../../lib/desktop-api";
-import { startRefresh } from "../../lib/refresh-api";
+import { fetchRefreshStatus, startRefresh } from "../../lib/refresh-api";
 import { BASE_PROMPT_TOKENS } from "./useAgentChat";
 
 /** Comandos con `/` del agente. Los "local" se resuelven con la API de Radar (sin gastar tokens);
@@ -48,12 +48,12 @@ export const SHORTCUTS = [
   "| `Esc` | Detener la respuesta |",
   "| `PgUp` / `PgDn` | Recorrer la conversación (sin barra de desplazamiento) |",
   "| `Esc Esc` | Volver a tu último mensaje para editarlo |",
-  "| `Shift+Tab` | Modo: manual → auto → plan (se ve abajo; auto aprueba solo el seguimiento personal) |",
+  "| `/plan` | Modo avanzado de planificación sin escrituras |",
   "| `/resume` → `Ctrl+D` | Borrar la conversación resaltada (pide confirmar) |",
   "| `Ctrl+O` | Mostrar u ocultar el resultado de herramientas y el razonamiento |",
   "| `Ctrl+K` | Contexto de pantalla: apagado → selección → completo |",
   "| `Ctrl+C` | Detener; con el campo vacío, dos veces cierra |",
-  "| `1` `2` `3` | Aprobar / aprobar siempre (sesión) / rechazar (`y` y `n` también) |",
+  "| `1` `3` | Aprobar esta propuesta / rechazar (`y` y `n` también) |",
   "| `@` | Citar un distrito, ciudad u oferta (`Tab` o `Enter` elige) |",
   "| `#` texto | Guardar en memoria |",
   "| `?` (vacío) | Esta ayuda |",
@@ -125,14 +125,22 @@ export const COMMANDS: Command[] = [
         `- Sistema y herramientas: ~${k(base)}`, `- Conversación: ~${k(Math.max(used - base, 0))}`,
         ctx.usage.cacheHit ? `- Caché en disco (DeepSeek): ${k(ctx.usage.cacheHit)} (${cachePct}% reutilizado)` : "",
         `- Sesión (todas las llamadas): ${k(ctx.usage.session)}`,
-        s.autocompact_pct ? `- Se compacta sola al llegar a ${s.autocompact_pct}% (Ajustes → Agente)` : "- Compactación automática apagada: usa `/compact` cuando se llene",
+        s.autocompact_pct ? `- Se compacta sola al llegar a ${s.autocompact_pct}% (Ajustes → IA → Opciones avanzadas)` : "- Compactación automática apagada: usa `/compact` cuando se llene",
         pct >= 70 && !s.autocompact_pct ? "\n**Se está llenando: usa `/compact`.**" : ""].filter(Boolean).join("\n");
     } },
   { name: "compact", aliases: ["compactar"], args: "[foco]", hint: "Resume la conversación para liberar contexto", kind: "local", run: async (args, ctx) => ctx.compact(args.trim()) },
   { name: "cost", aliases: ["costo", "tokens", "usage"], hint: "Modelo y tokens usados este mes", kind: "local", run: async () => {
       const s = await api.agentSettings();
       const pct = Math.round((s.tokens_used_this_month / Math.max(s.monthly_token_cap, 1)) * 100);
-      return `\`${meter(pct)}\` **${pct}%** del tope mensual\n\n**${s.provider}** · \`${s.model}\`\n${s.tokens_used_this_month.toLocaleString("es-PE")} de ${s.monthly_token_cap.toLocaleString("es-PE")} tokens${s.read_only ? " · solo lectura" : ""}`;
+      const metrics = s.usage_metrics;
+      return [
+        `\`${meter(pct)}\` **${pct}%** del tope mensual`,
+        `**${s.provider}** · \`${s.model}\``,
+        `${s.tokens_used_this_month.toLocaleString("es-PE")} de ${s.monthly_token_cap.toLocaleString("es-PE")} tokens${s.read_only ? " · solo lectura" : ""}`,
+        metrics?.measured_calls ? `${metrics.measured_calls} llamadas con métricas · ${metrics.average_request_ms} ms por llamada (media)` : "",
+        metrics?.average_first_text_ms != null ? `${metrics.average_first_text_ms} ms hasta el primer texto de una llamada (media)` : "",
+        metrics?.uncached_prompt_tokens != null ? `${metrics.uncached_prompt_tokens.toLocaleString("es-PE")} tokens de entrada sin caché (llamadas con datos de caché)` : "",
+      ].filter(Boolean).join("\n\n");
     } },
   { name: "model", aliases: ["models", "modelo", "modelos"], args: "[nombre]", hint: "Ver o cambiar el modelo", kind: "local", run: async (args, ctx) => {
       const s = await api.agentSettings();
@@ -163,9 +171,18 @@ export const COMMANDS: Command[] = [
       return "Copiado al portapapeles.";
     } },
   { name: "exit", aliases: ["salir", "cerrar", "quit"], hint: "Cierra la ventana del agente", kind: "local", run: async (_a, ctx) => { ctx.close?.(); return null; } },
-  { name: "refresh", aliases: ["actualizar"], hint: "Traer ofertas nuevas de tu carrera", kind: "local", run: async () => {
+  { name: "refresh", aliases: ["actualizar"], args: "[estado]", hint: "Actualiza el mercado o consulta la captura sin gastar tokens", kind: "local", run: async (args) => {
+      if (args.trim()) {
+        if (!["estado", "status"].includes(args.trim().toLowerCase())) return "Usa `/refresh` o `/refresh estado`.";
+        const state = await fetchRefreshStatus();
+        if (!state.started_at) return "Aún no hay una captura manual en esta sesión.";
+        const status = state.running ? "En curso" : state.status === "failed" ? "Fallida" : state.status === "partial" ? "Parcial" : "Completada";
+        return [`**${status}** · ${state.done}/${state.total} búsquedas · ${state.created} ofertas nuevas`, state.current || "",
+          ...Object.entries(state.source_counts ?? {}).map(([portal, count]) => `- ${portal}: ${count.succeeded} completadas, ${count.failed} fallidas, ${count.skipped} omitidas`),
+        ].filter(Boolean).join("\n");
+      }
       const state = await startRefresh({});
-      return `Actualizando el mercado: ${state.total} búsquedas. Puedes seguir usando Radar; revisa \`/hoy\` en unos minutos.`;
+      return `Actualizando el mercado: ${state.total} búsquedas. Consulta el avance con \`/refresh estado\`.`;
     } },
   { name: "readonly", aliases: ["solo-lectura"], args: "[on|off]", hint: "Impide que el agente guarde cambios", kind: "local", run: async (args, ctx) => {
       const current = await api.agentSettings();
@@ -247,12 +264,7 @@ export const COMMANDS: Command[] = [
         `**Escritura con confirmación (${writes.length})**${read_only_mode ? " — _desactivadas: solo lectura_" : ""}: ${writes.map((t) => `\`${t.name}\``).join(", ")}`].join("\n");
     } },
   { name: "config", aliases: ["settings", "ajustes"], hint: "Abre los ajustes", kind: "local", run: async () => { window.location.href = "/ajustes"; return null; } },
-  { name: "init", aliases: ["setup", "configurar"], hint: "El agente te guía para configurar Radar", kind: "prompt", run: async (_a, ctx) => { await ctx.send("Ayúdame a configurar Radar"); return null; } },
   { name: "clear", aliases: ["new", "nueva", "nuevo"], hint: "Empieza una conversación nueva", kind: "local", run: async (_a, ctx) => { ctx.reset(); return null; } },
-  { name: "explain", aliases: ["explicar"], args: "<oferta o tema>", hint: "El agente lo explica con datos", kind: "prompt", run: async (args, ctx) => {
-      await ctx.send(args.trim() ? `Explícame con datos de Radar: ${args.trim()}` : "Explícame el estado actual de mi búsqueda con datos de Radar.");
-      return null;
-    } },
   { name: "plan", aliases: ["planear"], args: "[texto | off]", hint: "Modo plan: el agente investiga y propone sin ejecutar", kind: "local", run: async (args, ctx) => {
       const text = args.trim();
       if (text === "off" || text === "salir") { ctx.plan.set(false); return null; }  // el modo se ve en el pie, sin ruido en el chat
@@ -262,10 +274,6 @@ export const COMMANDS: Command[] = [
     } },
   { name: "learn", aliases: ["aprender", "learning"], hint: "Plan de aprendizaje según el mercado", kind: "prompt", run: async (_a, ctx) => {
       await ctx.send("Arma mi plan de aprendizaje: usa plan_learning y get_skill_demand, ordena las skills y sé concreto.");
-      return null;
-    } },
-  { name: "summary", aliases: ["resumen"], hint: "Resumen del mercado de hoy", kind: "prompt", run: async (_a, ctx) => {
-      await ctx.send("Resume el mercado de hoy con cifras: get_market_breakdown por área y lugar, y las skills más pedidas.");
       return null;
     } },
   { name: "beneficios", aliases: ["perks", "almuerzo"], args: "[término]", hint: "Busca ofertas con beneficios o requisitos específicos en la descripción", kind: "prompt", run: async (args, ctx) => {
@@ -279,20 +287,6 @@ export const COMMANDS: Command[] = [
         ? `Hazme un triaje rápido de las 5 mejores ofertas activas cerca de ${place} que aún no haya postulado ni ocultado: puesto, empresa, salario/modalidad y por qué vale la pena o no.`
         : "Hazme un triaje rápido de las 5 mejores ofertas activas de hoy que aún no haya postulado ni ocultado: puesto, empresa, distrito, salario/modalidad y por qué vale la pena.");
       return null;
-    } },
-  { name: "importar", aliases: ["import", "link", "agregar"], args: "<url> [postule|fav]", hint: "Importa una oferta desde su link (Computrabajo, LinkedIn, Bumeran…)", kind: "local", run: async (args) => {
-      const tokens = args.trim().split(/\s+/).filter(Boolean);
-      const url = tokens.find((t) => /^https?:\/\//i.test(t));
-      if (!url) return "Uso: `/importar https://pe.computrabajo.com/...` (opcional: añade `postule` o `fav` al final).";
-      const flags = tokens.filter((t) => t !== url).map((t) => t.toLowerCase());
-      const favorite = flags.some((f) => f === "fav" || f === "favorito" || f === "★");
-      const applied = flags.some((f) => f === "postule" || f === "postulé" || f === "applied");
-      const res = await api.importJobUrl({ url, favorite, application_status: applied ? "applied" : undefined });
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("radar:jobs-changed", { detail: { name: "import_job_url", arguments: { url } } }));
-      }
-      const meta = [res.company || "Empresa n/i", res.district || res.location || "Lima", res.primary_area || null, res.fit_score !== null ? `Encaje ${Math.round(res.fit_score)}%` : null].filter(Boolean).join(" · ");
-      return `✓ Oferta ${res.status === "created" ? "importada" : "actualizada"} desde **${res.source}**: [${res.title}](${res.radar_link})\n${meta}${applied ? " · registrada en ✓ Postulaciones" : ""}${favorite ? " · ★ Favorito" : ""}`;
     } },
 ];
 

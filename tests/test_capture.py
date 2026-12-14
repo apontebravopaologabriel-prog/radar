@@ -17,9 +17,9 @@ def test_plan_uses_pack_queries_for_lima_and_short_queries_for_cities():
     pack = load_pack("industrial_engineering")
     steps = capture.plan_steps(["Arequipa"], True, pack.market_queries, pack.queries)
     lima = [s for s in steps if s["location"] == "Lima"]
-    assert len(lima) == 5 * len(pack.market_queries) == 80 and {s["limit"] for s in lima} == {50, 25}
+    assert len(lima) == 5 * len(pack.market_queries) == 80 and {s["limit"] for s in lima} == {100, 50, 25}
     arequipa = [s for s in steps if s["location"] == "Arequipa"]
-    assert len(arequipa) == 5 * len(pack.queries) and {s["limit"] for s in arequipa} == {25, 12}
+    assert len(arequipa) == 5 * len(pack.queries) and {s["limit"] for s in arequipa} == {50, 25, 12}
     no_ct = capture.plan_steps([], False, pack.market_queries, pack.queries)
     assert {s["source"] for s in no_ct} == {"indeed", "linkedin", "bumeran", "empleos"}
 

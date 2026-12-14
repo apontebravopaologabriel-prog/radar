@@ -10,12 +10,15 @@ import importlib.util
 import os
 import threading
 import time
+from collections.abc import Callable
+from contextlib import ExitStack
 from typing import Any
 
 from radar.careers import active_pack, load_pack
 from radar.db.queries import get_profile
 from radar.db.repository import recompute_scores
 from radar.geolocation import infer_location
+from radar.scheduled_capture import capture_lock
 
 STEP_TIMEOUT = 150
 MAX_LOCATIONS = 3
@@ -62,16 +65,54 @@ def _run_step(step: dict[str, Any]) -> dict[str, Any]:
     return result if isinstance(result, dict) else {}
 
 
+def _start_worker(target: Callable[..., None], args: tuple, *, mode: str, total: int, market_ids: list[str],
+                  current: str | None = None) -> dict[str, Any]:
+    def finished(error: Exception | None = None) -> None:
+        with _lock:
+            if error is not None:
+                _state["errors"].append(str(error)[:160])
+                _state["status"] = "failed"
+            _state.update(running=False, current=None, finished_at=time.time())
+
+    def work(guard: ExitStack) -> None:
+        try:
+            with guard:
+                target(*args)
+        except Exception as exc:  # noqa: BLE001 - visible through the shared capture status
+            finished(exc)
+        else:
+            finished()
+
+    with ExitStack() as stack:
+        with _lock:
+            if _state["running"] or not stack.enter_context(capture_lock()):
+                raise RuntimeError("Ya hay una captura en curso.")
+            _state.update(running=True, done=0, total=total, created=0, errors=[], source_counts={},
+                          started_at=time.time(), finished_at=None, current=current, mode=mode,
+                          status="running", market_ids=market_ids)
+        guard = stack.pop_all()  # Keep the file lock until the background work ends.
+        try:
+            threading.Thread(target=work, args=(guard,), daemon=True, name="radar-refresh").start()
+        except Exception as exc:
+            guard.close()
+            finished(exc)
+            raise
+    return refresh_status()
+
+
 def _work(steps: list[dict[str, Any]]) -> None:
     for step in steps:
         with _lock:
             _state["current"] = f"{step['source']} · {step['query']} · {step['location']}"
+            counts = _state["source_counts"].setdefault(step["source"], {"succeeded": 0, "failed": 0, "skipped": 0})
         try:
             summary = _run_step(step)
             with _lock:
                 _state["created"] += int(summary.get("created", 0))
+                counts["skipped" if summary.get("skipped") else "succeeded"] += 1
         except Exception as exc:  # noqa: BLE001 - un portal caído no detiene la actualización
             with _lock:
+                counts["failed"] += 1
                 _state["errors"].append(str(exc)[:160])
         with _lock:
             _state["done"] += 1
@@ -83,7 +124,8 @@ def _work(steps: list[dict[str, Any]]) -> None:
             with _lock:
                 _state["errors"].append(f"puntaje: {exc}"[:160])
     with _lock:
-        _state.update(running=False, current=None, finished_at=time.time(), status="partial" if _state["errors"] else "success")
+        succeeded = any(counts["succeeded"] for counts in _state["source_counts"].values())
+        _state["status"] = "failed" if not succeeded else "partial" if _state["errors"] else "success"
 
 
 def start_refresh(
@@ -106,14 +148,7 @@ def start_refresh(
          "market_ids": [pack.id for pack, items in zip(packs, per_pack, strict=True) if queries is not None or query in items]}
         for query in chosen for location in locations for source in sources
     ]
-    with _lock:
-        if _state["running"]:
-            raise RuntimeError("Ya hay una actualización en curso.")
-        _state.update(running=True, done=0, total=len(steps), created=0, errors=[],
-                      started_at=time.time(), finished_at=None, current=None, mode="focused", status="running",
-                      market_ids=[pack.id for pack in packs])
-    threading.Thread(target=_work, args=(steps,), daemon=True, name="radar-refresh").start()
-    return refresh_status()
+    return _start_worker(_work, (steps,), mode="focused", total=len(steps), market_ids=[pack.id for pack in packs])
 
 
 def start_place_refresh(place: str, limit: int = 25, max_age_days: int = 14) -> dict[str, Any]:
@@ -128,7 +163,8 @@ def start_place_refresh(place: str, limit: int = 25, max_age_days: int = 14) -> 
     sources = _sources()
     is_district = point.precision == "district"
     city = "Lima" if is_district else point.label
-    chosen = [q for q in list(active_pack().queries) if q and not q.startswith("-")][:MAX_QUERIES]
+    pack = active_pack()
+    chosen = [q for q in pack.queries if q and not q.startswith("-")][:MAX_QUERIES]
     steps: list[dict[str, Any]] = []
     for query in chosen:
         for name in sources:
@@ -139,13 +175,8 @@ def start_place_refresh(place: str, limit: int = 25, max_age_days: int = 14) -> 
             steps.append({"source": name, "query": keyword, "location": where,
                           "limit": min(max(limit, 1), 50), "max_age_days": max_age_days})
     steps = steps[:MAX_STEPS]
-    with _lock:
-        if _state["running"]:
-            raise RuntimeError("Ya hay una actualización en curso.")
-        _state.update(running=True, done=0, total=len(steps), created=0, errors=[],
-                      started_at=time.time(), finished_at=None, current=None, mode="focused", status="running")
-    threading.Thread(target=_work, args=(steps,), daemon=True, name="radar-refresh").start()
-    return {**refresh_status(), "place": point.label, "note": "Se ejecuta en segundo plano; consulta get_refresh_status."}
+    started = _start_worker(_work, (steps,), mode="focused", total=len(steps), market_ids=[pack.id])
+    return {**started, "place": point.label, "note": "Se ejecuta en segundo plano; consulta get_refresh_status."}
 
 
 def _run_exhaustive(market_ids: list[str], cities: list[str]) -> None:
@@ -166,19 +197,12 @@ def _run_exhaustive(market_ids: list[str], cities: list[str]) -> None:
             elif event["event"] == "maintenance":
                 _state["current"] = "Control de calidad, resumen y respaldo"
             elif event["event"] == "finished":
-                _state["status"] = event.get("status")
+                _state["status"] = event["status"]
+                _state["source_counts"] = event["source_counts"]
                 _state["errors"].extend(str(item)[:160] for item in event.get("maintenance_failed", []))
 
-    try:
-        run_capture(cities=cities, market_ids=market_ids, max_age_days=10, lima_limit=100, city_limit=50,
-                    no_rotation=True, progress=report)
-    except Exception as exc:  # noqa: BLE001 - visible through the shared capture status
-        with _lock:
-            _state["errors"].append(str(exc)[:160])
-            _state["status"] = "failed"
-    finally:
-        with _lock:
-            _state.update(running=False, current=None, finished_at=time.time())
+    run_capture(cities=cities, market_ids=market_ids, max_age_days=10, lima_limit=100, city_limit=50,
+                no_rotation=True, progress=report)
 
 
 def start_exhaustive_refresh() -> dict[str, Any]:
@@ -190,20 +214,16 @@ def start_exhaustive_refresh() -> dict[str, Any]:
     packs = [load_pack(key) for key in dict.fromkeys(market_ids)]
     if not packs:
         packs = [active_pack()]
-    import os
-
     cities = [item.strip() for item in os.getenv("RADAR_CITIES", "").split(",") if item.strip()]
-    with _lock:
-        if _state["running"]:
-            raise RuntimeError("Ya hay una actualización en curso.")
-        _state.update(running=True, done=0, total=0, created=0, errors=[], started_at=time.time(),
-                      finished_at=None, current="Preparando captura amplia", mode="exhaustive",
-                      status="running", market_ids=[pack.id for pack in packs])
-    threading.Thread(target=_run_exhaustive, args=([pack.id for pack in packs], cities), daemon=True,
-                     name="radar-exhaustive-capture").start()
-    return {**refresh_status(), "note": "Captura amplia en segundo plano; consulta get_refresh_status."}
+    ids = [pack.id for pack in packs]
+    started = _start_worker(_run_exhaustive, (ids, cities), mode="exhaustive", total=0, market_ids=ids,
+                            current="Preparando captura amplia")
+    return {**started, "note": "Captura amplia en segundo plano; consulta get_refresh_status."}
 
 
 def refresh_status() -> dict[str, Any]:
     with _lock:
-        return dict(_state, errors=list(_state["errors"]))
+        snapshot = dict(_state, errors=list(_state["errors"]))
+        if "source_counts" in _state:
+            snapshot["source_counts"] = {source: counts.copy() for source, counts in _state["source_counts"].items()}
+        return snapshot

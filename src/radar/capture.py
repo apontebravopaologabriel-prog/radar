@@ -72,12 +72,16 @@ def plan_steps(
 
     def expand(base_limit: int) -> list[tuple[str, int]]:
         # Indeed y LinkedIn como pasos separados: limites propios, aislamiento de
-        # fallos/429 por sitio y rotacion de pagina independiente.
+        # fallos/429 por sitio y rotacion de pagina independiente. Computrabajo,
+        # Indeed y Bumeran son las fuentes gratuitas que mas rinden y no se bloquean
+        # en rafaga: piden el doble de resultados. LinkedIn queda a la mitad (guest, 429).
         expanded: list[tuple[str, int]] = []
         for name in sources:
             if name == "jobspy":
-                expanded.append(("indeed", base_limit))
+                expanded.append(("indeed", base_limit * 2))
                 expanded.append(("linkedin", max(10, base_limit // 2)))
+            elif name in {"computrabajo", "bumeran"}:
+                expanded.append((name, base_limit * 2))
             else:
                 expanded.append((name, base_limit))
         return expanded
@@ -139,6 +143,7 @@ def run_capture(
     failed: list[str] = []
     created = 0
     created_by_source: dict[str, int] = {}
+    source_counts: dict[str, dict[str, int]] = {}
     blocked_counts: dict[str, int] = {}
     skipped: list[str] = []
     maintenance_failed: list[str] = []
@@ -165,8 +170,10 @@ def run_capture(
     if progress:
         progress({"event": "started", "total": len(steps), "market_ids": [p.id for p in packs]})
     for step in steps:
+        counts = source_counts.setdefault(step["source"], {"succeeded": 0, "failed": 0, "skipped": 0})
         where = "" if step["location"] == "Lima" else f" [{step['location']}]"
         if blocked_counts.get(step["source"], 0) >= 2:
+            counts["skipped"] += 1
             skipped.append(f"{step['source']}{where}: {step['query']}")
             if progress:
                 progress({"event": "step", "current": f"{step['source']} · {step['query']}{where}", "skipped": True})
@@ -177,6 +184,12 @@ def run_capture(
                                          search_timeout=step_timeout, market_ids=s["market_ids"],
                                          offset=s.get("offset", 0)), source=step["source"],
         )
+        if isinstance(stats, dict) and stats.get("skipped"):
+            # Fuente en cooldown (p. ej. LinkedIn 429): no es un exito vacio ni un fallo.
+            counts["skipped"] += 1
+            skipped.append(f"{step['source']}{where}: {step['query']}")
+        else:
+            counts["failed" if stats is None else "succeeded"] += 1
         if isinstance(stats, dict):
             created += int(stats.get("created", 0))
             created_by_source[step["source"]] = created_by_source.get(step["source"], 0) + int(stats.get("created", 0))
@@ -193,11 +206,11 @@ def run_capture(
     run_step("quality: check-applications", lambda: check_application_status(int(os.getenv("RADAR_LIVENESS_CHECK_LIMIT", DEFAULT_LIVENESS_LIMIT))))
     run_step("market: snapshot", capture_market_snapshot)
     run_step("backup: sqlite", backup_database)
-    source_failures = sum(1 for label in failed if not label.startswith(("quality:", "market:", "backup:")))
+    source_successes = sum(counts["succeeded"] for counts in source_counts.values())
     summary = {"steps": len(steps), "failed": failed, "created": created, "created_by_source": created_by_source,
-               "source_successes": len(steps) - source_failures - len(skipped),
+               "source_successes": source_successes, "source_counts": source_counts,
                "skipped": skipped, "maintenance_failed": maintenance_failed,
-               "status": "failed" if maintenance_failed or source_failures + len(skipped) == len(steps) else "partial" if failed or skipped else "success"}
+               "status": "failed" if maintenance_failed or not source_successes else "partial" if failed or skipped else "success"}
     if progress:
         progress({"event": "finished", **summary})
     log(f"SUMMARY: {len(failed)} step(s) failed: {', '.join(failed)}" if failed else "SUMMARY: all steps completed")

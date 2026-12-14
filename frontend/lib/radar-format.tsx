@@ -39,6 +39,8 @@ export const WORK_MODE_VALUES: Record<string, string> = {
   remote: "remote",
 };
 
+export const APPLIED_STATES = ["applied", "responded", "interview", "offer", "rejected", "ignored"];
+
 export const REASON_LABELS: Record<string, string> = {
   closed: "cerrada",
   not_interested: "sin interés",

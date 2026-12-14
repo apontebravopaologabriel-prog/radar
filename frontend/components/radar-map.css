@@ -43,7 +43,8 @@
 .radar-minimal .offer-scroll-title, .radar-minimal .offer-scroll-card strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; line-height: 16px; font-weight: 500; }
 .radar-minimal .offer-scroll-company, .radar-minimal .offer-scroll-location { font-size: 11px; color: #b5b5b5; }
 .radar-minimal .offer-scroll-actions .card-action { opacity: .55; }
-.radar-minimal .offer-scroll-card:hover .card-action, .radar-minimal .offer-scroll-card:focus-within .card-action { opacity: 1; }
+.radar-minimal .offer-scroll-card:hover .card-action, .radar-minimal .offer-scroll-card:focus-within .card-action,
+.radar-minimal .analysis-offers li:is(:hover, :focus-within, :has(.analysis-offer-open[aria-pressed="true"])) .card-action { opacity: 1; }
 .radar-minimal .job-card { height: 80px; margin-bottom: 4px; overflow: hidden; }
 .radar-minimal .job-list { overflow-anchor: none; }
 .radar-minimal .job-list-header span:first-child::before, .radar-minimal .job-list-header span:first-child::after { content: none; }

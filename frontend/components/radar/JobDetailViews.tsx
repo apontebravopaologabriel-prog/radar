@@ -2,7 +2,7 @@
 
 import JobFacts from "./JobFacts";
 import { memo } from "react";
-import { formatDate, formatSalary, renderMarkdown, sourceLabel, sourceName } from "../../lib/radar-format";
+import { APPLIED_STATES, formatDate, formatSalary, renderMarkdown, sourceLabel } from "../../lib/radar-format";
 import type { Job } from "../../types";
 import { startProcess } from "../../lib/processes-api";
 import { CompanyMapsLink, IconEyeOff, IconUndo } from "./JobCards";
@@ -89,6 +89,7 @@ export const MapJobPopover = memo(function MapJobPopover({
   statusBusy = false,
   onClose,
   onToggleDescription,
+  onToggleFavorite,
   onQuickHide,
   onMarkApplied,
   onRestore,
@@ -98,15 +99,27 @@ export const MapJobPopover = memo(function MapJobPopover({
   statusBusy?: boolean;
   onClose: () => void;
   onToggleDescription: (jobId: string) => void;
+  onToggleFavorite?: (job: Job) => void;
   onQuickHide?: (job: Job) => void;
   onMarkApplied?: (job: Job) => void;
   onRestore?: (job: Job) => void;
 }) {
+  const trackingStatus = selectedJob.user_application || "";
+  const registered = APPLIED_STATES.includes(trackingStatus);
+  const appliedLabel = trackingStatus === "applied" ? "Postulación registrada" : registered ? "Seguimiento registrado" : "Postulé";
   return (
     <>
       <article aria-label="Detalle de la oferta" className={`job-popover ${expandedDescriptionId === selectedJob.id ? "is-description-expanded" : ""}`}>
+        {onToggleFavorite && (
+          <button className="popover-applied-button popover-favorite-button" type="button" aria-label="Favorito" aria-pressed={selectedJob.is_favorite}
+            title={registered ? "Los favoritos son para ofertas pendientes" : selectedJob.is_favorite ? "Quitar de favoritos" : "Añadir a favoritos"}
+            disabled={statusBusy || registered} onClick={() => onToggleFavorite(selectedJob)}>
+            {selectedJob.is_favorite ? "★" : "☆"}
+          </button>
+        )}
         {onMarkApplied && (
-          <button className="popover-applied-button" type="button" aria-label="Postulé" title="Postulé" disabled={statusBusy} onClick={() => onMarkApplied(selectedJob)}>
+          <button className={`popover-applied-button${registered ? " is-registered" : ""}`} type="button" aria-label={appliedLabel}
+            title={registered ? appliedLabel : "Registrar que ya postulé"} disabled={statusBusy || registered} onClick={() => onMarkApplied(selectedJob)}>
             ✓
           </button>
         )}
@@ -116,7 +129,7 @@ export const MapJobPopover = memo(function MapJobPopover({
           </button>
         )}
         <button className="close-button" onClick={onClose} aria-label="Cerrar detalle" type="button">×</button>
-        <span className="job-area">{selectedJob.primary_area || "Sin área"}<span className="job-source"> · {sourceName(selectedJob.url)}</span></span>
+        <span className="job-area">{selectedJob.primary_area || "Sin área"}</span>
         <h3>{selectedJob.url ? <a className="job-popover-title" href={selectedJob.url} target="_blank" rel="noreferrer">{selectedJob.title}</a> : selectedJob.title}</h3>
         <p className="popover-company">
           {selectedJob.company || "Empresa no indicada"}

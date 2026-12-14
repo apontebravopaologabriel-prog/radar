@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from radar.paths import state_dir
+from radar.scheduled_capture import capture_lock
 from radar.settings import get_setting, set_setting
 
 DEFAULT_DAYS = 7
@@ -100,26 +101,29 @@ def _capture() -> None:
     global _running
     from radar.capture import run_capture
 
-    folder = state_dir()
     try:
-        folder.mkdir(parents=True, exist_ok=True)
-        with open(folder / "refresh.log", "a", encoding="utf-8") as handle:
-            def write_log(line: str) -> None:
-                handle.write(line + "\n")
-                handle.flush()
+        with capture_lock() as acquired:
+            if not acquired:
+                return  # Try on the next scheduler tick without recording a failed attempt.
+            try:
+                with (state_dir() / "refresh.log").open("a", encoding="utf-8") as handle:
+                    def write_log(line: str) -> None:
+                        handle.write(line + "\n")
+                        handle.flush()
 
-            result = run_capture(log=write_log)
-        state = result.get("status", "success") if isinstance(result, dict) else "failed"
-        set_setting("refresh_last_status", state)
-        if state in {"success", "partial"}:
-            set_setting("refresh_last_completed_at", datetime.now(UTC).isoformat(timespec="seconds"))
-        if state == "success":
-            set_setting("refresh_last_at", datetime.now(UTC).isoformat(timespec="seconds"))
-    except Exception:
-        log.exception("La captura programada falló")
-        set_setting("refresh_last_status", "failed")
+                    result = run_capture(log=write_log)
+                state = result.get("status", "success") if isinstance(result, dict) else "failed"
+                set_setting("refresh_last_status", state)
+                if state in {"success", "partial"}:
+                    set_setting("refresh_last_completed_at", datetime.now(UTC).isoformat(timespec="seconds"))
+                if state == "success":
+                    set_setting("refresh_last_at", datetime.now(UTC).isoformat(timespec="seconds"))
+            except Exception:
+                log.exception("La captura programada falló")
+                set_setting("refresh_last_status", "failed")
+            finally:
+                set_setting("refresh_last_attempt_at", datetime.now(UTC).isoformat(timespec="seconds"))
     finally:
-        set_setting("refresh_last_attempt_at", datetime.now(UTC).isoformat(timespec="seconds"))
         with _lock:
             _running = False
 

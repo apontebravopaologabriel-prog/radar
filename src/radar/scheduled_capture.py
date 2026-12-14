@@ -1,4 +1,4 @@
-"""Persist scheduled attempts across boots and serialize timer invocations."""
+"""Persist scheduled attempts across boots and share a lock with manual captures."""
 from __future__ import annotations
 
 import json

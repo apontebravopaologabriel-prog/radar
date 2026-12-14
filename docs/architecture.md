@@ -41,7 +41,7 @@ SQLite (source of truth)  +  local files next to it (cv_master.json, cv_imports/
 1. A source adapter (`sources/jobspy.py` for Indeed and LinkedIn, `sources/computrabajo.py` using native public HTTP (optional legacy MCP), or `importers.py` for CSV/JSON) returns raw offers.
 2. Stable portal URL/ID resolves existing identity first. `normalize.py` supplies a company/title/location
    fallback fingerprint; distinct source publications can receive a disambiguated identity anchor.
-3. `classify.py` assigns up to three areas, seniority and skills using the active career pack;
+3. `classify.py` assigns up to three areas, skills and seniority using the active career pack. Seniority is strict: intern only from an intern title, otherwise derived from explicitly stated years only (≤12 junior, 13–48 mid, >48 senior, unknown when unstated). `requirements.required_degree` / `required_years` extract the stated minimum degree (0 student … 3 titled) and years (months) from requirement clauses only, stored as `required_degree_min` / `required_years_min`; `radar repair-data` backfills them on existing rows;
    `taxonomy.py` assigns relevance (`core`, `adjacent`, `out_of_focus`).
 4. `enrichment.py` and `salary.py` extract sector, work mode, hours, schedule and salary, keeping the
    evidence and leaving `NULL` when nothing reliable is found.
@@ -65,7 +65,7 @@ SQLite (source of truth)  +  local files next to it (cv_master.json, cv_imports/
   `MapView.tsx` renders MapLibre (districts choropleth, clusters, radar radii); `LeafletMapView.tsx` is the
   automatic fallback when WebGL2 is missing. It draws bundled Lima/Callao district boundaries on a
   dark background without requesting external tiles. Detection happens before MapLibre is created.
-- `/ajustes`: settings page (career, profile, agent, access, data).
+- `/ajustes`: four sections for the factual CV, search, AI and backups. Internal chat and MCP share the AI section but work independently. The desktop always uses the lightweight graphite renderer; there is no appearance preference.
 - Map controls use opaque graphite surfaces. The district selector replaces the permanent ranking.
   Filters show market, search, area and period first, with advanced criteria collapsed. Loading is shown
   inside the tray while data is requested. The agent uses a floating window when pinning would leave
@@ -83,18 +83,17 @@ SQLite (source of truth)  +  local files next to it (cv_master.json, cv_imports/
   current lists). Tracking: `GET/PUT/DELETE /api/applications[/{job_id}]` (`DELETE` removes only your tracking record).
   `ProcessesView.tsx` puts actionable responses first, followed by `ApplicationsView.tsx` with eight recent submissions and searchable history. Both use one page scroll and share one application list. While visible, the page refreshes tracking roughly every second to pick up writes from external MCP clients. Responses, interviews and offers update the application and linked process in the same transaction. The pin records an interview. Returning a linked process to submissions sets its application status to applied and preserves the process data for future follow-up. The summary opens the earliest dated active commitment. Archived counts and lists the last seven Lima calendar days without deleting records. Search older archives through a paginated endpoint. The tracking snapshot uses daily counts from the full application history for its activity chart. Its application timestamps come from status events. Process closures keep their archive timestamp across edits, with a last-update fallback for legacy closures. Selecting a row shows the saved description and the same offer facts as the map, with the title linking to the original listing. The chat opens offers through the `radar:open-job` window event
   (`Markdown.tsx` -> `RadarClient.tsx`).
-  The map's `✓ Postulé` action records an application and removes its offer from active map listings without leaving the map. The personal screen tracks Postulé, Respondieron, Entrevista, Oferta and Cerradas; a process with a linked offer updates the same application status. Favorites represent interest before applying; archive is a separate reversible exclusion and needs no reason, and it wins over the star (a hidden favorite stays out of the active listings, the ★ branch and the `Comparing ★` selection). The desktop and the local agent command use the shared `applications-api.ts` client and types
+  The map's `✓ Postulé` action records an application and removes its offer from active map listings without leaving the map. The personal screen tracks Postulé, Respondieron, Entrevista, Oferta and Cerradas; a process with a linked offer updates the same application status. Favorites represent interest before applying; archive is a separate reversible exclusion and needs no reason, and it wins over the star (a hidden favorite stays out of the active listings and the ★ branch). The desktop and the local agent command use the shared `applications-api.ts` client and types
   generated from the tracking operations in FastAPI. Onboarding, Settings and the local `/refresh` command
   use `refresh-api.ts` for the in-app market refresh. Its generated status includes the current search,
-  completed and created counts, timestamps and errors. With the Python environment active, run
+  completed and created counts, timestamps, errors and per-source search outcomes. App refresh, the schedulers and the refresh CLI share a file lock. With the Python environment active, run
   `npm run api:generate` from `frontend/` after changing the contract. `npm run api:check` verifies it in CI.
 - MapLibre 6 loads its worker as a separate module: `frontend/scripts/copy-maplibre-worker.mjs` (the `prebuild` step)
   copies it to `public/maplibre/`, the API serves it at `/maplibre` and `MapView.tsx` calls `setWorkerUrl`. Without it the
   map stays blank ("Worker failed to load").
 
-Analysis reuses the map filter popover in place. Both views show a reset control beside Filters when the selection differs from the defaults. It preserves the active market and clears the geographic and offer selection. Charts open a popover aligned with the map’s bottom-left offer tray with a scrollable group picker, an upward resize handle and listings loaded on scroll. Offer selection reuses the map’s read-only detail content without changing views. The dashboard ranks tools and technologies by offer count and shows their share of the scoped offers. The competency drill-down groups languages and knowledge separately and can show a donut using total tool mentions. Market catalog overrides affect this presentation only. The drill-down picker includes soft and uncategorized skills. Offers without a district appear as a separate clickable coverage count. Salary columns show all currency and period groups in a responsive grid. Daily publications use a line chart, and work modality uses a donut with an interactive legend. Analysis refreshes for changes to the shared filter values, independently of map refresh events. Generic employer labels are omitted from company metrics while their jobs remain in the offer totals. Skill and
-work-mode selections can be applied to the shared scope explicitly. Compare uses a compact picker for up
-to four favorites or submissions. Consultas retains read-only SQL over the full database.
+Analysis reuses the map filter popover in place. Both views show a reset control beside Filters when the selection differs from the defaults. It preserves the active market and clears the geographic and offer selection. Charts open a popover aligned with the map’s bottom-left offer tray with a scrollable group picker, an upward resize handle and listings loaded on scroll. Offer selection reuses the map's detail and shared favorite, archive and submission actions without changing views. The breakdown tray also offers favorite, submission and archive buttons per row. Recording a submission reloads counts and the open breakdown, while keeping the offer detail visible with its recorded state. The dashboard ranks tools and technologies by offer count and shows their share of the scoped offers. The competency drill-down groups languages and knowledge separately and can show a donut using total tool mentions. Market catalog overrides affect this presentation only. The drill-down picker includes soft and uncategorized skills. Offers without a district appear as a separate clickable coverage count. Salary columns show all currency and period groups in a responsive grid. Daily publications use a line chart, and work modality uses a donut with an interactive legend. Analysis refreshes for changes to the shared filter values, independently of map refresh events. Generic employer labels are omitted from company metrics while their jobs remain in the offer totals. Skill and
+work-mode selections can be applied to the shared scope explicitly. The panel shows stated-minimum education and experience-year buckets (0–1, 2, 3–4, 5+) instead of title-based seniority; portal share keeps its panel at the end. Consultas retains read-only SQL over the full database.
 
 ### Performance budget
 
@@ -113,8 +112,7 @@ to four favorites or submissions. Consultas retains read-only SQL over the full 
   trimmed per item; older turns keep only an excerpt.
 - Write tools are never executed inside the loop. They come back as `pending` and the user approves them at
   `/api/chat/confirm`. In plan and read-only modes the server does not offer them at all.
-- The system prompt is: operational rules (`SYSTEM_PROMPT` in `agent/loop.py`) + persona (`agent/soul.md`) +
-  user name and CV headline + memory notes + optional stale-classification notice + plan-mode block.
+- The system prompt holds operational rules (`SYSTEM_PROMPT` in `agent/loop.py`), the persona (`agent/soul.md`), and an optional plan-mode block. Navigation and minimal personal context are separate, delimited user-turn data.
 - The UI sends an explicit screen context each turn (view, map mode, district, radius, filters, open offer,
   counts) as navigation data, never as instructions. The user chooses how much is sent (off, selection, full).
 
@@ -136,8 +134,8 @@ to four favorites or submissions. Consultas retains read-only SQL over the full 
   separate; dates use Lima calendar days with zero-filled publication series. Saved browser views store relative
   filters, not snapshots. The optional SQL editor uses `/api/analytics/query` (read-only, full database); its queries
   deliberately do not inherit the map scope. `/api/analytics/schema` describes the tables.
-- The Analysis comparison tab selects up to four starred or submitted offers. `/api/cv/targets` supplies deterministic requirements and factual evidence; matrix cells expose the reason and quoted job text on click. The company research action only drafts a question for the optional agent, which can use existing local Radar tools; it does not fetch external company information.
-- Mi CV is secondary, accessed through Settings (`/radar?view=cvs`). It edits factual trajectory data (`cv_master.json`) through `/api/me/cv*`; comparison lives in Analysis (`/api/cv/targets`). The factual CV and immutable imported sources (`cv_imports/`) live beside the
+- Matching evidence is available through agent tools (`get_job_details`, interview dossier), independently of Analysis.
+- Mi CV is secondary, accessed through Settings (`/radar?view=cvs`). It edits factual trajectory data (`cv_master.json`) through `/api/me/cv*`. The factual CV and immutable imported sources (`cv_imports/`) live beside the
   database outside Git. See [cv.md](cv.md).
 
 ## Boundaries with other systems
@@ -184,8 +182,8 @@ Map tray titles use a single ellipsized line (full title in the detail and nativ
 
 Schema version 4 adds `processes` independently of `applications`. Before an existing database is upgraded a backup is created. Existing interview/offer rows are copied once, retaining their source ID; unique job/source indexes prevent duplicates, and subsequent history edits never overwrite a process. Legacy APIs/tools keep their meaning. Main inbox queries and the Today feed exclude linked processes regardless of stage. Favorites and direct job reads retain access.
 
-Prepared files and starred-offer comparisons live in Mi CV; the detail also exposes prepared files. Package loading errors do not block Processes. No CV export or portal link implicitly records submission or creates a process.
+The offer detail exposes prepared files. Package loading errors do not block Processes. No CV export or portal link implicitly records submission or creates a process.
 
-Salary filtering accepts optional min_salary/max_salary in job/map APIs and market skills. Published salary bands overlap the requested band; one-sided values work, and unknown salaries are excluded only when a bound is present. Amounts retain the existing source currency semantics (no conversion). Invalid/reversed ranges return 422 and show a local UI explanation. The query context carries both bounds to agent queries.
+Salary filtering accepts optional `min_salary` / `max_salary` bounds in monthly PEN across listings, the map, market skills and analysis. With a bound set, only PEN salary bands stated as monthly or with no stated period (treated as monthly for filtering) that overlap the request are included; other currencies and explicit non-monthly periods are excluded and never converted. The salary dashboard still groups by the stated period. Invalid/reversed ranges return 422 and show a local UI explanation. The query context carries both bounds to agent queries.
 
 Map filter controls are bottom-right; their popup opens above the trigger. Districts/Radar tabs retain independent top-right space. The Radar panel reserves the same bottom trigger clearance. This avoids active-filter badge width colliding with the map-mode tabs.

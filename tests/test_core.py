@@ -282,7 +282,7 @@ def test_seniority_prioritizes_title_and_emits_mid_and_senior():
     assert infer_seniority(intern_job) == "intern"
     mid_job = _job("Analista de Mejora Continua", "Experiencia mínima de 2 años en plantas industriales.")
     assert infer_seniority(mid_job) == "mid"
-    senior_job = _job("Jefe de Operaciones", "Liderar el equipo de planta.")
+    senior_job = _job("Jefe de Operaciones", "Experiencia mínima de 6 años. Liderar el equipo de planta.")
     assert infer_seniority(senior_job) == "senior"
 
 

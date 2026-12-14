@@ -52,7 +52,7 @@
 .m-app textarea:focus-visible { outline: 1px solid var(--accent); outline-offset: 0; }
 .m-app label.m-check input[type="checkbox"] { display: inline-block; width: 14px; height: 14px; min-height: 0; margin: 0 8px 0 0; padding: 0; flex: none; accent-color: var(--accent); }
 .m-app label.m-check { display: flex; align-items: center; margin-top: 10px; color: var(--ink); font-size: 12px; }
-.m-app input:not([type="range"]):not([hidden]):not(.rs-search), .m-app select { display: block; width: 100%; min-height: 28px; margin-top: 2px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 0; background: var(--bg); color: var(--ink); font: inherit; font-size: 12px; }
+.m-app input:not([type="range"]):not([type="checkbox"]):not([hidden]):not(.rs-search), .m-app select { display: block; width: 100%; min-height: 28px; margin-top: 2px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 0; background: var(--bg); color: var(--ink); font: inherit; font-size: 12px; }
 .m-app ::placeholder { color: var(--dim); }
 .m-app select { margin-top: 10px; }
 .m-app input:focus-visible, .m-app select:focus-visible, .m-app button:focus-visible, .m-app a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -249,9 +249,7 @@
 .cfg-picker { border-color: var(--brand); }
 .cfg-picker-title { color: var(--brand); }
 .term-confirm .m-actions button:hover { border-color: var(--auto); color: var(--auto); }
-/* Modos en el pie: manual (tenue), auto (violeta), plan (verde azulado); solo lectura en ámbar. */
-.term-mode-manual { color: var(--muted); }
-.term-mode-auto { color: var(--auto); }
+/* Pie del agente: indicador de plan y solo lectura en ámbar. */
 .term-mode-plan { color: var(--plan); }
 .term-readonly { color: var(--warn); }
 .term-footer .term-mode { font-weight: 700; }

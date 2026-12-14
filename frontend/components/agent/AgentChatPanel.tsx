@@ -202,7 +202,7 @@ export default function AgentChatPanel({ chat, onSettings, dock, onClose }: { ch
   const bottom = useRef<HTMLDivElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
-  const { lines, pending, busy, deciding, settings, needsSetup, send, decide, decideAll, stop, reset, addLocal, refreshSettings, open, remove, list, compact, usage, turn, title, rename: renameChat, planMode, setPlanMode, autoMode, setAutoMode, planReady, setPlanReady, approvePlan, contextMode, setContextMode, rewind } = chat;
+  const { lines, pending, busy, deciding, settings, needsSetup, send, decide, decideAll, stop, reset, addLocal, refreshSettings, open, remove, list, compact, usage, turn, title, rename: renameChat, planMode, setPlanMode, planReady, setPlanReady, approvePlan, contextMode, setContextMode, rewind } = chat;
   const matches = menuOpen ? matchCommands(input) : [];
   useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [lines, pending, busy]);
   useEffect(() => { setMenuIndex(0); setMenuOpen(true); }, [input]);
@@ -240,9 +240,8 @@ export default function AgentChatPanel({ chat, onSettings, dock, onClose }: { ch
       if (target === promptRef.current && input !== "") return;
       const key = event.key.toLowerCase();
       if (pending.length) {
-        if (["y", "1"].includes(key)) { event.preventDefault(); void decide(pending[0], true, false); return; }
-        if (key === "2") { event.preventDefault(); void decide(pending[0], true, true); return; }
-        if (["n", "3"].includes(key)) { event.preventDefault(); void decide(pending[0], false, false); return; }
+        if (["y", "1"].includes(key)) { event.preventDefault(); void decide(pending[0], true); return; }
+        if (["n", "3"].includes(key)) { event.preventDefault(); void decide(pending[0], false); return; }
         if (key === "a" && pending.length > 1) { event.preventDefault(); void decideAll(true); return; }
       } else if (planReady && !busy) {
         if (key === "1") { event.preventDefault(); void approvePlan(); return; }
@@ -324,13 +323,6 @@ export default function AgentChatPanel({ chat, onSettings, dock, onClose }: { ch
     }
     search.current = null;
   };
-  /** Shift+Tab: manual → auto → plan → manual. Solo cambia el indicador del pie; no escribe nada en el chat. */
-  const cycleMode = () => {
-    if (planMode) { setPlanMode(false); setPlanReady(false); }
-    else if (autoMode) setPlanMode(true);
-    else setAutoMode(true);
-  };
-
   const onInput = (value: string, caret: number) => {
     setInput(value);
     const match = /(^|\s)@([^\s@]{0,40})$/.exec(value.slice(0, caret));
@@ -433,12 +425,12 @@ export default function AgentChatPanel({ chat, onSettings, dock, onClose }: { ch
       void submit(input); return;
     }
     if (event.key === "Escape" && busy) { event.preventDefault(); stop(); return; }
-    if (input === "" && pending.length && !deciding && ["y", "n", "1", "2", "3", "a"].includes(event.key.toLowerCase())) {
+    if (input === "" && pending.length && !deciding && ["y", "n", "1", "3", "a"].includes(event.key.toLowerCase())) {
       const k = event.key.toLowerCase();
       if (k === "a" && pending.length > 1) { event.preventDefault(); void decideAll(true); return; }
       if (k !== "a") {
         event.preventDefault();
-        void decide(pending[0], k !== "n" && k !== "3", k === "2"); return;
+        void decide(pending[0], k !== "n" && k !== "3"); return;
       }
     }
     if (input === "" && planReady && !pending.length && (event.key === "1" || event.key === "2")) {
@@ -447,7 +439,6 @@ export default function AgentChatPanel({ chat, onSettings, dock, onClose }: { ch
       return;
     }
     if (input === "" && event.key === "?") { event.preventDefault(); setPanel({ title: "atajos", text: SHORTCUTS }); return; }
-    if (event.key === "Tab" && event.shiftKey) { event.preventDefault(); cycleMode(); return; }
     if (event.ctrlKey && event.key.toLowerCase() === "o") { event.preventDefault(); setExpandTools((v) => !v); return; }
     if (event.ctrlKey && event.key.toLowerCase() === "k") { event.preventDefault(); setContextMode(contextMode === "off" ? "selection" : contextMode === "selection" ? "full" : "off"); return; }
     if (event.ctrlKey && event.key.toLowerCase() === "r") { event.preventDefault(); searchHistory(); return; }
@@ -527,9 +518,6 @@ export default function AgentChatPanel({ chat, onSettings, dock, onClose }: { ch
               <div className="m-actions">
                 <button type="button" disabled={Boolean(deciding)} onClick={() => void decide(action, true)}>
                   {isDecidingThis ? "Ejecutando…" : "[1] Sí"}
-                </button>
-                <button type="button" disabled={Boolean(deciding)} onClick={() => void decide(action, true, true)}>
-                  [2] Sí, y no preguntar más esta sesión
                 </button>
                 <button type="button" disabled={Boolean(deciding)} onClick={() => void decide(action, false)}>
                   [3] No
@@ -675,7 +663,7 @@ export default function AgentChatPanel({ chat, onSettings, dock, onClose }: { ch
       {notice && <div className="term-notice" role="status"><Markdown text={notice} /></div>}
       <div className="term-footer">
         <span>
-          <span className={`term-mode term-mode-${planMode ? "plan" : autoMode ? "auto" : "manual"}`}>{planMode ? "plan mode on" : autoMode ? "auto mode on" : "manual mode on"}</span>
+          {planMode && <span className="term-mode term-mode-plan">Plan · sin escrituras</span>}
           <span className="term-dim"> (shift+tab)</span>
           {settings?.read_only ? <span className="term-readonly"> · read-only (/readonly off)</span> : null}
           {contextMode === "off" ? <span className="term-dim"> · no context</span> : contextMode === "full" ? <span className="term-dim"> · full context</span> : null}

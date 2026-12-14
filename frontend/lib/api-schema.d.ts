@@ -608,10 +608,14 @@ export interface components {
             companies: components["schemas"]["Breakdown"][];
             /** Districts */
             districts: components["schemas"]["Breakdown"][];
+            /** Educations */
+            educations: components["schemas"]["Breakdown"][];
             /** Employers */
             employers: number;
             /** End Date */
             end_date: string;
+            /** Experience Years */
+            experience_years: components["schemas"]["Breakdown"][];
             /** Publications */
             publications: components["schemas"]["Breakdown"][];
             /** Salaries */
@@ -711,6 +715,15 @@ export interface components {
             /** Places */
             places?: string[];
         };
+        /** RefreshSourceCounts */
+        RefreshSourceCounts: {
+            /** Failed */
+            failed: number;
+            /** Skipped */
+            skipped: number;
+            /** Succeeded */
+            succeeded: number;
+        };
         /** RefreshStatus */
         RefreshStatus: {
             /** Created */
@@ -732,6 +745,10 @@ export interface components {
             mode?: string;
             /** Running */
             running: boolean;
+            /** Source Counts */
+            source_counts?: {
+                [key: string]: components["schemas"]["RefreshSourceCounts"];
+            };
             /** Started At */
             started_at: number | null;
             /**
@@ -896,7 +913,7 @@ export interface operations {
         parameters: {
             query?: {
                 area?: string | null;
-                dimension?: ("area" | "skill" | "seniority" | "work_mode" | "district" | "company" | "source" | "publication" | "salary") | null;
+                dimension?: ("area" | "skill" | "seniority" | "work_mode" | "district" | "company" | "source" | "publication" | "salary" | "education" | "experience_years") | null;
                 district?: string | null;
                 empty?: boolean;
                 geo_scope?: "lima_callao" | null;

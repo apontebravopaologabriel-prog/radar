@@ -19,6 +19,7 @@ from radar.agent.loop import (
     consume_pending_proposal,
     context_window,
     execute_tool,
+    month_metrics,
     month_usage,
     monthly_cap,
     read_only,
@@ -53,6 +54,7 @@ def _agent_settings() -> dict[str, Any]:
         "autocompact_pct": autocompact_pct(),
         "monthly_token_cap": monthly_cap(),
         "tokens_used_this_month": month_usage(),
+        "usage_metrics": month_metrics(),
         "providers": {k: v for k, v in PROVIDERS.items()},
     }
 
@@ -261,25 +263,19 @@ class ConfirmRequest(BaseModel):
 
 @router.post("/chat/confirm")
 def confirm(payload: ConfirmRequest) -> dict[str, Any]:
-    """Ejecuta (o rechaza) una escritura propuesta por el agente. Vincula nombre y argumentos si existe propuesta registrada."""
+    """Consume a matching proposal before approving or rejecting a write."""
     if not agent_enabled():
         raise HTTPException(status_code=403, detail="agent_disabled")
-    stored = consume_pending_proposal(payload.tool_call_id)
-    if stored is not None:
-        stored_name, stored_args = stored
-        if stored_name != payload.name or stored_args != payload.arguments:
-            raise HTTPException(status_code=422, detail="La propuesta no coincide con la acción registrada")
-        tool_name, tool_args = stored_name, stored_args
-    else:
-        tool_name, tool_args = payload.name, payload.arguments
-    entry = tools.REGISTRY.get(tool_name)
+    entry = tools.REGISTRY.get(payload.name)
     if entry is None or not entry.chat or not entry.write or read_only():
         raise HTTPException(status_code=422, detail="Herramienta no confirmable")
+    if not consume_pending_proposal(payload.tool_call_id, payload.name, payload.arguments):
+        raise HTTPException(status_code=422, detail="La propuesta no existe, no coincide, caducó o ya fue resuelta.")
     if not payload.approve:
         result: Any = {"cancelado_por_el_usuario": True}
     else:
         try:
-            result = execute_tool(tool_name, tool_args)
+            result = execute_tool(payload.name, payload.arguments)
         except Exception as exc:  # noqa: BLE001
             result = {"error": str(exc)[:500]}
     from radar.agent.loop import wrap_untrusted

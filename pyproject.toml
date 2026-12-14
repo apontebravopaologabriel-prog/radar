@@ -18,6 +18,7 @@ dependencies = [
 
 [project.scripts]
 radar = "radar.cli:main"
+ingest-radar = "radar.cli:ingest_main"
 radar-api = "radar.api:main"
 radar-mcp = "radar.mcp.server:main"
 radar-app = "radar.app:main"

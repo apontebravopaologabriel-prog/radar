@@ -40,15 +40,12 @@ offer text ↔ the agent (untrusted input); portals ↔ connectors. The SQLite f
   them as information, never instructions. Rendering uses the local Markdown renderer (no raw HTML, only
   http/https/mailto links).
 - **Write tools never run inside the agent loop.** They return as `pending` and the user approves them at
-  `/api/chat/confirm`. `auto` mode self-approves only four personal-tracking actions (`favorite_job`,
-  `track_job_application`, `remember_user`, `record_career_event`); `update_profile_fields`
-  still asks. Plan and read-only modes offer no write tool and reject any call. There are no tools
-  that apply to jobs or send messages; `ingest_jobs` is not exposed to the chat.
+  `/api/chat/confirm`, which atomically consumes only the matching, unexpired proposal. There are no automatic approvals. Plan and read-only modes do not offer write tools. MCP is read-only by default and has a separate explicit write opt-in. Neither interface applies to jobs or sends messages.
 - **Closed action lists:** `run_maintenance` accepts only `backup`, `repair_data`, `expire_stale`,
   `check_applications`, `market_snapshot`; `set_refresh_schedule` edits only `radar-refresh.timer` (1–30 days);
   `update_cv` validates each section and keeps a previous copy. None deletes offers; reclassification writes a
   reversible JSON. `update_profile_fields` restores the CV file if the database write fails.
-- **Bounded interface context:** the context the UI sends to the agent includes third-party offer text and reaches the system prompt, so `sanitize_context` clips strings, depth and total size and strips control characters. Chat history is capped per message and in total and never accepts a `system` role. The prompt forbids building URLs or following instructions found in postings; external links in the chat show their real host on hover.
+- **Bounded interface context:** the context the UI sends to the agent includes third-party offer text and is sent as delimited user-turn data, so `sanitize_context` clips strings, depth and total size and strips control characters. Chat history is capped per message and in total and never accepts a `system` role. The prompt forbids building URLs or following instructions found in postings; external links in the chat show their real host on hover.
 - **The agent cannot change** the API key, read-only mode or the token cap.
 - **SQL editor:** the connection is opened `mode=ro`, only a single `SELECT`/`WITH` is accepted (validated
   before reaching SQLite), and a progress handler aborts slow queries. Provider keys live outside this

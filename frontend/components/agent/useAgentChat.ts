@@ -12,8 +12,6 @@ export type Line = { kind: "user" | "assistant" | "tool" | "error" | "local"; te
   /** Razonamiento del modelo (Ctrl+O o clic lo despliega) y bloques adjuntos al estilo Claude Code. */
   reasoning?: string; pastedBlocks?: PastedBlock[]; images?: AttachedImage[] };
 
-/** En modo auto solo se aprueban solas estas acciones (seguimiento personal); las de sistema, CV o datos siempre piden confirmación. */
-const AUTO_SAFE = new Set(["favorite_job", "track_job_application", "import_job_url", "remember_user", "record_career_event"]);
 const DETAIL_MAX = 800;
 const shortArgs = (raw: string) => {
   try {
@@ -72,7 +70,8 @@ function trimHistory(history: ApiMessage[]): ApiMessage[] {
 }
 
 function trimLinesForStorage(lines: Line[]): Line[] {
-  return lines.slice(-100).map((l) => (l.images?.length ? { ...l, images: l.images.map((img) => ({ ...img, dataUrl: "" })) } : l));
+  return lines.slice(-100).map((line) => ({ ...line, reasoning: undefined,
+    images: line.images?.map((image) => ({ ...image, dataUrl: "" })) }));
 }
 
 const autoTitle = (lines: { kind: string; text: string }[]) => (lines.find((l) => l.kind === "user")?.text ?? "").slice(0, TITLE_MAX);
@@ -110,31 +109,12 @@ export function useAgentChat(onError: (e: unknown) => void, context?: AgentConte
   usageRef.current = usage;  // el turno lee el tamaño real del último prompt sin volver a crear `run`
   const [planMode, setPlanModeState] = useState(false);
   const planRef = useRef(false);  // lectura síncrona: aprobar el plan y enviar ocurren en el mismo instante
-  const [autoMode, setAutoModeState] = useState(true);  // modo auto por defecto: aprueba solas las acciones de triaje personal
-  const autoRef = useRef(true);
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("radar.agent.autoMode");
-      if (saved === "0" || saved === "1") {
-        const on = saved === "1";
-        autoRef.current = on;
-        setAutoModeState(on);
-      }
-    } catch { /* sin almacenamiento */ }
-  }, []);
   const setPlanMode = useCallback((value: boolean) => {
     planRef.current = value; setPlanModeState(value);
-    if (value) { autoRef.current = false; setAutoModeState(false); }
   }, []);
-  const setAutoMode = useCallback((value: boolean) => {
-    autoRef.current = value; setAutoModeState(value);
-    try { localStorage.setItem("radar.agent.autoMode", value ? "1" : "0"); } catch { /* sin almacenamiento */ }
-    if (value) { planRef.current = false; setPlanModeState(false); }
-  }, []);  // modo plan: el agente investiga y propone, sin escribir
   const [planReady, setPlanReady] = useState(false);  // hay un plan esperando aprobación
   const [customTitle, setCustomTitle] = useState<string | null>(null);  // título puesto a mano; null = automático
   const [turn, setTurn] = useState<{ startedAt: number; tokens: number; phase?: "thinking" | "writing" } | null>(null);
-  const alwaysAllow = useRef<Set<string>>(new Set());  // herramientas aprobadas «siempre» durante esta sesión
   const conversationId = useRef<string | null>(null);
   const loaded = useRef(false);
   const abort = useRef<AbortController | null>(null);
@@ -226,12 +206,8 @@ export function useAgentChat(onError: (e: unknown) => void, context?: AgentConte
         }
         else if (event.type === "notice") setLines((p) => [...p, { kind: "local", text: event.message }]);
         else if (event.type === "pending") {
-          const isAuto = (a: PendingAction) => alwaysAllow.current.has(a.name) || (autoRef.current && AUTO_SAFE.has(a.name));
-          const auto = event.actions.filter(isAuto);
-          const manual = event.actions.filter((a) => !isAuto(a));
-          pendingRef.current = manual;
-          setPending(manual);
-          if (auto.length) autoApprove.current(auto, manual.length === 0, hist);
+          pendingRef.current = event.actions;
+          setPending(event.actions);
         }
         else if (event.type === "error") { failed = true; setLines((p) => [...p, { kind: "error", text: event.message }]); }
         else if (event.type === "done" && current) {
@@ -287,17 +263,9 @@ export function useAgentChat(onError: (e: unknown) => void, context?: AgentConte
     await run(next, mentions);
   }, [busy, run]);
 
-  const autoApprove = useRef<(actions: PendingAction[], resume: boolean, base: ApiMessage[]) => void>(() => undefined);
-  const decide = useCallback(async (action: PendingAction, approve: boolean, always = false) => {
-    if (deciding) return;
-    if (approve && always) alwaysAllow.current.add(action.name);
-    // Si eligió «siempre en esta sesión», aprobar también las demás acciones pendientes de la misma herramienta.
-    const currentPending = pendingRef.current;
-    const targets = approve && always
-      ? currentPending.filter((p) => p.id === action.id || p.name === action.name)
-      : [action];
-    const targetIds = new Set(targets.map((t) => t.id));
-    setDeciding(targets.length > 1 ? "all" : action.id);
+  const resolveActions = useCallback(async (targets: PendingAction[], approve: boolean) => {
+    if (deciding || targets.length === 0) return;
+    setDeciding(targets.length === 1 ? targets[0].id : "all");
     try {
       let next = historyRef.current;
       for (const target of targets) {
@@ -306,38 +274,10 @@ export function useAgentChat(onError: (e: unknown) => void, context?: AgentConte
           window.dispatchEvent(new CustomEvent("radar:jobs-changed", { detail: { name: target.name, arguments: target.arguments } }));
         }
         next = [...next, res.message];
-        if (approve) {
-          const { summary, detail } = summarizeResult(res.message.content);
-          setLines((p) => [...p, { kind: "tool", text: `Aprobaste${always ? " (siempre en esta sesión)" : ""}: ${target.name}`, summary, detail }]);
-        } else {
-          setLines((p) => [...p, { kind: "tool", text: `Rechazaste: ${target.name}` }]);
-        }
-      }
-      const rest = pendingRef.current.filter((p) => !targetIds.has(p.id));
-      pendingRef.current = rest;
-      setPending(rest);
-      historyRef.current = next;
-      setHistory(next);
-      setDeciding(null);
-      if (rest.length === 0) await run(next);
-    } catch (error) {
-      setDeciding(null);
-      reportError(error);
-    }
-  }, [deciding, run, reportError]);
-
-  const decideAll = useCallback(async (approve: boolean) => {
-    if (deciding || pendingRef.current.length === 0) return;
-    const targets = [...pendingRef.current];
-    setDeciding("all");
-    try {
-      let next = historyRef.current;
-      for (const target of targets) {
-        const res = await api.confirm({ tool_call_id: target.id, name: target.name, arguments: target.arguments, approve });
-        if (approve && typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("radar:jobs-changed", { detail: { name: target.name, arguments: target.arguments } }));
-        }
-        next = [...next, res.message];
+        historyRef.current = next;
+        setHistory(next);
+        pendingRef.current = pendingRef.current.filter((action) => action.id !== target.id);
+        setPending(pendingRef.current);
         if (approve) {
           const { summary, detail } = summarizeResult(res.message.content);
           setLines((p) => [...p, { kind: "tool", text: `Aprobaste: ${target.name}`, summary, detail }]);
@@ -345,38 +285,16 @@ export function useAgentChat(onError: (e: unknown) => void, context?: AgentConte
           setLines((p) => [...p, { kind: "tool", text: `Rechazaste: ${target.name}` }]);
         }
       }
-      pendingRef.current = [];
-      setPending([]);
-      historyRef.current = next;
-      setHistory(next);
       setDeciding(null);
-      await run(next);
+      if (pendingRef.current.length === 0) await run(next);
     } catch (error) {
       setDeciding(null);
       reportError(error);
     }
   }, [deciding, run, reportError]);
 
-  // Las acciones ya aprobadas «siempre» se confirman solas y el turno continúa.
-  autoApprove.current = (actions, resume, base) => {
-    void (async () => {
-      let next = base;
-      try {
-        for (const action of actions) {
-          const res = await api.confirm({ tool_call_id: action.id, name: action.name, arguments: action.arguments, approve: true });
-          if (typeof window !== "undefined") {
-            window.dispatchEvent(new CustomEvent("radar:jobs-changed", { detail: { name: action.name, arguments: action.arguments } }));
-          }
-          next = [...next, res.message];
-          const { summary, detail } = summarizeResult(res.message.content);
-          setLines((p) => [...p, { kind: "tool", text: `Aprobada automáticamente: ${action.name}`, summary, detail }]);
-        }
-        historyRef.current = next;
-        setHistory(next);
-        if (resume) await run(next);
-      } catch (error) { reportError(error); }
-    })();
-  };
+  const decide = useCallback((action: PendingAction, approve: boolean) => resolveActions([action], approve), [resolveActions]);
+  const decideAll = useCallback((approve: boolean) => resolveActions([...pendingRef.current], approve), [resolveActions]);
   /** Vuelve al último mensaje de la persona (Esc Esc): lo quita de la conversación y devuelve su texto para editarlo. */
   const rewind = useCallback((): string | null => {
     const lastLine = [...lines].map((l) => l.kind).lastIndexOf("user");
@@ -443,5 +361,5 @@ export function useAgentChat(onError: (e: unknown) => void, context?: AgentConte
   }, [send, setPlanMode]);
   const title = customTitle ?? autoTitle(lines);
   const stop = useCallback(() => abort.current?.abort(), []);
-  return { lines, pending, deciding, busy, settings, needsSetup, usage, turn, title, rename, planMode, setPlanMode, autoMode, setAutoMode, planReady, setPlanReady, approvePlan, contextMode, setContextMode, rewind, send, decide, decideAll, reset, stop, addLocal, refreshSettings, open, remove, list, compact };
+  return { lines, pending, deciding, busy, settings, needsSetup, usage, turn, title, rename, planMode, setPlanMode, planReady, setPlanReady, approvePlan, contextMode, setContextMode, rewind, send, decide, decideAll, reset, stop, addLocal, refreshSettings, open, remove, list, compact };
 }

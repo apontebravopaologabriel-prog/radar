@@ -15,11 +15,9 @@ import unicodedata
 from datetime import UTC, date, datetime
 from typing import Any
 
-from radar import careers, insights
+from radar import careers
 from radar.cv import store as cv_store
 from radar.db.database import connection
-from radar.db.queries import get_profile
-from radar.geolocation import infer_location
 
 _ALIASES = {
     "power bi": ["power bi", "powerbi"],
@@ -228,92 +226,3 @@ def readiness(items: list[dict[str, Any]], description: str = "") -> dict[str, A
         "blockers": sum(1 for i in items if i.get("blocker") and i["status"] == "falta"),
         "low_data": sum(not i.get("uncertain") for i in items) < 3 or len(description) < 300,
     }
-
-
-def selected_job_ids(limit: int = 50) -> list[str]:
-    """Objetivos = ofertas activas marcadas con estrella; una oferta oculta deja de ser objetivo."""
-    with connection() as conn:
-        rows = conn.execute(
-            """SELECT f.job_id FROM job_user_favorites f JOIN jobs j ON j.id = f.job_id
-               WHERE j.is_active = 1
-                 AND NOT EXISTS (SELECT 1 FROM job_user_status jus
-                                 WHERE jus.job_id = f.job_id AND jus.status = 'hidden')
-               ORDER BY f.created_at DESC LIMIT %s""",
-            (max(1, min(limit, 100)),),
-        ).fetchall()
-    return [row[0] for row in rows]
-
-
-def _km_from_home(location: str | None, profile: dict[str, Any]) -> float | None:
-    home, place = infer_location(profile.get("home_district")), infer_location(location)
-    if home and place and place.precision == "district":
-        return cv_store.distance_km(home, place)
-    return None
-
-
-def soft_skills(job_id: str) -> list[str]:
-    """Habilidades blandas mencionadas por la oferta; se listan pero no puntúan."""
-    with connection() as conn:
-        rows = conn.execute(
-            """SELECT s.name FROM job_skills k JOIN skills s ON s.id = k.skill_id
-               WHERE k.job_id = %s AND s.skill_type = 'soft' ORDER BY s.name""",
-            (job_id,),
-        ).fetchall()
-    return [row[0] for row in rows]
-
-
-def combined_target(job_id: str, profile: dict[str, Any] | None = None) -> dict[str, Any] | None:
-    """Oferta + brecha base + enriquecimiento opcional del agente, con la brecha base como autoridad."""
-    profile = profile if profile is not None else (cv_store.load_profile() or {})
-    job = cv_store._job_context(job_id)
-    if job is None:
-        return None
-    items = baseline(job_id, profile)
-    return {
-        "id": job_id, "job_id": job_id, "title": job["title"], "company": job["company"],
-        "location": {"job": job["location"], "home": profile.get("home_district"),
-                     "km_from_home": _km_from_home(job["location"], profile)},
-        "baseline": items, "soft_skills": soft_skills(job_id), "readiness": readiness(items, job.get("description") or ""),
-        "has_enrichment": False, "hypothetical": True,
-        "aviso": None,
-        "sections": {}, "gaps": [],
-    }
-
-
-def read_of(fit: float | None, percent: int | None, low_data: bool) -> str | None:
-    """Frase que reconcilia las dos cifras: encaje (preferencias) y cercanía (evidencia en tu CV)."""
-    if fit is None or percent is None or low_data:
-        return None
-    if fit >= 60 and percent < 50:
-        return "Encaja con lo que buscas, pero te falta evidencia: buen candidato para cerrar brechas."
-    if fit < 45 and percent >= 60:
-        return "Tu CV aporta evidencia, aunque la coincidencia respaldada es baja."
-    if fit >= 60 and percent >= 60:
-        return "La oferta tiene coincidencias y evidencia en tu CV; revisa los requisitos pendientes antes de postular."
-    return None
-
-
-def ranked_selection() -> list[dict[str, Any]]:
-    """Todos los objetivos, del más al menos alcanzable, sin el cuerpo del candidato ideal."""
-    profile = cv_store.load_profile() or {}
-    account = get_profile()
-    profile_id = account["id"] if account else None
-    ranked = []
-    for job_id in selected_job_ids():
-        target = combined_target(job_id, profile)
-        if target:
-            item = {k: target[k] for k in ("id", "title", "company", "location", "readiness", "has_enrichment")}
-            fit = insights._fit(job_id, profile_id) if profile_id else None
-            evidence = fit.get("assessment", {}) if fit and not fit.get("stale") else {}
-            item["fit_total"] = fit["total"] if evidence else None
-            item["fit_coverage"] = evidence.get("coverage")
-            item["fit_upper_bound"] = evidence.get("upper_bound")
-            readiness_ = item["readiness"]
-            item["read"] = read_of(item["fit_total"], readiness_["percent"], readiness_["low_data"])
-            if (item["fit_coverage"] or 0) < 60:
-                item["read"] = "Datos insuficientes para estimar el encaje con confianza."
-            ranked.append(item)
-    # Con datos suficientes primero, luego sin bloqueadores, luego por cercanía.
-    ranked.sort(key=lambda t: (t["readiness"]["low_data"], t["readiness"]["blockers"],
-                               -(t["readiness"]["percent"] or 0)))
-    return ranked

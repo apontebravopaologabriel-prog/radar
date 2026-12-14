@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Career } from "../../lib/desktop-api";
 import { fetchRefreshStatus, startRefresh, type RefreshState } from "../../lib/refresh-api";
 
+const SOURCE_LABELS: Record<string, string> = { jobspy: "JobSpy", indeed: "Indeed", linkedin: "LinkedIn", computrabajo: "Computrabajo", bumeran: "Bumeran", empleos: "Empleos Perú" };
+
 /** Botón "Actualizar mercado ahora" con progreso; la captura corre en el equipo del usuario. */
 export default function RefreshPanel({ places, onError, autoStart = false, chooseMarkets = false }: { places: string[]; onError: (e: unknown) => void; autoStart?: boolean; chooseMarkets?: boolean }) {
   const [markets, setMarkets] = useState<Career["tracks"]>([]);
@@ -47,9 +49,16 @@ export default function RefreshPanel({ places, onError, autoStart = false, choos
       {chooseMarkets && <label>Mercado a actualizar<select value={target} disabled={state?.running} onChange={(event) => setTarget(event.target.value)}>{markets.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}<option value="both">Todos los mercados</option></select></label>}
       <button className="m-primary" disabled={state?.running} onClick={start}>{state?.running ? `Actualizando… ${pct}%` : "Actualizar mercado ahora"}</button>
       {state?.running && <p className="m-sub">{state.done} de {state.total} búsquedas{state.current ? ` · ${state.current}` : ""}. Puedes seguir usando Radar.</p>}
-      {state && !state.running && state.total > 0 && (
-        <p className="m-sub">Última actualización: {state.created} ofertas nuevas{state.errors.length ? ` · ${state.errors.length} fuente(s) con error` : ""}.</p>
-      )}
+      {state && !state.running && state.finished_at && <>
+        <p className="m-sub">{state.status === "failed" ? "Captura fallida" : state.status === "partial" ? "Captura parcial" : "Captura completada"}: {state.created} ofertas nuevas.</p>
+        {state.status === "failed" && state.errors.length > 0 && <p className="m-sub">{state.errors.at(-1)}</p>}
+        {Object.keys(state.source_counts ?? {}).length > 0 && <details className="m-sub">
+          <summary>Búsquedas por portal</summary>
+          <ul>{Object.entries(state.source_counts ?? {}).map(([source, counts]) => <li key={source}>
+            {SOURCE_LABELS[source] ?? source}: {counts.succeeded} completadas · {counts.failed} fallidas · {counts.skipped} omitidas
+          </li>)}</ul>
+        </details>}
+      </>}
     </div>
   );
 }

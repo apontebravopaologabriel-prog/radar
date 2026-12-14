@@ -21,6 +21,7 @@ from radar.normalize import (
     normalize_company_key,
     normalize_text,
 )
+from radar.requirements import required_degree, required_years
 from radar.salary import extract_salary
 from radar.scoring import score_job
 from radar.taxonomy import infer_relevance
@@ -184,6 +185,9 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                 inferred_mode = infer_work_mode(raw)
                 work_mode = inferred_mode if inferred_mode != "unknown" else (raw.work_mode or "unknown")
                 seniority = infer_seniority(raw)
+                clean_desc_for_requirements = clean_description(raw.description)
+                required_degree_min, _degree_quote = required_degree(clean_desc_for_requirements)
+                required_years_min, _years_quote = required_years(clean_desc_for_requirements)
                 sector = infer_sector(raw)
                 hours_per_week, schedule_text = extract_schedule(raw)
                 classified = classify(raw, pack)
@@ -206,7 +210,7 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                         location_normalized=COALESCE(%s,location_normalized),company_id=COALESCE(%s,company_id),
                         description_raw=%s, description_clean=%s, salary_min=%s, salary_max=%s,
                         salary_currency=%s, salary_period=%s, salary_source=%s,
-                        seniority=%s, work_mode=%s, sector=%s, sector_confidence=%s,
+                        seniority=%s, required_degree_min=%s, required_years_min=%s, work_mode=%s, sector=%s, sector_confidence=%s,
                         relevance_tier=%s, relevance_score=%s, relevance_evidence=%s,
                         hours_per_week=%s, schedule_text=%s,
                         application_status=COALESCE(NULLIF(%s, 'unknown'), application_status),
@@ -215,7 +219,7 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                         published_at=COALESCE(%s, published_at) WHERE id=%s""",
                         (application_status, content_hash(raw), raw.title, normalize_text(raw.title), raw.location or None,
                          normalize_text(raw.location) if raw.location else None, company_id, raw.description, clean_description(raw.description), salary_min,
-                         salary_max, salary_currency, salary_period, salary_source, seniority, work_mode,
+                         salary_max, salary_currency, salary_period, salary_source, seniority, required_degree_min, required_years_min, work_mode,
                          sector, 0.75 if sector else None, relevance.tier, relevance.score, relevance.evidence,
                          hours_per_week, schedule_text,
                          application_status, raw.application_checked_at, application_source,
@@ -240,8 +244,8 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                     dup_status = "merged" if dup_parent else "canonical"
                     row = conn.execute(
                         """INSERT INTO jobs(company_id,title,title_normalized,location,location_normalized,country,description_raw,description_clean,
-                        salary_min,salary_max,salary_currency,salary_period,salary_source,published_at,seniority,work_mode,employment_type,sector,sector_confidence,relevance_tier,relevance_score,relevance_evidence,hours_per_week,schedule_text,application_status,application_checked_at,application_status_source,canonical_fingerprint,content_hash,duplicate_group_id,duplicate_status)
-                        VALUES (%s,%s,%s,%s,%s,'PE',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                        salary_min,salary_max,salary_currency,salary_period,salary_source,published_at,seniority,required_degree_min,required_years_min,work_mode,employment_type,sector,sector_confidence,relevance_tier,relevance_score,relevance_evidence,hours_per_week,schedule_text,application_status,application_checked_at,application_status_source,canonical_fingerprint,content_hash,duplicate_group_id,duplicate_status)
+                        VALUES (%s,%s,%s,%s,%s,'PE',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
                         (
                             company_id,
                             raw.title,
@@ -256,7 +260,9 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                             salary_period,
                             salary_source,
                             raw.published_at,
-                            infer_seniority(raw),
+                            seniority,
+                            required_degree_min,
+                            required_years_min,
                             work_mode,
                             raw.employment_type,
                             sector,
@@ -358,7 +364,8 @@ def repair_data_quality() -> dict[str, int]:
     transacción de minutos) y confirma por lotes."""
     pack = active_pack()
     stats = {"jobs_checked": 0, "work_modes_repaired": 0, "salaries_cleared": 0, "salaries_repaired": 0, "sectors_added": 0,
-             "sectors_reclassified": 0, "schedules_added": 0, "classifications_rebuilt": 0, "jobs_unchanged": 0}
+             "sectors_reclassified": 0, "schedules_added": 0, "classifications_rebuilt": 0, "jobs_unchanged": 0,
+             "requirements_repaired": 0}
     with connection() as conn:
         area_ids = {name: area_id for area_id, name in conn.execute("SELECT id, name FROM industrial_areas").fetchall()}
         skill_ids = {name: skill_id for skill_id, name in conn.execute("SELECT id, name FROM skills").fetchall()}
@@ -372,7 +379,7 @@ def repair_data_quality() -> dict[str, int]:
             """SELECT id, title, location, description_raw, work_mode,
             salary_min, salary_max, salary_currency, salary_period, salary_source, sector,
             hours_per_week, schedule_text, sector_confidence, relevance_tier, relevance_score, relevance_evidence,
-            seniority
+            seniority, required_degree_min, required_years_min
             FROM jobs"""
         ).fetchall()
         pending = 0
@@ -396,6 +403,9 @@ def repair_data_quality() -> dict[str, int]:
             inferred_mode = infer_work_mode(raw)
             mode = inferred_mode if inferred_mode != "unknown" else (row[4] or "unknown")
             seniority = infer_seniority(raw)
+            clean_desc_for_requirements = clean_description(raw.description)
+            required_degree_min, _degree_quote = required_degree(clean_desc_for_requirements)
+            required_years_min, _years_quote = required_years(clean_desc_for_requirements)
             inferred_sector = infer_sector(raw)
             sector = inferred_sector or row[10]
             hours_per_week, schedule_text = extract_schedule(raw)
@@ -434,9 +444,12 @@ def repair_data_quality() -> dict[str, int]:
                 stats["schedules_added"] += 1
             salary_source = "description" if text_salary else (row[9] if salary_min is not None or salary_max is not None else "unknown")
             sector_confidence = 0.75 if sector else None
+            if (row[18], row[19]) != (required_degree_min, required_years_min):
+                stats["requirements_repaired"] += 1
             new_job = (mode, salary_min, salary_max, salary_currency, salary_period, salary_source, sector, sector_confidence,
-                       relevance.tier, relevance.score, relevance.evidence, hours_per_week, schedule_text, seniority)
-            old_job = (row[4], row[5], row[6], row[7], row[8], row[9], row[10], row[13], row[14], row[15], row[16], row[11], row[12], row[17])
+                       relevance.tier, relevance.score, relevance.evidence, hours_per_week, schedule_text, seniority,
+                       required_degree_min, required_years_min)
+            old_job = (row[4], row[5], row[6], row[7], row[8], row[9], row[10], row[13], row[14], row[15], row[16], row[11], row[12], row[17], row[18], row[19])
             new_areas = {(area_ids[a.value], idx == 0, a.evidence)
                          for idx, a in enumerate([classified.primary_area, *classified.secondary_areas]) if a.value in area_ids}
             new_skills = {(skill_ids[skill], evidence.requirement_type, evidence.evidence)
@@ -451,9 +464,10 @@ def repair_data_quality() -> dict[str, int]:
                     """UPDATE jobs SET work_mode=%s, salary_min=%s, salary_max=%s,
                     salary_currency=%s, salary_period=%s, salary_source=%s,
                     sector=%s, sector_confidence=%s, relevance_tier=%s, relevance_score=%s,
-                    relevance_evidence=%s, hours_per_week=%s, schedule_text=%s, seniority=%s WHERE id=%s""",
+                    relevance_evidence=%s, hours_per_week=%s, schedule_text=%s, seniority=%s,
+                    required_degree_min=%s, required_years_min=%s WHERE id=%s""",
                     (*new_job[:6], sector, sector_confidence, relevance.tier, relevance.score, relevance.evidence,
-                     hours_per_week, schedule_text, seniority, row[0]),
+                     hours_per_week, schedule_text, seniority, required_degree_min, required_years_min, row[0]),
                 )
             if derived_changed:
                 # Rebuild derived areas/skills so classifier fixes apply to old jobs too.

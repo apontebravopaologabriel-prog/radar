@@ -10,6 +10,7 @@ import { districtKey } from "../lib/districts";
 import { fetchMarkets, type Market } from "../lib/markets-api";
 import type { AgentContext } from "../lib/desktop-api";
 import {
+  APPLIED_STATES,
   distanceKm,
   INITIAL_FILTERS,
   RADAR_RADII,
@@ -33,7 +34,6 @@ const SCOPE_LABELS: Record<string, string> = {
   English: "Inglés",
   target: "Puestos priorizados", core: "Núcleo del mercado", adjacent: "Áreas relacionadas", out_of_focus: "Fuera de foco",
 };
-const APPLIED_STATES = ["applied", "responded", "interview", "offer", "rejected", "ignored"];
 
 async function fetchInterestJobs() {
   return (await fetchFavoriteJobs()).filter((job) => !APPLIED_STATES.includes(job.user_application || ""));
@@ -113,7 +113,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
   const lastMapMode = useRef<"heatmap" | "radar">("heatmap");
   const [statusBusy, setStatusBusy] = useState(false);
   const [removedIds, setRemovedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [, setFavoriteBusy] = useState(false);
+  const [favoriteBusy, setFavoriteBusy] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [offerPanelHeight, setOfferPanelHeight] = useState<number | null>(null);
   const offerPanelRef = useRef<HTMLDivElement | null>(null);
@@ -329,8 +329,12 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
         return nextValue && job.user_status !== "hidden" ? [{ ...job, is_favorite: true }, ...without] : without;
       });
       if (!nextValue && showFavorites) setSelectedId(null);
+      return update(job);
     } catch {
-      setStatusError(nextValue ? "No se pudo guardar el favorito." : "No se pudo quitar el favorito.");
+      const message = nextValue ? "No se pudo guardar el favorito." : "No se pudo quitar el favorito.";
+      setStatusError(message);
+      setToast({ id: Date.now(), message });
+      return null;
     } finally {
       setFavoriteBusy(false);
     }
@@ -348,34 +352,50 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     setJobs((current) => current.some((item) => item.id === job.id) ? current : [...current, job]);
   }, []);
 
-  async function hideJob(target: Job) {
+  async function hideJob(target: Job, onRestored?: () => void): Promise<Job | null> {
     setStatusError(null);
     forgetJob(target.id);
     setHiddenJobs((current) => [{ ...target, user_status: "hidden", user_reason: "not_interested" }, ...current.filter((job) => job.id !== target.id)]);
-    notify("[ok] oferta archivada", () => void restoreJob(target));
     try {
       await updateJobStatus(target.id, "hidden", "not_interested");
+      notify("Oferta archivada", () => { void restoreJob(target).then((restored) => { if (restored) onRestored?.(); }); });
+      return { ...target, user_status: "hidden", user_reason: "not_interested" };
     } catch {
       unforgetJob(target);
       setHiddenJobs((current) => current.filter((job) => job.id !== target.id));
-      setToast(null);
+      notify("No se pudo ocultar la oferta.");
       setStatusError("No se pudo ocultar la oferta.");
+      return null;
     }
   }
 
   async function markApplied(target: Job) {
+    if (APPLIED_STATES.includes(target.user_application || "")) return null;
+    setStatusBusy(true);
     setStatusError(null);
     forgetJob(target.id);
-    // Solo se confirma: la postulación queda en Mi búsqueda, sin cambiar de vista.
-    notify("[ok] postulación guardada en Mi búsqueda");
     try {
       await updateApplication(target.id, "applied");
-      if (target.is_favorite) await updateJobFavorite(target.id, false);
+      let isFavorite = target.is_favorite;
+      if (isFavorite) {
+        try {
+          await updateJobFavorite(target.id, false);
+          isFavorite = false;
+        } catch {
+          // Keep the confirmed application even if favorite cleanup fails separately.
+        }
+      }
+      notify(isFavorite ? "Postulación guardada; no se pudo quitar el favorito." : "Postulación guardada en Mi búsqueda.");
       window.dispatchEvent(new CustomEvent("radar:jobs-changed"));
+      return { ...target, user_application: "applied", is_favorite: isFavorite };
     } catch {
       unforgetJob(target);
-      setToast(null);
-      setStatusError("No se pudo guardar la postulación.");
+      const message = "No se pudo guardar la postulación.";
+      setStatusError(message);
+      notify(message);
+      return null;
+    } finally {
+      setStatusBusy(false);
     }
   }
 
@@ -390,8 +410,10 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
       const refreshed = await fetchJobs(filters);
       if (currentFiltersRef.current === filters) setJobs(refreshed);
       setToast(null);
+      return true;
     } catch {
       setStatusError("No se pudo restaurar la oferta.");
+      return false;
     } finally {
       setStatusBusy(false);
     }
@@ -603,7 +625,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     else if (selectedDistrictKey) labels.push(selectedDistrict?.district || selectedDistrictKey);
     for (const key of ["area", "source", "search", "seniority", "work_mode"] as const) if (filters[key]) labels.push(SCOPE_LABELS[filters[key]!] || filters[key]!);
     if (selectedSkill) labels.push(SCOPE_LABELS[selectedSkill] || selectedSkill);
-    if (filters.min_salary || filters.max_salary) labels.push(`Sueldo ${filters.min_salary || "sin mínimo"}–${filters.max_salary || "sin máximo"}`);
+    if (filters.min_salary || filters.max_salary) labels.push(`Sueldo (S/ al mes) ${filters.min_salary || "sin mínimo"}–${filters.max_salary || "sin máximo"}`);
     if (filters.relevance_tier !== "market") labels.push(SCOPE_LABELS[filters.relevance_tier || ""] || "Incluye otros mercados");
     if (filters.profile_mode === "saved") labels.push("Perfil de búsqueda");
     return labels;
@@ -636,7 +658,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
             <label>Relevancia<select value={filters.relevance_tier || ""} onChange={(event) => updateFilter("relevance_tier", event.target.value)}><option value="market">Todo el mercado</option><option value="target">Puestos priorizados del mercado</option><option value="core">Núcleo del mercado</option><option value="adjacent">Áreas relacionadas</option><option value="out_of_focus">Fuera de foco</option><option value="">Incluir ofertas ajenas al mercado</option></select></label>
 
             <div className="two-columns"><label>Seniority<select value={filters.seniority} onChange={(event) => updateFilter("seniority", event.target.value)}><option value="">Todos</option><option value="intern">Intern</option><option value="junior">Junior</option><option value="mid">Intermedio</option><option value="senior">Senior</option></select></label><label>Modalidad<select value={filters.work_mode} onChange={(event) => updateFilter("work_mode", event.target.value)}><option value="">Todas</option><option value="onsite">Presencial</option><option value="hybrid">Híbrido</option><option value="remote">Remoto</option></select></label></div>
-            <fieldset className="salary-range"><legend>Sueldo publicado</legend><div className="two-columns"><label>Desde<input aria-label="Sueldo desde" type="number" min="0" placeholder="Sin mínimo" value={filters.min_salary} onChange={(event) => updateFilter("min_salary", event.target.value)} /></label><label>Hasta<input aria-label="Sueldo hasta" type="number" min="0" placeholder="Sin máximo" value={filters.max_salary} onChange={(event) => updateFilter("max_salary", event.target.value)} /></label></div><small>{salaryRangeInvalid ? "El mínimo no puede superar el máximo." : "Con un límite, se omiten ofertas sin sueldo publicado."}</small></fieldset>
+            <fieldset className="salary-range"><legend>Sueldo publicado (S/ al mes)</legend><div className="two-columns"><label>Desde<input aria-label="Sueldo desde" type="number" min="0" placeholder="Sin mínimo" value={filters.min_salary} onChange={(event) => updateFilter("min_salary", event.target.value)} /></label><label>Hasta<input aria-label="Sueldo hasta" type="number" min="0" placeholder="Sin máximo" value={filters.max_salary} onChange={(event) => updateFilter("max_salary", event.target.value)} /></label></div><small>{salaryRangeInvalid ? "El mínimo no puede superar el máximo." : "Con un límite, solo se incluyen sueldos en soles mensuales o sin periodo indicado."}</small></fieldset>
             <div className="two-columns"><label>Portal<select value={filters.source || ""} onChange={(event) => updateFilter("source", event.target.value)}><option value="">Todos</option><option value="indeed">Indeed</option><option value="computrabajo">Computrabajo</option><option value="linkedin">Linkedin</option><option value="google">Google Jobs</option><option value="bumeran">Bumeran</option><option value="laborum">Laborum</option><option value="empleos">Empleos Perú</option></select></label><label>Competencia<select value={selectedSkill || ""} onChange={(event) => { setSelectedSkill(event.target.value || null); setSelectedId(null); }}><option value="">Todas</option>{selectedSkill && !skillOverview?.skills.some((skill) => skill.name === selectedSkill) && <option value={selectedSkill}>{SCOPE_LABELS[selectedSkill] || selectedSkill}</option>}{skillsLoading && <option disabled>Cargando…</option>}{(skillOverview?.skills || []).map((skill) => <option key={skill.name} value={skill.name}>{SCOPE_LABELS[skill.name] || skill.name}</option>)}</select></label></div>
           </div></details>
 
@@ -664,7 +686,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
           ) : mode === "analysis" ? (
             <AnalysisView scope={analysisQueryScope} scopeLabels={analysisLabels} onContextChange={setAnalysisContext}
               resetRevision={viewResetRevision} onDetailOpenChange={setAnalysisDetailOpen}
-              onRestoreScope={restoreAnalysisScope}
+              onRestoreScope={restoreAnalysisScope} onToggleFavorite={toggleFavorite} onMarkApplied={markApplied} onQuickHide={hideJob}
               onApplyChartFilter={(key, value) => {
                 if (key === "skill") setSelectedSkill(value);
                 else updateFilter(key, value);
@@ -693,7 +715,8 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
                   <MapJobPopover
                     selectedJob={selectedJob}
                     expandedDescriptionId={expandedDescriptionId}
-                    statusBusy={statusBusy}
+                    statusBusy={statusBusy || favoriteBusy}
+                    onToggleFavorite={(job) => void toggleFavorite(job)}
                     onClose={() => { setSelectedId(null); setExpandedDescriptionId(null); }}
                     onToggleDescription={(jobId) => setExpandedDescriptionId((current) => current === jobId ? null : jobId)}
                     onQuickHide={(job) => void hideJob(job)}
