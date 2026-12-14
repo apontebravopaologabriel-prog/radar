@@ -8,7 +8,7 @@ from radar import __version__, insights
 from radar.db.queries import job_history, list_jobs, market_history, recommendations
 from radar.db.repository import capture_market_snapshot
 from radar.feed import nearby, today_feed
-from radar.freshness import DEFAULT_MAX_AGE_DAYS
+from radar.freshness import DEFAULT_MAX_AGE_DAYS, visible_date_bounds
 from radar.links import google_maps_search_url
 from radar.pipeline import run_ingestion
 from radar.tools.registry import tool
@@ -71,13 +71,27 @@ def search_saved_jobs(
     exclude_sector: str | None = None,
     include_applied: bool = False,
     include_hidden: bool = False,
+    near: str | None = None,
+    radius_km: float | None = None,
+    sort: Literal["recent", "fit", "distance"] = "recent",
+    source: str | None = None,
 ) -> dict:
-    """Busca ofertas activas (excluye cerradas, postuladas y ocultas). Filtra por `min_salary`/`max_salary` (S/ al mes), `place`,
-    `work_mode`, `skill`, `area`, `seniority`, `relevance_tier`, `sector`, `exclude_sector` (coma) y `search` (centra `snippet`)."""
+    """Busca ofertas vigentes. `place` filtra por lugar; `near` usa radio aproximado (5 km si se omite).
+    `sort=fit` usa el encaje de referencia cuando existe; `sort=distance` requiere `near`. Salarios en S/ al mes."""
+    from radar.geolocation import infer_location
+    from radar.query_context import CURRENT_QUERY
+
+    near = CURRENT_QUERY.get().values().get("near") or None
+    if (target := near or place) and infer_location(target) is None:
+        raise ValueError(f"Lugar desconocido: {target}")
+    if (near and place) or (not near and (radius_km is not None or sort == "distance")):
+        raise ValueError("Usa place o near; el radio y el orden por distancia requieren near.")
+    if radius_km is not None and not 0.5 <= radius_km <= 100:
+        raise ValueError("El radio debe estar entre 0.5 y 100 km.")
     limit = min(max(limit, 1), 30)
     excluded = [x.strip() for x in (exclude_sector or "").split(",") if x.strip()]
     jobs = list_jobs(
-        limit,
+        limit if sort == "recent" else None,
         seniority,
         area,
         max_age_days,
@@ -91,16 +105,39 @@ def search_saved_jobs(
         exclude_sectors=excluded or None,
         include_applied=include_applied,
         include_hidden=include_hidden,
+        source=source,
     )
+    ranking = sort
+    if sort == "fit":
+        ranked = recommendations(limit, max_age_days, candidates=jobs)
+        jobs, ranking = ranked["jobs"], ranked["ranking"]
+    if near:
+        from radar.cv.store import distance_km
+        from radar.geolocation import infer_job_location
+
+        origin = infer_location(near)
+        for job in jobs:
+            point = infer_job_location(job["location"], job["title"], job["description"])
+            if point:
+                job.update(distance_km=distance_km(origin, point), location_precision=point.precision)
+        if sort == "distance":
+            jobs.sort(key=lambda job: job.get("distance_km", float("inf")))
     slim = []
-    for job in jobs:  # sin la descripción completa (≈3 KB por oferta): eso lo da get_job_details
+    for job in jobs[:limit]:  # sin la descripción completa: eso lo da get_job_details
         item = {k: job.get(k) for k in ("id", "title", "company", "location", "seniority", "work_mode", "salary_min",
-                                        "salary_max", "salary_currency", "published_at", "primary_area", "sector",
+                                        "salary_max", "salary_currency", "salary_period", "published_at", "primary_area", "sector",
                                         "relevance_tier", "relevance_score", "url", "is_favorite", "user_application")}
         item["snippet"] = _smart_snippet(job.get("description") or job.get("description_clean") or "", search)
         item["google_maps_url"] = google_maps_search_url(job.get("company"), job.get("location"))
+        if near and "distance_km" in job:
+            item.update(distance_km=round(job["distance_km"], 1), location_precision=job["location_precision"])
+        if sort == "fit":
+            item["reference_fit"] = job.get("score")
         slim.append(item)
-    return {"jobs": slim}
+    start, end = visible_date_bounds(max_age_days)
+    return {"jobs": slim, "returned": len(slim), "ranking": ranking,
+            "published_from": start, "published_before": end,
+            **({"radius_km": radius_km or 5} if near else {})}
 
 
 @tool(chat=False)
@@ -145,9 +182,12 @@ def find_jobs_near(
 
 
 @tool()
-def get_job_details(job_id: str) -> dict:
-    """Ficha completa de una oferta: descripción, skills, salario, ubicación, seguimiento y desglose de encaje (`fit`)."""
-    return insights.job_details(job_id)
+def get_job_details(job_id: str, include_tracking_notes: bool = False) -> dict:
+    """Ficha por ID o URL exacta guardada: descripción, skills, salario, ubicación, seguimiento y encaje."""
+    job = insights.job_details(job_id)
+    if job["your_tracking"] and not include_tracking_notes:
+        job["your_tracking"].pop("notes", None)
+    return job
 
 
 @tool()
@@ -189,6 +229,38 @@ def get_screen_analysis(
         if len(rows) > len(selected):
             result[f"{name}_omitted"] = len(rows) - len(selected)
     return result
+
+
+MarketSection = Literal["skills", "salaries", "areas", "districts", "companies", "work_modes",
+                        "seniorities", "sectors", "sources", "education", "experience"]
+
+
+@tool(chat=False)
+def analyze_market(
+    sections: list[MarketSection] | None = None,
+    max_age_days: int = 7,
+    limit: int = 10,
+    place: str | None = None,
+    area: str | None = None,
+    search: str | None = None,
+    work_mode: str | None = None,
+    seniority: str | None = None,
+    skill: str | None = None,
+    source: str | None = None,
+    sector: str | None = None,
+    exclude_sector: str | None = None,
+) -> dict:
+    """Resume las ofertas visibles de un mercado y periodo. Pide solo las secciones necesarias.
+    `salaries` separa moneda y periodo real; el conteo es de la muestra filtrada, no de toda la base."""
+    from radar.analysis import AnalysisScope, market_report
+    from radar.geolocation import infer_location
+    from radar.query_context import CURRENT_QUERY
+
+    if place and infer_location(place) is None:
+        raise ValueError(f"Lugar desconocido: {place}")
+    scope = AnalysisScope(market_id=CURRENT_QUERY.get().values()["market_id"], max_age_days=max_age_days,
+                          area=area, search=search, work_mode=work_mode, seniority=seniority, skill=skill, source=source)
+    return market_report(scope, list(dict.fromkeys(sections or ["areas", "skills", "salaries"])), limit)
 
 
 @tool()

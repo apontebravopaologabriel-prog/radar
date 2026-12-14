@@ -73,6 +73,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/applications/{job_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Archive Application */
+        patch: operations["archive_application_api_applications__job_id__archive_patch"];
+        trace?: never;
+    };
     "/api/applications/tracking": {
         parameters: {
             query?: never;
@@ -253,6 +270,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/processes/{process_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Archive Process */
+        patch: operations["archive_process_api_processes__process_id__archive_patch"];
+        trace?: never;
+    };
     "/api/processes/archive": {
         parameters: {
             query?: never;
@@ -363,6 +397,16 @@ export interface components {
             /** Work Mode */
             work_mode?: string | null;
         };
+        /** ApplicationArchive */
+        ApplicationArchive: {
+            /** Archived */
+            archived: boolean;
+            /**
+             * Rejected
+             * @default false
+             */
+            rejected?: boolean;
+        };
         /** ApplicationItem */
         ApplicationItem: {
             /** Applied At */
@@ -383,6 +427,8 @@ export interface components {
             primary_area: string | null;
             /** Published At */
             published_at: string | null;
+            /** Rejected At */
+            rejected_at: string | null;
             /** Salary Currency */
             salary_currency: string | null;
             /** Salary Max */
@@ -436,6 +482,8 @@ export interface components {
             job_id: string | null;
             /** Notes */
             notes: string | null;
+            /** Rejected At */
+            rejected_at: string | null;
             /** Title */
             title: string;
             /** Url */
@@ -642,6 +690,16 @@ export interface components {
             /** Work Modes */
             work_modes: components["schemas"]["Breakdown"][];
         };
+        /** ProcessArchive */
+        ProcessArchive: {
+            /** Archived */
+            archived: boolean;
+            /**
+             * Rejected
+             * @default false
+             */
+            rejected?: boolean;
+        };
         /** ProcessInput */
         ProcessInput: {
             /** Company */
@@ -683,6 +741,8 @@ export interface components {
             next_step?: string | null;
             /** Notes */
             notes?: string | null;
+            /** Rejected At */
+            rejected_at?: string | null;
             /** Source Application Id */
             source_application_id?: string | null;
             /**
@@ -861,6 +921,8 @@ export interface components {
             primary_area: string | null;
             /** Published At */
             published_at: string | null;
+            /** Rejected At */
+            rejected_at: string | null;
             /** Salary Currency */
             salary_currency: string | null;
             /** Salary Max */
@@ -1082,6 +1144,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApplicationRemoved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_application_api_applications__job_id__archive_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplicationArchive"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationArchive"];
                 };
             };
             /** @description Validation Error */
@@ -1404,6 +1501,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProcessItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_process_api_processes__process_id__archive_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProcessArchive"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessArchive"];
                 };
             };
             /** @description Validation Error */

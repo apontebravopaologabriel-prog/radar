@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from radar.db.database import connection
 from radar.db.queries import applications
-from radar.db.repository import track_application, untrack_application
+from radar.db.repository import set_application_archive, track_application, untrack_application
 from radar.freshness import visible_date_bounds
 
 router = APIRouter(prefix="/api")
@@ -33,6 +33,7 @@ class ApplicationItem(BaseModel):
     salary_currency: str | None
     primary_area: str | None
     archived_at: str | None
+    rejected_at: str | None
     published_at: str | None
 
 
@@ -85,6 +86,20 @@ def update_application(job_id: str, payload: ApplicationUpdate) -> dict[str, str
     except sqlite3.IntegrityError as exc:
         raise HTTPException(status_code=404, detail="Oferta no encontrada") from exc
     return {"application_id": application_id, "status": payload.status}
+
+
+class ApplicationArchive(BaseModel):
+    archived: bool
+    rejected: bool = False
+
+
+@router.patch("/applications/{job_id}/archive", response_model=ApplicationArchive)
+def archive_application(job_id: str, payload: ApplicationArchive) -> ApplicationArchive:
+    if payload.rejected and not payload.archived:
+        raise HTTPException(422, "Un rechazo se registra en el archivo")
+    if not set_application_archive(job_id, payload.archived, rejected=payload.rejected):
+        raise HTTPException(404, "No hay un seguimiento activo para esta oferta")
+    return payload
 
 
 class ApplicationRemoved(BaseModel):

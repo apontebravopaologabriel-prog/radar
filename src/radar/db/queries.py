@@ -63,6 +63,9 @@ def list_jobs(
         source = values.get("source", source) or None
         skill = values.get("skill", skill) or None
         search = values.get("search", search) or None
+        sector = values.get("sector", sector) or None
+        if "exclude_sector" in values:
+            exclude_sectors = [x.strip() for x in str(values["exclude_sector"]).split(",") if x.strip()]
         relevance_tier = values.get("relevance_tier", relevance_tier) or None
         profile_mode = values.get("profile_mode", profile_mode)
         include_applied = values.get("include_applied", include_applied)
@@ -196,7 +199,7 @@ def list_jobs(
         j.hours_per_week, j.schedule_text, j.application_status, j.application_checked_at,
         COALESCE(jus.status, 'visible') AS user_status, jus.reason AS user_reason,
         EXISTS (SELECT 1 FROM job_user_favorites juf WHERE juf.job_id=j.id) AS is_favorite,
-        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application
+        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period
         FROM jobs j {market_join} LEFT JOIN companies c ON c.id=j.company_id
         LEFT JOIN job_user_status jus ON jus.job_id=j.id
         WHERE {" AND ".join(clauses)} ORDER BY j.published_at DESC NULLS LAST, j.detected_at DESC{limit_clause}"""
@@ -229,7 +232,8 @@ def list_jobs(
 
 
 def list_hidden_jobs() -> list[dict[str, Any]]:
-    """Devuelve ofertas ocultadas por el usuario para poder restaurarlas."""
+    """Show hides from the last seven Lima calendar days without expiring them."""
+    start, end = visible_date_bounds(7)
     sql = """SELECT j.id, j.title, c.name AS company, j.location, j.seniority,
         j.required_degree_min, j.required_years_min,
         j.work_mode, j.salary_min, j.salary_max, j.salary_currency,
@@ -239,29 +243,32 @@ def list_hidden_jobs() -> list[dict[str, Any]]:
         j.hours_per_week, j.schedule_text, j.application_status, j.application_checked_at,
         jus.status AS user_status, jus.reason AS user_reason,
         EXISTS (SELECT 1 FROM job_user_favorites f WHERE f.job_id=j.id) AS is_favorite,
-        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application
+        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period
         FROM jobs j
         LEFT JOIN companies c ON c.id=j.company_id
         LEFT JOIN job_areas ja ON ja.job_id=j.id AND ja.is_primary=1
         LEFT JOIN industrial_areas ia ON ia.id=ja.area_id
         LEFT JOIN job_user_status jus ON jus.job_id=j.id
-        WHERE jus.status='hidden'
-        ORDER BY jus.updated_at DESC, j.published_at DESC NULLS LAST"""
+        WHERE jus.status='hidden' AND date(jus.updated_at, '-5 hours') >= %s AND date(jus.updated_at, '-5 hours') < %s
+        ORDER BY jus.updated_at DESC, j.published_at DESC NULLS LAST, j.id"""
     with connection() as conn:
-        rows = conn.execute(sql).fetchall()
+        rows = conn.execute(sql, (start, end)).fetchall()
     return [_row_to_dict(row) for row in rows]
+
+
+def record_job_user_status(conn, job_id: str, status: str, reason: str | None, note: str | None) -> None:
+    conn.execute(
+        """INSERT INTO job_user_status(job_id, status, reason, note)
+        VALUES (%s, %s, %s, %s)
+        ON CONFLICT (job_id) DO UPDATE SET status=EXCLUDED.status, reason=EXCLUDED.reason, note=EXCLUDED.note,
+            updated_at=CASE WHEN job_user_status.status<>EXCLUDED.status THEN now() ELSE job_user_status.updated_at END""",
+        (job_id, status, reason, note),
+    )
 
 
 def set_job_user_status(job_id: str, status: str, reason: str | None = None, note: str | None = None) -> None:
     with connection() as conn:
-        conn.execute(
-            """INSERT INTO job_user_status(job_id, status, reason, note)
-            VALUES (%s, %s, %s, %s)
-            ON CONFLICT (job_id) DO UPDATE SET status=EXCLUDED.status,
-                reason=EXCLUDED.reason, note=EXCLUDED.note, updated_at=now()""",
-            (job_id, status, reason, note),
-        )
-        conn.commit()
+        record_job_user_status(conn, job_id, status, reason, note)
 
 
 _USER_LIST_SQL = """SELECT j.id, j.title, c.name AS company, j.location, j.seniority,
@@ -273,7 +280,7 @@ _USER_LIST_SQL = """SELECT j.id, j.title, c.name AS company, j.location, j.senio
         j.hours_per_week, j.schedule_text, j.application_status, j.application_checked_at,
         COALESCE(jus.status, 'visible') AS user_status, jus.reason AS user_reason,
         EXISTS (SELECT 1 FROM job_user_favorites f WHERE f.job_id=j.id) AS is_favorite,
-        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application
+        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period
         FROM jobs j
         {join}
         LEFT JOIN companies c ON c.id=j.company_id
@@ -284,14 +291,17 @@ _USER_LIST_SQL = """SELECT j.id, j.title, c.name AS company, j.location, j.senio
         ORDER BY {order}"""
 
 
-def list_favorite_jobs() -> list[dict[str, Any]]:
+def list_favorite_jobs(*, limit: int | None = None, offset: int = 0) -> list[dict[str, Any]]:
     """Ofertas guardadas por el usuario, más recientes primero; una oferta oculta sigue oculta."""
     sql = _USER_LIST_SQL.format(
         join="JOIN job_user_favorites juf ON juf.job_id=j.id",
-        where="COALESCE(jus.status, 'visible') <> 'hidden'",
-        order="juf.created_at DESC, j.published_at DESC NULLS LAST")
+        where="""COALESCE(jus.status, 'visible') <> 'hidden'
+            AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id=j.id AND
+                (a.applied_at IS NOT NULL OR a.status IN ('applied','responded','interview','offer','rejected')))
+            AND NOT EXISTS (SELECT 1 FROM processes p WHERE p.job_id=j.id)""",
+        order="juf.created_at DESC, j.published_at DESC NULLS LAST, j.id")
     with connection() as conn:
-        rows = conn.execute(sql).fetchall()
+        rows = conn.execute(f"{sql} LIMIT %s OFFSET %s", (limit if limit is not None else -1, offset)).fetchall()
     return [_row_to_dict(row) for row in rows]
 
 
@@ -460,6 +470,8 @@ def recommendations(
     max_age_days: int = DEFAULT_MAX_AGE_DAYS,
     include_applied: bool = False,
     include_hidden: bool = False,
+    *,
+    candidates: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     from radar.careers import active_pack
     from radar.markets import backfill_market
@@ -472,9 +484,9 @@ def recommendations(
         from radar.careers import active_pack
 
         profile = get_profile()
-        jobs = list_jobs(limit=None, max_age_days=max_age_days,
-                         include_applied=include_applied, include_hidden=include_hidden,
-                         relevance_tier="market")
+        jobs = candidates if candidates is not None else list_jobs(
+            limit=None, max_age_days=max_age_days, include_applied=include_applied, include_hidden=include_hidden,
+            relevance_tier="market")
         scores = {}
         job_ids = {job["id"] for job in jobs}
         if profile and job_ids and CURRENT_QUERY.get().values()["market_id"] == active_pack().id:
@@ -482,14 +494,14 @@ def recommendations(
                 rows = conn.execute(
                     """SELECT js.job_id,js.total_score,js.strong_matches,js.missing_skills,js.reason,js.assessment,j.content_hash
                     FROM job_scores js JOIN jobs j ON j.id=js.job_id
-                    WHERE js.profile_id=%s AND j.is_active=1""",
-                    (profile["id"],),
+                    WHERE js.profile_id=%s AND j.is_active=1
+                      AND js.job_id IN (SELECT value FROM json_each(%s))""",
+                    (profile["id"], json.dumps(list(job_ids))),
                 ).fetchall()
             scores = {
                 r[0]: r[1:6]
                 for r in rows
-                if r[0] in job_ids
-                and (meta := json.loads(r[5] or "{}")).get("profile_hash") == revision
+                if (meta := json.loads(r[5] or "{}")).get("profile_hash") == revision
                 and meta.get("content_hash") == r[6]
             }
         for job in jobs:
@@ -628,13 +640,14 @@ def skill_history(limit: int = 180) -> list[dict[str, Any]]:
     return [{"date": str(x[0]), "skill": x[1], "value": int(x[2])} for x in rows]
 
 
-APPLICATION_ARCHIVED_AT = """CASE WHEN a.status IN ('ignored', 'rejected') THEN COALESCE(
+APPLICATION_ARCHIVED_AT = """COALESCE(a.personal_archived_at, CASE WHEN a.status='rejected' THEN a.rejected_at END,
+    CASE WHEN a.status IN ('ignored', 'rejected') THEN COALESCE(
                 (SELECT MIN(e.occurred_at) FROM application_events e
                  WHERE e.application_id=a.id AND e.to_status IN ('ignored', 'rejected')
                  AND e.occurred_at > COALESCE(
                     (SELECT MAX(previous.occurred_at) FROM application_events previous
                      WHERE previous.application_id=a.id AND previous.to_status NOT IN ('ignored', 'rejected')), '')
-                ), a.updated_at) END"""
+                ), a.updated_at) END)"""
 
 
 def applications(
@@ -656,8 +669,8 @@ def applications(
             WHERE e.application_id=a.id AND e.to_status NOT IN ('rejected', 'ignored')
             ORDER BY e.occurred_at DESC LIMIT 1), 0) ELSE 0 END"""
         conditions.append(
-            f"""(a.status='applied' OR (
-                a.status IN ('rejected', 'ignored') AND (
+            f"""((a.status='applied' AND a.personal_archived_at IS NULL) OR (
+                (a.personal_archived_at IS NOT NULL OR a.status IN ('rejected', 'ignored')) AND (
                     EXISTS (SELECT 1 FROM processes p WHERE p.job_id=a.job_id)
                     OR julianday({APPLICATION_ARCHIVED_AT}) >= julianday(%s)
                 )
@@ -681,7 +694,8 @@ def applications(
             f"""SELECT a.id, a.job_id, j.title, c.name, a.status, a.notes, a.applied_at, a.updated_at,
             (SELECT source_url FROM job_sources js WHERE js.job_id=j.id ORDER BY js.last_seen_at DESC LIMIT 1) AS source_url,
             j.location, j.work_mode, j.salary_min, j.salary_max, j.salary_currency, ia.name AS primary_area,
-            {archive_expression} AS archived_at, j.published_at, {archive_origin}
+            {archive_expression} AS archived_at, j.published_at, {archive_origin},
+            CASE WHEN a.status='rejected' THEN a.rejected_at END
             FROM applications a JOIN jobs j ON j.id=a.job_id
             LEFT JOIN companies c ON c.id=j.company_id
             LEFT JOIN job_areas ja ON ja.job_id=j.id AND ja.is_primary=1
@@ -706,7 +720,7 @@ def applications(
             "salary_max": float(x[12]) if x[12] is not None else None,
             "salary_currency": x[13],
             "primary_area": x[14],
-            **({"archived_at": x[15], "published_at": x[16]} if include_tracking_details else {}),
+            **({"archived_at": x[15], "published_at": x[16], "rejected_at": x[18]} if include_tracking_details else {}),
             **({"archived_from_applied": bool(x[17])} if tracking_since is not None else {}),
         }
         for x in rows
@@ -742,6 +756,7 @@ def _row_to_dict(row: tuple[Any, ...]) -> dict[str, Any]:
         "user_reason",
         "is_favorite",
         "user_application",
+        "salary_period",
     )
     result = dict(zip(keys, row, strict=True))
     result["id"] = str(result["id"])

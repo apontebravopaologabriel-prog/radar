@@ -29,19 +29,31 @@ For other clients, use the portable stdio form (adjust the path; bundled Windows
 
 If the app uses a custom database, pass the same `RADAR_DB_PATH` to the client process. Keep stdio local. Add the generated [Radar skill](skills/radar/SKILL.md) to teach the external agent what the tools return and how to interpret them.
 
+## What the market numbers mean
+
+Radar keeps historical listings. An offer stored in SQLite, or even marked active internally, is not necessarily in the current market view. The default external scope is **Industrial Engineering (`industrial_engineering`), the last seven Lima calendar days including today**, not all rows in the database. Search and analysis use published dates, eligible canonical offers, market relevance, and personal inbox exclusions. An offer whose portal status is unknown may still be visible; visible does not mean independently confirmed open.
+
+`search_saved_jobs` returns up to 8 offers by default; pass `limit` to request up to 30. It reports rows returned, not a market total. `analyze_market` reports `offers_in_scope` for the selected sample and an inclusive `published_from` / exclusive `published_before`. Salaries report coverage and group the midpoint of each published range by currency and stated period; an unknown period is not monthly. Sources can overlap for cross-postings. Do not use this sample as a count of all stored offers or all Peru vacancies.
+
+Pass `market_id` (e.g. `sistemas_software`) or `max_age_days` on a query to change its scope without affecting the desktop or the next call. Set `RADAR_MCP_DEFAULT_MARKET` and `RADAR_MCP_MAX_AGE_DAYS` (1–365) in the client entry to change the server's defaults. `radar://markets` lists available IDs. Favorites, applications, processes and direct offer lookups are not restricted to the current market window.
+
 ## Independent permissions
 
-Default connections expose 13 read tools. The client's MCP permissions are independent of the chat setting in Radar. Read-only here means the client cannot invoke Radar's write tools; it does **not** mean the data is public or safe to send onward.
+Default connections expose 10 read tools. The client's MCP permissions are independent of the chat setting in Radar. Read-only here means the client cannot invoke Radar's write tools; it does **not** mean the data is public or safe to send onward.
 
-- To expose the five write tools, add `"env": {"RADAR_MCP_ALLOW_WRITES": "1"}` to that client's `radar` entry and restart. This enables `favorite_job`, `track_job_application`, `import_job_url`, `update_profile_fields` and `update_cv`. Calls execute directly; only enable them in clients that ask before each write. Existing connections that used writes also need this opt-in after upgrading.
+- For inbox triage, prefer `RADAR_MCP_ALLOW_INBOX_PROPOSALS=1`. This exposes only `propose_inbox_action`: up to 12 exact offer IDs for `unstar`, `hide`, `restore` or `applied`. It does not execute the action. Open the one-hour approval link in Radar and review the offers; a changed inbox invalidates the proposal. `applied` means the user already sent the application, never a recommendation or an automated submission.
+- To expose the five legacy write tools, add `"env": {"RADAR_MCP_ALLOW_WRITES": "1"}` to that client's `radar` entry and restart. This enables `favorite_job`, `track_job_application`, `import_job_url`, `update_profile_fields` and `update_cv`. Calls execute directly; only enable them in clients that ask before each write. Existing connections that used writes also need this opt-in after upgrading.
 - `run_readonly_sql` is not exposed by default. Advanced clients can add `RADAR_MCP_ALLOW_SQL=1` to their `env`. Queries are global (not scoped to the map) and return at most 50 rows. Prefer typed market tools.
 - `get_interview_dossier` returns the offer, relevant evidence and gaps, without private tracking notes or the full CV. Use `include_full_cv=true` or `get_my_cv` only when the task needs full trajectory data and the user consents.
+- Older clients can temporarily enable `RADAR_MCP_ALLOW_LEGACY=1` to restore the six retired names (`get_today_feed`, `find_jobs_near`, `get_market_breakdown`, `get_skill_demand`, `get_salary_stats`, `get_place_profile`). This is independent of write and SQL permissions.
 
 ## Workflows
 
-- **Offer triage:** `get_today_feed`, `search_saved_jobs`, `find_jobs_near`, `get_job_details` and `compare_jobs`. Pass a `market_id` explicitly when comparing markets: MCP has no screen context and otherwise defaults to the reference career.
-- **Interview prep:** call `get_interview_dossier` with a known offer ID, title or company (including historical offers). Ask the external agent to combine it with relevant documents only as needed. Radar does not choose an output folder for that client.
+- **Favorites inbox (★):** `list_favorites` returns the same saved offers as the desktop, excluding the archive but without age or market filters. Closed offers can still be starred; check `application_status`. Follow `next_offset` for more and call `get_job_details` only for offers you need to review.
+- **Market discovery:** `search_saved_jobs` supports a place, approximate radius (`near`, `radius_km`) or fit sort (`sort="fit"`, falling back to recency when the reference score is unavailable). Use `get_job_details` by ID or exact saved URL, and `compare_jobs` for a compact shortlist of 2–4 offers.
+- **Interview prep:** call `get_interview_dossier` with a known offer ID, exact saved URL, title or company (including historical offers). If there is more than one match, choose an ID before preparing. Radar does not choose an output folder for the client.
+- **Next steps:** `list_active_processes` lists open processes by date, including those without a linked offer, without their private notes. Use `list_job_applications` separately for application history.
 - **Tracking with opt-in writes:** use `track_job_application(job_id, status="interview")` to update a known application. `responded`, `offer` and `rejected` also synchronize the linked process. To disambiguate an offer, use `list_job_applications(compact=true)`. Mi búsqueda reflects committed changes on its next refresh.
-- **Market analysis:** use `get_market_breakdown`, `get_skill_demand`, `get_salary_stats` and `get_place_profile`. Report filters and distinguish missing data from confirmed results.
+- **Market analysis:** use `analyze_market` with only the requested sections, e.g. `sections=["skills", "salaries"]`. Both use the same filtered sample. Report filters and distinguish missing data from confirmed results.
 
 The server also provides `health`, help and schema resources, and prompts for setup, market analysis and learning. Neither interface sends messages or submits applications. Capture and maintenance remain internal app/CLI operations.

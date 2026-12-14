@@ -138,7 +138,7 @@ def _schema_section(start_marker: str, end_marker: str) -> str:
     return text[start : text.index(end_marker, start)]
 
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 
 def _relax_hidden_reason_check(conn: sqlite3.Connection) -> None:
@@ -201,6 +201,10 @@ def _ensure_runtime_schema(conn: sqlite3.Connection) -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS job_sources_job_seen_idx ON job_sources (job_id, last_seen_at DESC)")
         conn.execute("CREATE INDEX IF NOT EXISTS job_sources_external_idx ON job_sources (source_id, external_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS job_scores_profile_idx ON job_scores (profile_id, total_score DESC)")
+        application_columns = {row[1] for row in conn.execute("PRAGMA table_info(applications)")}
+        for column in ("personal_archived_at", "rejected_at"):
+            if column not in application_columns:
+                conn.execute(f"ALTER TABLE applications ADD COLUMN {column} TEXT")
         conn.execute("CREATE INDEX IF NOT EXISTS applications_job_idx ON applications (job_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS jobs_relevance_idx ON jobs (relevance_tier, relevance_score DESC, is_active)")
         conn.execute("CREATE INDEX IF NOT EXISTS jobs_active_canonical_pub_idx ON jobs (is_active, duplicate_status, published_at DESC)")
@@ -226,8 +230,9 @@ def _ensure_runtime_schema(conn: sqlite3.Connection) -> None:
         conn.execute("CREATE TRIGGER IF NOT EXISTS agent_memories_au AFTER UPDATE ON agent_memories BEGIN INSERT INTO agent_memories_fts(agent_memories_fts, rowid, topic_key, content) VALUES ('delete', old.rowid, old.topic_key, old.content); INSERT INTO agent_memories_fts(rowid, topic_key, content) VALUES (new.rowid, new.topic_key, new.content); END")
         conn.executescript(_schema_section("-- Response-driven processes", "-- End response-driven processes"))
         process_columns = {row[1] for row in conn.execute("PRAGMA table_info(processes)")}
-        if "archived_at" not in process_columns:
-            conn.execute("ALTER TABLE processes ADD COLUMN archived_at TEXT")
+        for column in ("archived_at", "rejected_at"):
+            if column not in process_columns:
+                conn.execute(f"ALTER TABLE processes ADD COLUMN {column} TEXT")
         if current_version < 6:
             conn.execute("""INSERT OR IGNORE INTO processes
                 (job_id, source_application_id, company, title, url, stage, notes, created_at, updated_at)

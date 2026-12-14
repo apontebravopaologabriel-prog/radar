@@ -28,8 +28,21 @@ def _json(value: Any) -> Any:
     return json.loads(value) if isinstance(value, str) else (value or [])
 
 
-def job_details(job_id: str) -> dict[str, Any]:
+def resolve_job_id(value: str) -> str:
+    """Resolve an exact saved portal URL locally without fetching it."""
+    value = value.strip()
+    if not value.startswith(("https://", "http://")):
+        return value
+    with connection() as conn:
+        rows = conn.execute("SELECT DISTINCT job_id FROM job_sources WHERE source_url=%s LIMIT 2", (value,)).fetchall()
+    if len(rows) != 1:
+        raise ValueError("El enlace no identifica una única oferta guardada en Radar.")
+    return str(rows[0][0])
+
+
+def job_details(job_id: str, *, compact: bool = False) -> dict[str, Any]:
     """Ficha completa de una oferta: datos, skills exigidas, puntaje personal y seguimiento."""
+    job_id = resolve_job_id(job_id)
     with connection() as conn:
         row = conn.execute(
             """SELECT j.id, j.title, c.name, j.location, j.seniority, j.work_mode, j.employment_type,
@@ -51,7 +64,7 @@ def job_details(job_id: str) -> dict[str, Any]:
         ).fetchall()
         application = conn.execute("SELECT status, notes FROM applications WHERE job_id=%s", (job_id,)).fetchone()
     profile = get_profile()
-    fit = _fit(job_id, profile["id"]) if profile else None
+    fit = _fit(job_id, profile["id"], compact=compact) if profile else None
     if fit:
         from radar.careers import active_pack
 
@@ -80,12 +93,14 @@ def job_details(job_id: str) -> dict[str, Any]:
         "google_maps_url": google_maps_search_url(row[2], place.label if place else row[3]),
         "skills": [{"name": s[0], "requirement": s[1]} for s in skills],
         "description": (row[17] or "")[:DESCRIPTION_LIMIT],
-        "your_tracking": {"status": application[0], "notes": application[1]} if application else None,
+        "description_truncated": len(row[17] or "") > DESCRIPTION_LIMIT,
+        "your_tracking": ({"status": application[0], **({"notes": application[1]} if not compact else {})}
+                          if application else None),
         "fit": fit,
     }
 
 
-def _fit(job_id: str, profile_id: str) -> dict[str, Any] | None:
+def _fit(job_id: str, profile_id: str, *, compact: bool = False) -> dict[str, Any] | None:
     with connection() as conn:
         row = conn.execute(
             """SELECT total_score, area_score, skills_score, seniority_score, education_score,
@@ -101,6 +116,12 @@ def _fit(job_id: str, profile_id: str) -> dict[str, Any] | None:
 
     stale = (not evidence or evidence.get("profile_hash") != current_profile_fingerprint()
              or evidence.get("content_hash") != row[12])
+    if compact:
+        if stale:
+            return {"stale": True}
+        return {"total": round(row[0], 1), "stale": False,
+                "assessment": {key: evidence[key] for key in ("lower_bound", "upper_bound", "coverage") if key in evidence},
+                "missing_skills": _json(row[8])}
     weights = evidence.get("weights") or effective_weights()
     parts = dict(zip(WEIGHT_KEYS, row[1:7], strict=True))
     return {
@@ -118,14 +139,15 @@ def _fit(job_id: str, profile_id: str) -> dict[str, Any] | None:
 def compare(job_ids: list[str]) -> dict[str, Any]:
     if not 2 <= len(job_ids) <= 4:
         raise ValueError("Compara entre 2 y 4 ofertas.")
-    jobs = [job_details(j) for j in job_ids]
+    jobs = [job_details(j, compact=True) for j in job_ids]
     skill_sets = [{s["name"] for s in j["skills"]} for j in jobs]
     rows = []
     for index, job in enumerate(jobs):
         others = set().union(*(s for i, s in enumerate(skill_sets) if i != index))
         fit = job["fit"] if job["fit"] and not job["fit"].get("stale") else {}
         rows.append({
-            **{k: job[k] for k in ("id", "title", "company", "place", "seniority", "work_mode", "salary", "area", "url")},
+            **{k: job[k] for k in ("id", "title", "company", "place", "seniority", "work_mode", "salary", "area", "url",
+                                     "hours_per_week", "schedule", "application_status")},
             "fit_total": fit.get("total"),
             "fit_assessment": fit.get("assessment"),
             "fit_scope": fit.get("scope"),
@@ -231,19 +253,15 @@ def _place_summarizer(max_age_days: int):
     def top(counter: Counter, n: int = 4) -> list[dict[str, Any]]:
         return [{"name": name, "jobs": count} for name, count in counter.most_common(n)]
 
-    def mid(job: dict[str, Any]) -> float | None:
-        low, high = job.get("salary_min"), job.get("salary_max")
-        if low is None and high is None:
-            return None
-        return (low + high) / 2 if low is not None and high is not None else (low if low is not None else high)
+    from radar.analysis import salary_samples
 
     def summarize(place: str) -> dict[str, Any]:
         selected = [job for job in jobs if belongs(job, place)]
         production = [job for job in selected if any(
             term in " ".join(str(job.get(key) or "") for key in ("title", "primary_area", "location")).lower()
             for term in PRODUCTION_TERMS)]
-        salaries = [m for job in selected if (job.get("salary_currency") or "PEN") == "PEN"
-                    and (m := mid(job)) is not None and m >= SALARY_FLOOR["PEN"]]
+        groups, _ = salary_samples(selected, minimums=SALARY_FLOOR)
+        salaries = groups.get(("PEN", "month"), [])
         return {"place": place, "jobs": len(selected),
                 "top_areas": top(Counter(j.get("primary_area") or "sin área" for j in selected)),
                 "top_companies": top(Counter(j.get("company") or "sin empresa" for j in selected), 5),
@@ -276,27 +294,17 @@ SALARY_FLOOR = {"PEN": 500.0, "USD": 150.0}
 
 def salary_stats(area: str | None = None, place: str | None = None, max_age_days: int = 60) -> dict[str, Any]:
     """Salarios declarados (no todas las ofertas los publican). Se resume por moneda y periodo."""
-    groups: dict[tuple[str, str], list[float]] = {}
-    considered = 0
-    discarded = 0
+    from radar.analysis import salary_samples
+
     focused_jobs = list_jobs(limit=None, max_age_days=max_age_days, area=area, relevance_tier="market")
-    for job in focused_jobs:
-        considered += 1
-        if place:
-            point = infer_location(job["location"])
-            if not point or point.label.lower() != place.lower():
-                continue
-        low, high = job["salary_min"], job["salary_max"]
-        if low is None and high is None:
-            continue
-        mid = (low + high) / 2 if low is not None and high is not None else (low if low is not None else high)
-        currency = job["salary_currency"] or "?"
-        if mid < SALARY_FLOOR.get(currency, 1.0):
-            discarded += 1
-            continue
-        groups.setdefault((currency, "mensual"), []).append(mid)
+    if place and not CURRENT_QUERY.get():
+        focused_jobs = [job for job in focused_jobs if
+                        (point := infer_location(job["location"])) and point.label.casefold() == place.casefold()]
+    groups, discarded = salary_samples(focused_jobs, minimums=SALARY_FLOOR)
+    declared = sum(map(len, groups.values()))
     return {
-        "jobs_considered": considered, "area": area, "place": place,
+        "jobs_considered": len(focused_jobs), "jobs_with_usable_salary": declared,
+        "salary_share": declared / len(focused_jobs) if focused_jobs else 0, "area": area, "place": place,
         "discarded_implausible": discarded,
         "note": "Solo ofertas que publican salario (suele ser una minoría); se descartan montos implausibles.",
         "groups": [

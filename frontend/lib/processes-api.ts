@@ -18,6 +18,13 @@ export async function fetchProcesses(signal?: AbortSignal) {
 export function saveProcess(value: ProcessInput, id?: string) {
   return requestJson<ProcessItem>(`/api/processes${id ? `/${encodeURIComponent(id)}` : ""}?sync_application=true`, { method: id ? "PUT" : "POST", body: JSON.stringify(value) });
 }
+export function updateProcessArchive(id: string, archived: boolean, rejected = false) {
+  type Route = paths["/api/processes/{process_id}/archive"]["patch"];
+  const body: Route["requestBody"]["content"]["application/json"] = { archived, rejected };
+  return requestJson<Route["responses"][200]["content"]["application/json"]>(
+    `/api/processes/${encodeURIComponent(id)}/archive`, { method: "PATCH", body: JSON.stringify(body) });
+}
+
 export function startProcess(job: { id: string; company?: string | null; title: string; url?: string | null }) {
   window.dispatchEvent(new CustomEvent(PROCESS_EVENT, { detail: { job_id: job.id, company: job.company ?? "", title: job.title, url: job.url ?? "", stage: "contact" } }));
 }

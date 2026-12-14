@@ -2,9 +2,9 @@
 
 import { Fragment, useEffect, useMemo, useState, type FormEvent } from "react";
 import { api } from "../lib/desktop-api";
-import { applicationStatusForProcess, fetchProcesses, saveProcess, STAGES, type ProcessInput, type ProcessItem } from "../lib/processes-api";
+import { applicationStatusForProcess, fetchProcesses, saveProcess, STAGES, updateProcessArchive, type ProcessInput, type ProcessItem } from "../lib/processes-api";
 import { isRecentArchive, trackingDay } from "../lib/tracking-dates";
-import { fetchTrackingApplications, updateApplication, type TrackedApplication, type TrackingApplicationItem } from "../lib/applications-api";
+import { fetchTrackingApplications, updateApplication, updateApplicationArchive, type TrackedApplication, type TrackingApplicationItem } from "../lib/applications-api";
 import ArchiveHistory from "./ArchiveHistory";
 import ProcessForm from "./ProcessForm";
 import ApplicationsView from "./ApplicationsView";
@@ -27,7 +27,6 @@ function trackingChanged() {
 export default function ProcessesView({ onContextChange }: { onContextChange?: (count: number, status: string) => void }) {
   const [items, setItems] = useState<ProcessItem[] | null>(null);
   const [applications, setApplications] = useState<TrackingApplicationItem[]>([]);
-  const [activity, setActivity] = useState<Record<string, number>>({});
   const [showHistory, setShowHistory] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<ProcessInput | null>(null);
@@ -59,7 +58,6 @@ export default function ProcessesView({ onContextChange }: { onContextChange?: (
           previous = serialized;
           setItems(snapshot[0]);
           setApplications(snapshot[1].applications);
-          setActivity(snapshot[1].activity);
         }
         setLoadError("");
       } catch (reason) {
@@ -81,10 +79,10 @@ export default function ProcessesView({ onContextChange }: { onContextChange?: (
     };
   }, []);
   // A discarded application also archives its linked process.
-  const discarded = useMemo(() => new Map(applications.filter((item) => item.status === "rejected" || item.status === "ignored").map((item) => [item.job_id, item])), [applications]);
-  const isArchived = (item: ProcessItem) => item.stage === "closed" || (!!item.job_id && discarded.has(item.job_id));
+  const discarded = useMemo(() => new Map(applications.filter((item) => item.archived_at || item.status === "rejected" || item.status === "ignored").map((item) => [item.job_id, item])), [applications]);
+  const isArchived = (item: ProcessItem) => item.stage === "closed" || !!item.archived_at || (!!item.job_id && discarded.has(item.job_id));
   const submitted = useMemo(() => new Set(applications.filter((item) => item.status === "applied" || item.archived_from_applied).map((item) => item.job_id)), [applications]);
-  const tracked = useMemo(() => (items ?? []).filter((item) => item.stage === "closed" || !item.job_id || !submitted.has(item.job_id)), [items, submitted]);
+  const tracked = useMemo(() => (items ?? []).filter((item) => item.stage === "closed" || item.archived_at || !item.job_id || !submitted.has(item.job_id)), [items, submitted]);
   const active = tracked.filter((item) => !isArchived(item));
   // The processes API orders dated commitments first and by due date.
   const nextCommitment = active.find((item) => item.due_date);
@@ -95,7 +93,7 @@ export default function ProcessesView({ onContextChange }: { onContextChange?: (
   });
   const processJobIds = useMemo(() => new Set(tracked.flatMap((item) => item.job_id ? [item.job_id] : [])), [tracked]);
   const archivedApplications = [...discarded.values()].filter((item) =>
-    (item.status === "rejected" || item.applied_at) && !processJobIds.has(item.job_id) &&
+    (item.status !== "ignored" || item.applied_at) && !processJobIds.has(item.job_id) &&
     isRecentArchive(item.archived_at ?? item.updated_at, today));
   const archivedCount = archivedProcesses.length + archivedApplications.length;
   const current = (showArchived ? archivedProcesses : active).find((item) => item.id === selected);
@@ -111,23 +109,42 @@ export default function ProcessesView({ onContextChange }: { onContextChange?: (
   }
   async function restoreApplication(item: TrackedApplication) {
     try {
-      await updateApplication(item.job_id, "applied");
+      if (item.status === "rejected" || item.status === "ignored") await updateApplication(item.job_id, "applied");
+      else await updateApplicationArchive(item.job_id, false);
       trackingChanged();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo restaurar la postulación."); }
   }
   async function toggleProcessArchive(item: ProcessItem) {
     setError("");
-    if (!item.job_id || item.stage === "closed") {
-      await moveStage(item, showArchived ? "contact" : "closed");
+    if (showArchived && item.stage === "closed") {
+      await moveStage(item, "contact");
       return;
     }
     try {
-      await updateApplication(item.job_id, showArchived ? applicationStatusForProcess(item.stage) : "rejected");
+      const application = item.job_id ? discarded.get(item.job_id) : undefined;
+      if (showArchived && item.job_id && application) {
+        if (application.status === "rejected" || application.status === "ignored") {
+          await updateApplication(item.job_id, applicationStatusForProcess(item.stage));
+        } else {
+          await updateApplicationArchive(item.job_id, false);
+        }
+      }
+      if (!showArchived || item.archived_at) await updateProcessArchive(item.id, !showArchived);
       setSelected(null);
       trackingChanged();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "No se pudo actualizar el archivo.");
     }
+  }
+
+  async function recordRejection(item: ProcessItem) {
+    setError("");
+    try {
+      if (item.job_id) await updateApplicationArchive(item.job_id, true, true);
+      else await updateProcessArchive(item.id, true, true);
+      setSelected(null);
+      trackingChanged();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo registrar el rechazo."); }
   }
 
   async function returnToApplications(item: ProcessItem) {
@@ -226,16 +243,17 @@ export default function ProcessesView({ onContextChange }: { onContextChange?: (
         </ul>
         {current && !editing && <aside className="processes-detail" aria-label={`Detalle de ${current.title}`}>
           <button type="button" className="processes-close" aria-label="Cerrar detalle" onClick={() => setSelected(null)}>×</button>
-          <p className="processes-kicker">{showArchived ? "Archivado" : STAGES[current.stage ?? "contact"]}</p>
+          <p className="processes-kicker">{showArchived ? (current.rejected_at || (current.job_id && discarded.get(current.job_id)?.rejected_at) ? "Rechazo recibido" : "Archivado") : STAGES[current.stage ?? "contact"]}</p>
           <TrackingOfferDetail key={current.id} item={current}>
             {current.next_step && <div className="processes-fact"><span>Próximo paso</span><strong>{current.next_step}</strong></div>}
             {current.due_date && <div className="processes-fact"><span>Fecha</span><strong>{formatDate(current.due_date)}</strong></div>}
             {current.notes && <p className="processes-note">{current.notes}</p>}
+            {!showArchived && <button type="button" className="archive-history-toggle" onClick={() => void recordRejection(current)}>Registrar rechazo recibido</button>}
           </TrackingOfferDetail>
         </aside>}
         {archivedApplication && !editing && <aside className="processes-detail" aria-label={`Detalle de ${archivedApplication.title}`}>
           <button type="button" className="processes-close" aria-label="Cerrar detalle" onClick={() => setSelected(null)}>×</button>
-          <p className="processes-kicker">Archivado</p>
+          <p className="processes-kicker">{archivedApplication.rejected_at ? "Rechazo recibido" : "Archivado"}</p>
           <TrackingOfferDetail key={archivedApplication.id} item={archivedApplication}>
             {archivedApplication.notes && <p className="processes-note">{archivedApplication.notes}</p>}
           </TrackingOfferDetail>
@@ -243,6 +261,6 @@ export default function ProcessesView({ onContextChange }: { onContextChange?: (
       </div>}
       {editing && <div className="processes-editor"><ProcessForm initial={editing} onCancel={() => setEditing(null)} onSaved={() => setEditing(null)} /></div>}
     </section>
-    <ApplicationsView activity={activity} today={today} items={items ? applications : null} onChanged={trackingChanged} onContextChange={onContextChange} processJobIds={processJobIds} />
+    <ApplicationsView today={today} items={items ? applications : null} onChanged={trackingChanged} onContextChange={onContextChange} processJobIds={processJobIds} />
   </div>;
 }

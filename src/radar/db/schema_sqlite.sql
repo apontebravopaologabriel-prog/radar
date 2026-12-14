@@ -202,7 +202,9 @@ CREATE TABLE IF NOT EXISTS applications (
     status TEXT NOT NULL,
     notes TEXT,
     applied_at TEXT,
-    updated_at TEXT NOT NULL DEFAULT (now())
+    updated_at TEXT NOT NULL DEFAULT (now()),
+    personal_archived_at TEXT,
+    rejected_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS application_events (
@@ -410,7 +412,8 @@ CREATE TABLE IF NOT EXISTS processes (
     notes TEXT,
     created_at TEXT NOT NULL DEFAULT (now()),
     updated_at TEXT NOT NULL DEFAULT (now()),
-    archived_at TEXT
+    archived_at TEXT,
+    rejected_at TEXT
 );
 CREATE INDEX IF NOT EXISTS processes_stage_due_idx ON processes(stage, due_date);
 -- End response-driven processes

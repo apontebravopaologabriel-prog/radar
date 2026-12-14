@@ -51,6 +51,7 @@ class ProcessItem(ProcessInput):
     created_at: str
     updated_at: str
     archived_at: str | None = None
+    rejected_at: str | None = None
 
 
 class ProcessList(BaseModel):
@@ -78,6 +79,19 @@ def list_processes() -> dict:
         return {"processes": [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]}
 
 
+def active_processes(limit: int, offset: int) -> list[dict]:
+    """Read the actionable process queue without private notes."""
+    with connection() as conn:
+        cursor = conn.execute("""SELECT p.id, p.job_id, p.company, p.title, p.url, p.stage, p.next_step, p.due_date
+            FROM processes p LEFT JOIN applications a ON a.job_id=p.job_id
+            WHERE p.stage<>'closed' AND p.archived_at IS NULL AND a.personal_archived_at IS NULL
+              AND (a.status IS NULL OR a.status NOT IN ('applied','ignored','rejected'))
+            ORDER BY NULLIF(p.due_date, '') IS NULL, p.due_date, p.updated_at DESC, p.id
+            LIMIT %s OFFSET %s""", (limit, offset))
+        names = [column[0] for column in cursor.description]
+        return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+
+
 class ArchiveEntry(BaseModel):
     id: str
     job_id: str | None
@@ -86,6 +100,7 @@ class ArchiveEntry(BaseModel):
     url: str | None
     notes: str | None
     archived_at: str
+    rejected_at: str | None
 
 
 class ArchivePage(BaseModel):
@@ -101,17 +116,20 @@ def archive_history(q: str = Query("", max_length=300), page: int = Query(1, ge=
         cursor = conn.execute(f"""
             WITH archived AS (
                 SELECT 'p:' || p.id AS id, p.job_id, p.company, p.title, p.url, p.notes,
-                    COALESCE(p.archived_at, {APPLICATION_ARCHIVED_AT}, p.updated_at) AS archived_at
+                    COALESCE(p.archived_at, {APPLICATION_ARCHIVED_AT}, p.updated_at) AS archived_at,
+                    COALESCE(p.rejected_at, CASE WHEN a.status='rejected' THEN a.rejected_at END) AS rejected_at
                 FROM processes p LEFT JOIN applications a ON a.job_id=p.job_id
-                WHERE p.stage='closed' OR a.status IN ('rejected', 'ignored')
+                WHERE p.stage='closed' OR p.archived_at IS NOT NULL OR a.status IN ('rejected', 'ignored')
+                   OR (a.personal_archived_at IS NOT NULL AND a.status<>'applied')
                 UNION ALL
                 SELECT 'a:' || a.id, a.job_id, c.name, j.title,
                     (SELECT source_url FROM job_sources WHERE job_id=j.id ORDER BY last_seen_at DESC LIMIT 1),
-                    a.notes, {APPLICATION_ARCHIVED_AT}
+                    a.notes, {APPLICATION_ARCHIVED_AT}, CASE WHEN a.status='rejected' THEN a.rejected_at END
                 FROM applications a JOIN jobs j ON j.id=a.job_id
                 LEFT JOIN companies c ON c.id=j.company_id
-                WHERE (a.status='rejected' OR (a.status='ignored' AND a.applied_at IS NOT NULL))
-                    AND NOT EXISTS (SELECT 1 FROM processes p WHERE p.job_id=a.job_id)
+                WHERE (a.personal_archived_at IS NOT NULL OR a.status='rejected' OR (a.status='ignored' AND a.applied_at IS NOT NULL))
+                    AND NOT EXISTS (SELECT 1 FROM processes p WHERE p.job_id=a.job_id
+                        AND (a.status<>'applied' OR p.stage='closed' OR p.archived_at IS NOT NULL))
             )
             SELECT * FROM archived
             WHERE instr(tracking_search(title || ' ' || COALESCE(company, '')), %s) > 0
@@ -120,6 +138,27 @@ def archive_history(q: str = Query("", max_length=300), page: int = Query(1, ge=
         names = [column[0] for column in cursor.description]
         rows = cursor.fetchall()
     return {"entries": [dict(zip(names, row, strict=True)) for row in rows[:size]], "has_more": len(rows) > size}
+
+
+class ProcessArchive(BaseModel):
+    archived: bool
+    rejected: bool = False
+
+
+@router.patch("/{process_id}/archive", response_model=ProcessArchive)
+def archive_process(process_id: str, payload: ProcessArchive) -> ProcessArchive:
+    if payload.rejected and not payload.archived:
+        raise HTTPException(422, "Un rechazo se registra en el archivo")
+    with connection() as conn:
+        changed = conn.execute(
+            """UPDATE processes SET archived_at=CASE WHEN %s THEN COALESCE(archived_at,now()) END,
+                   rejected_at=CASE WHEN %s THEN COALESCE(rejected_at,now()) WHEN %s THEN rejected_at END
+               WHERE id=%s AND stage<>'closed' AND (NOT %s OR job_id IS NULL)""",
+            (payload.archived, payload.rejected, payload.archived, process_id, payload.rejected),
+        ).rowcount
+    if not changed:
+        raise HTTPException(404, "No hay un proceso activo con ese identificador")
+    return payload
 
 
 _APPLICATION_STATUS = {
@@ -162,7 +201,8 @@ def update_process(process_id: str, payload: ProcessInput, sync_application: boo
         conn.execute(
             f"UPDATE processes SET {','.join(f'{key}=%s' for key in values)}, updated_at=now(), "
             "archived_at=CASE WHEN %s='closed' THEN "
-            "CASE WHEN stage='closed' THEN COALESCE(archived_at, updated_at) ELSE now() END END WHERE id=%s",
+            "COALESCE(archived_at, CASE WHEN stage='closed' THEN updated_at ELSE now() END) "
+            "WHEN stage<>'closed' THEN archived_at END WHERE id=%s",
             [*values.values(), payload.stage, process_id],
         )
         if sync_application and payload.job_id:

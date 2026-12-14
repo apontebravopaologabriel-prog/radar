@@ -34,6 +34,7 @@ from radar.db.queries import (
     skill_history,
     skill_overview,
 )
+from radar.inbox import router as inbox_router
 from radar.paths import frontend_dir
 from radar.processes import router as processes_router
 from radar.routers.agent import router as agent_router
@@ -84,6 +85,7 @@ app.include_router(agent_router)
 app.include_router(market_router)
 app.include_router(tracking_router)
 app.include_router(processes_router)
+app.include_router(inbox_router)
 
 if FRONTEND_OUT.exists():
     next_dir = FRONTEND_OUT / "_next"

@@ -21,8 +21,8 @@ def test_same_portal_offer_keeps_id_sources_and_personal_state_when_title_change
     ingest_jobs([job()])
     with connection() as c:
         id = c.execute("SELECT id FROM jobs").fetchone()[0]
-    set_job_favorite(id)
     track_application(id, "applied", "keep note")
+    set_job_favorite(id)  # A legacy or manually added star must survive re-ingestion.
     ingest_jobs([job(title="Analista de Data Senior", location="Miraflores")])
     with connection() as c:
         assert c.execute("SELECT id,title,location FROM jobs").fetchall() == [(id, "Analista de Data Senior", "Miraflores")]

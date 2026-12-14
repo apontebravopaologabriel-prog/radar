@@ -48,7 +48,7 @@ export default function ArchiveHistory() {
       </li>)}</ul>
       {entry && <aside className="processes-detail" aria-label={`Detalle de ${entry.title}`}>
         <button type="button" className="processes-close" aria-label="Cerrar detalle" onClick={() => setSelected(null)}>×</button>
-        <p className="processes-kicker">Archivado · {formatPublicationDate(entry.archived_at)}</p>
+        <p className="processes-kicker">{entry.rejected_at ? "Rechazo recibido" : "Archivado"} · {formatPublicationDate(entry.archived_at)}</p>
         <TrackingOfferDetail key={entry.id} item={entry}>
           {entry.notes && <p className="processes-note">{entry.notes}</p>}
         </TrackingOfferDetail>
