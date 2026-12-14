@@ -211,3 +211,42 @@ def test_skill_groups_preserve_names_for_drilldown(offers):
     }
     response = client.get("/api/analytics/offers", params={**BASE, "dimension": "skill", "value": "English"})
     assert response.json()["total"] == 1
+
+
+def test_classification_and_local_radius_filters():
+    from radar.classify import classify
+    from radar.domain.models import RawJob
+    from radar.geolocation import infer_location
+    from radar.taxonomy import infer_relevance
+
+    # Aliases Chosica and Salamanca resolve to districts
+    assert infer_location("Chosica, Peru").label == "Lurigancho-Chosica"
+    assert infer_location("Salamanca, LIM, Peru").label == "Ate"
+
+    # False positives (RRHH / Conductores) -> out_of_focus
+    for title in ("Analista de RRHH - 100% remoto", "Conductores Profesionales AIIIA - Chorrillos"):
+        job = RawJob("t", title, "Corp", "https://e.com/fp", description="Excel y procesos operativos.")
+        cls = classify(job)
+        assert infer_relevance(job, cls.primary_area.value).tier == "out_of_focus"
+
+    # False negatives (Analista de datos / compras + comercial) -> rescued into core
+    for title, desc in [
+        ("Analista de datos BI / Inteligencia comercial", "SQL, Power BI y dashboards de gestión."),
+        ("Analista de compras / Analista Comercial", "Compras industriales, proveedores y SAP."),
+    ]:
+        job = RawJob("t", title, "Corp", "https://e.com/fn", description=desc)
+        cls = classify(job)
+        assert infer_relevance(job, cls.primary_area.value).tier == "core"
+
+    # Generic "Lima, Peru" is excluded from local district-scale radius queries
+    now = datetime.now(UTC)
+    ingest_jobs([
+        RawJob("t", "Analista de Operaciones", "DistCorp", "https://e.com/dist", location="La Victoria, Lima",
+               description="Excel y operaciones.", published_at=now),
+        RawJob("t", "Analista de Operaciones", "GenCorp", "https://e.com/gen", location="Lima, Peru",
+               description="Excel y operaciones.", published_at=now),
+    ])
+    center = infer_location("La Victoria")
+    res = overview({"market_id": "industrial_engineering", "latitude": center.latitude, "longitude": center.longitude, "radius_km": 5})
+    assert res["total"] == 1
+    assert res["companies"] == [{"value": "DistCorp", "count": 1}]
