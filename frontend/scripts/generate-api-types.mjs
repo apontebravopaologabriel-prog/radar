@@ -11,7 +11,7 @@ from radar.routers.tracking import router as tracking_router
 from radar.processes import router as processes_router
 from radar.analysis import router as analysis_router
 
-agent_paths = {"/api/applications", "/api/applications/tracking", "/api/applications/{job_id}", "/api/refresh", "/api/refresh/status"}
+agent_paths = {"/api/applications", "/api/applications/tracking", "/api/applications/{job_id}", "/api/applications/{job_id}/archive", "/api/refresh", "/api/refresh/status"}
 job_paths = {
     "/api/processes", "/api/processes/{process_id}",
     "/api/analytics/overview", "/api/analytics/offers",

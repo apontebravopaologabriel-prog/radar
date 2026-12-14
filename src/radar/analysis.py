@@ -252,6 +252,23 @@ def _salary_midpoint(job: dict) -> float | None:
     return sum(values) / len(values)
 
 
+def salary_samples(rows: list[dict], *, minimums: dict[str, float] | None = None) -> tuple[dict[tuple[str, str], list[float]], int]:
+    """Group declared pay without converting or assuming a missing period."""
+    groups: dict[tuple[str, str], list[float]] = defaultdict(list)
+    discarded = 0
+    for job in rows:
+        midpoint = _salary_midpoint(job)
+        if midpoint is None:
+            continue
+        currency = (job["salary_currency"] or "unknown").strip().upper()
+        period = _salary_period(job["salary_period"])
+        if minimums and period in {"month", "unknown"} and midpoint < minimums.get(currency, 1):
+            discarded += 1
+            continue
+        groups[(currency if currency != "UNKNOWN" else "unknown", period)].append(midpoint)
+    return groups, discarded
+
+
 def _salary_bin(value: float) -> str:
     if value < 1500:
         return "< 1,500"
@@ -299,11 +316,7 @@ def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:
     publications = [Breakdown(value=(datetime.fromisoformat(start) + timedelta(days=i)).date().isoformat(),
                               count=days[(datetime.fromisoformat(start) + timedelta(days=i)).date().isoformat()])
                     for i in range(scope.max_age_days)]
-    salaries: dict[tuple[str, str], list[float]] = defaultdict(list)
-    for job in rows:
-        midpoint = _salary_midpoint(job)
-        if midpoint is not None:
-            salaries[(job["salary_currency"], job["salary_period"])].append(midpoint)
+    salaries, _ = salary_samples(rows)
     groups = []
     for (currency, period), values in sorted(salaries.items()):
         values.sort()
@@ -339,6 +352,48 @@ def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:
 @router.get("/overview", response_model=Overview, response_model_exclude_none=True)
 def overview(scope: Annotated[AnalysisScope, Query()]):
     return _overview(scope, _annotated_jobs(scope))
+
+
+def market_report(scope: AnalysisScope, sections: list[str], limit: int) -> dict:
+    """Compute requested facets from one visible market sample."""
+    rows = _annotated_jobs(scope) if {"skills", "sources"}.intersection(sections) else scoped_jobs(scope)
+    start, end = visible_date_bounds(scope.max_age_days)
+    limit = min(max(limit, 1), 30)
+    report = {"offers_in_scope": len(rows), "published_from": start, "published_before": end,
+              "scope_type": "visible_market_sample"}
+    columns = {"areas": "primary_area", "districts": "district", "companies": "company",
+               "work_modes": "work_mode", "seniorities": "seniority", "sectors": "sector"}
+    for name in sections:
+        if name == "salaries":
+            salaries, _ = salary_samples(rows)
+            declared = sum(map(len, salaries.values()))
+            from statistics import median
+
+            report[name] = {"offers_with_usable_pay": declared,
+                            "share_pct": round(100 * declared / len(rows), 1) if rows else None,
+                            "groups": [{"currency": c, "period": p, "count": len(v), "min": min(v),
+                                        "median": median(v), "max": max(v)} for (c, p), v in sorted(salaries.items())]}
+            continue
+        if name == "skills":
+            from radar.db.queries import get_profile
+
+            levels = (get_profile() or {}).get("skills", {})
+            skills = _skill_breakdown((skill, level, requirement) for job in rows
+                                      for skill, (_, level, requirement) in job["skill_meta"].items())
+            report[name] = [{**item.model_dump(exclude_none=True, exclude={"levels"}), "your_level": levels.get(item.value)}
+                            for item in skills[:limit]]
+            continue
+        if name == "sources":
+            items = _breakdown(source for job in rows for source in job["sources"])
+        elif name == "education":
+            items = _ordered_breakdown((_education_label(job["required_degree_min"]) for job in rows), EDUCATION_ORDER)
+        elif name == "experience":
+            items = _ordered_breakdown((_experience_years_label(job["required_years_min"]) for job in rows), EXPERIENCE_YEARS_ORDER)
+        else:
+            items = _breakdown(job[columns[name]] or "No indicado" for job in rows
+                               if name != "companies" or _identified_company(job["company"]))
+        report[name] = [item.model_dump(exclude_none=True) for item in items[:limit]]
+    return report
 
 
 def matching_jobs(scope: AnalysisScope, dimension: Dimension | None, value: str | None) -> list[dict]:

@@ -16,6 +16,13 @@ export function fetchTrackingApplications(signal?: AbortSignal): Promise<Trackin
   return requestJson("/api/applications/tracking", { signal });
 }
 
+export function updateApplicationArchive(jobId: string, archived: boolean, rejected = false) {
+  type Route = paths["/api/applications/{job_id}/archive"]["patch"];
+  const body: Route["requestBody"]["content"]["application/json"] = { archived, rejected };
+  return requestJson<Route["responses"][200]["content"]["application/json"]>(
+    `/api/applications/${encodeURIComponent(jobId)}/archive`, { method: "PATCH", body: JSON.stringify(body) });
+}
+
 export function updateApplication(jobId: string, status: ApplicationUpdate["status"], notes?: string | null): Promise<ApplicationUpdated> {
   const body: ApplicationUpdate = { status, notes };
   return requestJson(`/api/applications/${encodeURIComponent(jobId)}`, { method: "PUT", body: JSON.stringify(body) });

@@ -36,6 +36,24 @@ export async function fetchJob(id: string, signal?: AbortSignal): Promise<JobByI
   return ((await response.json()) as JobById).job;
 }
 
+export async function markJobApplied(id: string): Promise<boolean> {
+  const result = await requestJson<{ updated: number }>("/api/inbox/action", {
+    method: "POST", body: JSON.stringify({ action: "applied", job_ids: [id] }),
+  });
+  return result.updated > 0;
+}
+
+export function reviewInboxProposal(id: string, signal?: AbortSignal) {
+  return requestJson<{ label: string; offers: { title: string; company: string | null }[] }>(
+    `/api/inbox/proposals/${encodeURIComponent(id)}`, { signal });
+}
+
+export function confirmInboxProposal(id: string, approve: boolean) {
+  return requestJson<{ updated: number }>(`/api/inbox/proposals/${encodeURIComponent(id)}`, {
+    method: "POST", body: JSON.stringify({ approve }),
+  });
+}
+
 export async function updateJobFavorite(id: string, favorite: boolean): Promise<void> {
   await requestJson(`/api/jobs/${encodeURIComponent(id)}/favorite`, {
     method: favorite ? "PUT" : "DELETE",

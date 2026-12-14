@@ -2,10 +2,9 @@
 
 import dynamic from "next/dynamic";
 import { FormEvent, PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fetchFavoriteJobs, fetchHiddenJobs, fetchJob, fetchJobDescription, fetchJobs, fetchSkillOverview, updateJobFavorite, updateJobStatus } from "../lib/api";
+import { confirmInboxProposal, fetchFavoriteJobs, fetchHiddenJobs, fetchJob, fetchJobDescription, fetchJobs, fetchSkillOverview, markJobApplied, reviewInboxProposal, updateJobFavorite, updateJobStatus } from "../lib/api";
 import type { AnalysisScope } from "../lib/analysis-api";
 import { analysisScope, filtersFromScope } from "../lib/analysis-scope";
-import { updateApplication } from "../lib/applications-api";
 import { districtKey } from "../lib/districts";
 import { fetchMarkets, type Market } from "../lib/markets-api";
 import type { AgentContext } from "../lib/desktop-api";
@@ -121,6 +120,30 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
   const [expandedDescriptionId, setExpandedDescriptionId] = useState<string | null>(null);
   const [radarLabel, setRadarLabel] = useState<string | null>(null);
   const [toast, setToast] = useState<{ id: number; message: string; undo?: () => void } | null>(null);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get("inbox_proposal");
+    if (!id) return;
+    const controller = new AbortController();
+    const clearLink = () => {
+      url.searchParams.delete("inbox_proposal");
+      window.history.replaceState(null, "", url);
+    };
+    void reviewInboxProposal(id, controller.signal).then(async ({ label, offers }) => {
+      if (controller.signal.aborted) return;
+      const list = offers.map(({ title, company }) => `• ${title}${company ? ` — ${company}` : ""}`);
+      const approve = window.confirm(`${label}\n\n${list.join("\n")}\n\nRadar no envía postulaciones.`);
+      clearLink();
+      const result = await confirmInboxProposal(id, approve);
+      if (approve) window.dispatchEvent(new CustomEvent("radar:jobs-changed"));
+      setToast({ id: Date.now(), message: approve ? `Ofertas actualizadas: ${result.updated}.` : "Propuesta cancelada." });
+    }).catch((reason) => {
+      if (controller.signal.aborted) return;
+      clearLink();
+      setToast({ id: Date.now(), message: reason instanceof Error ? reason.message : "No se pudo revisar la propuesta." });
+    });
+    return () => controller.abort();
+  }, []);
   const [descriptions, setDescriptions] = useState<Record<string, string | null>>({});
   const baseJob = useMemo(() => [...jobs, ...hiddenJobs, ...favoriteJobs, ...chatJobs].find((job) => job.id === selectedId) || null, [chatJobs, favoriteJobs, hiddenJobs, jobs, selectedId]);
   // Los listados llegan sin descripción (slim): se pide la de la oferta abierta y se guarda en memoria.
@@ -375,19 +398,10 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     setStatusError(null);
     forgetJob(target.id);
     try {
-      await updateApplication(target.id, "applied");
-      let isFavorite = target.is_favorite;
-      if (isFavorite) {
-        try {
-          await updateJobFavorite(target.id, false);
-          isFavorite = false;
-        } catch {
-          // Keep the confirmed application even if favorite cleanup fails separately.
-        }
-      }
-      notify(isFavorite ? "Postulación guardada; no se pudo quitar el favorito." : "Postulación guardada en Mi búsqueda.");
+      const changed = await markJobApplied(target.id);
+      notify(changed ? "Postulación guardada en Mi búsqueda." : "La oferta ya tenía seguimiento; no se cambió su estado.");
       window.dispatchEvent(new CustomEvent("radar:jobs-changed"));
-      return { ...target, user_application: "applied", is_favorite: isFavorite };
+      return changed ? { ...target, user_application: "applied", is_favorite: false } : null;
     } catch {
       unforgetJob(target);
       const message = "No se pudo guardar la postulación.";
@@ -664,8 +678,8 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
 
           <div className="map-mode"><div className="section-label">Visualización</div><div className="segmented">{([["jobs", "Ofertas"], ["heatmap", "Distritos"], ["radar", "Radar"]] as const).map(([value, label]) => <button key={value} className={mode === value ? "active" : ""} onClick={() => changeMode(value)} type="button">{label}</button>)}</div>{mode === "radar" && <div className="radar-controls"><div className="radar-center-control"><span>Centro del radar</span><div className="radar-center-select"><button className={radarCenterOpen ? "open" : ""} type="button" aria-haspopup="listbox" aria-expanded={radarCenterOpen} onClick={() => setRadarCenterOpen((current) => !current)}>{radarDistrict ? `${radarDistrict.district} · ${radarDistrict.count} ofertas` : "Selecciona un distrito"}<b>⌄</b></button>{radarCenterOpen && <div className="radar-center-menu" role="listbox" aria-label="Centro del radar">{districtStats.map((district) => <button key={district.key} className={radarDistrictKey === district.key ? "active" : ""} type="button" role="option" aria-selected={radarDistrictKey === district.key} onClick={() => selectRadarDistrict(district.key)}>{district.district}<span>{district.count} ofertas</span></button>)}</div>}</div></div><div className="radar-locate-row"><button className="radar-locate" type="button" disabled={locating} onClick={locateMe}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></svg>{locating ? "Localizando…" : "Mi ubicación"}</button><small>o elige un punto en el mapa</small></div><span className="radar-readout">Ubicación aproximada · {visibleJobs.length} ofertas</span><label className="radar-radius-select">Radio<select aria-label="Radio del radar" value={radarRadiusKm} onChange={(event) => { setRadarRadiusKm(Number(event.target.value)); setSelectedId(null); }}>{radarRadiusCounts.map(({ radius, count }) => <option key={radius} value={radius}>{radius} km · {count} ofertas</option>)}</select></label></div>}</div>
           {mode === "jobs" && <>
-          <div className="job-list-header"><span>{showHidden ? "Ofertas ocultas" : showFavorites ? "Favoritos" : selectedSkill ? `Ofertas con ${selectedSkill}` : selectedDistrict ? `Ofertas en ${selectedDistrict.district}` : "Ofertas recientes"}</span><div className="job-list-tools"><span>{loading && jobs.length === 0 && !showHidden && !showFavorites ? "…" : `${showHidden ? archivedJobs.length : showFavorites ? favoriteJobs.length : visibleJobs.filter((job) => job.latitude !== null && job.longitude !== null).length} ${showHidden ? "archivadas" : showFavorites ? "guardadas" : "en mapa"}`}</span>{selectedSkill && !showHidden && !showFavorites && <button className="clear-skill-filter" type="button" onClick={() => setSelectedSkill(null)} aria-label="Quitar filtro de competencia" title="Quitar filtro de competencia">×</button>}</div></div>
-          <div className="view-tabs" role="tablist" aria-label="Vista de ofertas">{([["active", "activas", !showHidden && !showFavorites], ["favorites", "★ fav", showFavorites], ["hidden", "archivo", showHidden]] as const).map(([view, label, active]) => <button key={view} type="button" role="tab" aria-selected={active} className={`view-tab ${view} ${active ? "active" : ""}`} onClick={() => void switchView(view)}>{view === "hidden" && <IconEyeOff />}{label}</button>)}</div>
+          <div className="job-list-header"><span>{showHidden ? "Ocultas · 7 días" : showFavorites ? "Favoritos" : selectedSkill ? `Ofertas con ${selectedSkill}` : selectedDistrict ? `Ofertas en ${selectedDistrict.district}` : "Ofertas recientes"}</span><div className="job-list-tools"><span>{loading && jobs.length === 0 && !showHidden && !showFavorites ? "…" : `${showHidden ? archivedJobs.length : showFavorites ? favoriteJobs.length : visibleJobs.filter((job) => job.latitude !== null && job.longitude !== null).length} ${showHidden ? "archivadas" : showFavorites ? "guardadas" : "en mapa"}`}</span>{selectedSkill && !showHidden && !showFavorites && <button className="clear-skill-filter" type="button" onClick={() => setSelectedSkill(null)} aria-label="Quitar filtro de competencia" title="Quitar filtro de competencia">×</button>}</div></div>
+          <div className="view-tabs" role="tablist" aria-label="Vista de ofertas">{([["active", "activas", !showHidden && !showFavorites], ["favorites", "★ fav", showFavorites], ["hidden", "ocultas", showHidden]] as const).map(([view, label, active]) => <button key={view} type="button" role="tab" aria-selected={active} className={`view-tab ${view} ${active ? "active" : ""}`} onClick={() => void switchView(view)}>{view === "hidden" && <IconEyeOff />}{label}</button>)}</div>
 
           {statusError && <div className="status-error">{statusError}</div>}
           <div className="job-list" ref={containerRef}>{loading && jobs.length === 0 && !showHidden && !showFavorites && <div className="empty-state">Buscando ofertas<LoadingDots /></div>}{!loading && error && !showHidden && !showFavorites && <div className="empty-state error-state">{error}</div>}{!loading && !error && listedJobs.length === 0 && <div className="empty-state">{showHidden ? "> archivo vacío" : showFavorites ? "> sin favoritos guardados" : "No hay ofertas con estos filtros. Prueba a limpiar los filtros o ampliar la antigüedad."}</div>}{trimmed && <div style={{ height: spacerHeight }} aria-hidden="true" />}{pagedJobs.map((job) => <JobCard key={job.id} job={job} selected={selectedId === job.id} showHidden={showHidden} onSelect={selectJob} onToggleFavorite={toggleFavorite} onMarkApplied={(target) => void markApplied(target)} onQuickHide={(target) => void hideJob(target)} onRestore={(target) => void restoreJob(target)} />)}{bottomSpacerHeight > 0 && <div style={{ height: bottomSpacerHeight }} aria-hidden="true" />}</div>
@@ -710,7 +724,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
               </div>
               <div className={`map-wrap ${mode === "radar" ? "radar-active" : ""}`}>
                 <MapView resetRevision={viewResetRevision} radarCounts={radarCountsMap} onPickRadarCenter={(center) => pickRadarCenter(center, "PUNTO EN MAPA")} jobs={mode === "radar" ? visibleJobs : portalJobs} mode={mode} radarCenter={radarCenter} radarRadiusKm={radarRadiusKm} radarDistrictKey={radarDistrictKey} selectedDistrictKey={selectedDistrictKey} onSelectJob={(jobId) => { const job = visibleJobs.find((item) => item.id === jobId); if (job) selectJob(job); }} onSelectDistrict={selectDistrict} />
-                {(mode === "heatmap" || mode === "radar") && <aside className="offer-scroll" aria-label="Ofertas visibles" style={offerPanelHeight ? { height: `${offerPanelHeight}px` } : undefined}><div className="offer-resize-handle" role="separator" aria-label="Ajustar altura de ofertas" onPointerDown={startOfferResize} /><div className="offer-scroll-heading"><span title={currentMarket?.name}>{showHidden ? "Archivo" : showFavorites ? "Favoritos" : "Ofertas"}</span><div className="offer-scroll-tools"><strong>{loading && jobs.length === 0 && !showHidden && !showFavorites ? "…" : signalJobs.length.toString()}</strong><div className="view-tabs" role="tablist" aria-label="Vista de ofertas">{([["active", "activas", !showHidden && !showFavorites], ["favorites", "favoritos", showFavorites], ["hidden", "archivo", showHidden]] as const).map(([view, label, active]) => <button key={view} type="button" role="tab" aria-label={label} title={label} aria-selected={active} className={`view-tab ${view} ${active ? "active" : ""}`} onClick={() => void switchView(view)}><ViewIcon view={view} /></button>)}</div></div></div><div className="offer-scroll-list" ref={containerRef2}>{trimmed2 && <div style={{ height: spacerHeight2 }} aria-hidden="true" />}{pagedJobsMap.map((job) => <OfferSignalCard key={job.id} job={job} selected={selectedId === job.id} showHidden={showHidden} onSelect={selectJob} onToggleFavorite={toggleFavorite} onMarkApplied={(target) => void markApplied(target)} onQuickHide={(target) => void hideJob(target)} onRestore={(target) => void restoreJob(target)} />)}{bottomSpacerHeight2 > 0 && <div style={{ height: bottomSpacerHeight2 }} aria-hidden="true" />}{!loading && error && <span className="offer-scroll-empty" role="alert">{error}</span>}{!loading && !error && signalJobs.length === 0 && <span className="offer-scroll-empty">{showHidden ? "> archivo vacío" : showFavorites ? "> sin favoritos guardados" : "No hay ofertas con estos filtros. Amplía la antigüedad o limpia los filtros."}</span>}</div></aside>}
+                {(mode === "heatmap" || mode === "radar") && <aside className="offer-scroll" aria-label="Ofertas visibles" style={offerPanelHeight ? { height: `${offerPanelHeight}px` } : undefined}><div className="offer-resize-handle" role="separator" aria-label="Ajustar altura de ofertas" onPointerDown={startOfferResize} /><div className="offer-scroll-heading"><span title={currentMarket?.name}>{showHidden ? "Archivo" : showFavorites ? "Favoritos" : "Ofertas"}</span><div className="offer-scroll-tools"><strong>{loading && jobs.length === 0 && !showHidden && !showFavorites ? "…" : signalJobs.length.toString()}</strong><div className="view-tabs" role="tablist" aria-label="Vista de ofertas">{([["active", "activas", !showHidden && !showFavorites], ["favorites", "favoritos", showFavorites], ["hidden", "ocultas", showHidden]] as const).map(([view, label, active]) => <button key={view} type="button" role="tab" aria-label={label} title={label} aria-selected={active} className={`view-tab ${view} ${active ? "active" : ""}`} onClick={() => void switchView(view)}><ViewIcon view={view} /></button>)}</div></div></div><div className="offer-scroll-list" ref={containerRef2}>{trimmed2 && <div style={{ height: spacerHeight2 }} aria-hidden="true" />}{pagedJobsMap.map((job) => <OfferSignalCard key={job.id} job={job} selected={selectedId === job.id} showHidden={showHidden} onSelect={selectJob} onToggleFavorite={toggleFavorite} onMarkApplied={(target) => void markApplied(target)} onQuickHide={(target) => void hideJob(target)} onRestore={(target) => void restoreJob(target)} />)}{bottomSpacerHeight2 > 0 && <div style={{ height: bottomSpacerHeight2 }} aria-hidden="true" />}{!loading && error && <span className="offer-scroll-empty" role="alert">{error}</span>}{!loading && !error && signalJobs.length === 0 && <span className="offer-scroll-empty">{showHidden ? "> archivo vacío" : showFavorites ? "> sin favoritos guardados" : "No hay ofertas con estos filtros. Amplía la antigüedad o limpia los filtros."}</span>}</div></aside>}
                 {selectedJob && (
                   <MapJobPopover
                     selectedJob={selectedJob}

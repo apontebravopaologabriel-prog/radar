@@ -58,11 +58,12 @@ class Tool:
 
 REGISTRY: dict[str, Tool] = {}
 
-MARKET_READS = frozenset({
+MARKET_LOOKUPS = frozenset({"get_job_details", "compare_jobs", "get_interview_dossier"})
+MARKET_READS = MARKET_LOOKUPS | frozenset({
     "search_saved_jobs", "get_market_summary", "list_recommended_jobs", "get_today_feed",
-    "find_jobs_near", "get_job_details", "compare_jobs", "get_skill_demand",
+    "find_jobs_near", "get_skill_demand",
     "get_market_breakdown", "get_place_profile", "compare_places", "get_salary_stats",
-    "plan_learning", "get_skill_impact", "audit_classification",
+    "plan_learning", "get_skill_impact", "audit_classification", "analyze_market",
 })
 
 
@@ -91,6 +92,8 @@ def _market_reader(fn):
                 bound.arguments[name] = None if value == "" else value
         with using_query(scope):
             result = fn(*bound.args, **bound.kwargs)
+        if fn.__name__ in MARKET_LOOKUPS:
+            return {**result, "classification_market_id": scope.values()["market_id"]}
         return {**result, "query_context": scope.values()}
 
     scoped.__signature__ = signature.replace(parameters=[*signature.parameters.values(),
@@ -114,6 +117,10 @@ def chat_tools() -> list[Tool]:
     return [t for t in REGISTRY.values() if t.chat]
 
 
+# Legacy MCP calls remain available for clients migrating to search_saved_jobs and analyze_market.
+MCP_LEGACY_TOOLS = frozenset({"get_today_feed", "find_jobs_near", "get_market_breakdown", "get_skill_demand",
+                             "get_salary_stats", "get_place_profile"})
+
 # Superficie curada para el servidor MCP externo (Antigravity, Claude Code, etc.).
 # Excluye herramientas acopladas a la UI web (get_help, get_setup_status, cv_doc_*, memoria del chat interno),
 # alias duplicados (get_user_profile, get_my_profile, plan_learning, get_skill_impact,
@@ -129,6 +136,9 @@ MCP_TOOLS: frozenset[str] = frozenset({
     # Seguimiento e Inbox
     "track_job_application",
     "favorite_job",
+    "propose_inbox_action",
+    "list_favorites",
+    "list_active_processes",
     "list_job_applications",
     "import_job_url",
     # CV y perfil
@@ -136,6 +146,7 @@ MCP_TOOLS: frozenset[str] = frozenset({
     "update_cv",
     "update_profile_fields",
     # Inteligencia de mercado y SQL
+    "analyze_market",
     "get_market_breakdown",
     "get_skill_demand",
     "get_salary_stats",
@@ -153,6 +164,8 @@ def mcp_tools() -> list[Tool]:
 # Grupos que el chat carga bajo demanda con `load_tools`: sus esquemas pesan en cada mensaje y casi nunca
 # se usan. Las herramientas fuera de estos grupos (mercado, ofertas, seguimiento, memoria) van siempre.
 TOOL_GROUPS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "bandeja": ("revisar favoritos y proponer quitar ★, ocultar, restaurar o registrar que ya postulaste",
+                ("list_favorites", "change_inbox")),
     "analitica": ("comparar ofertas o zonas y analizar el mercado",
                   ("get_screen_analysis", "compare_jobs", "compare_places", "get_place_profile", "get_salary_stats", "get_skill_demand", "plan_learning")),
     "cv": ("consultar la trayectoria factual",

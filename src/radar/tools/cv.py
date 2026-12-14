@@ -48,30 +48,34 @@ def resolve_nearest_districts(reference: str, limit: int = 3) -> dict:
 
 @tool(chat=False)
 def get_interview_dossier(query_or_job_id: str, include_full_cv: bool = False) -> dict:
-    """Prepara una entrevista: oferta, brechas y evidencia pertinente. Incluye el CV completo solo si se pide expresamente."""
+    """Oferta por ID, URL guardada o nombre; si hay varias, devuelve candidatos antes de preparar el dossier."""
     from radar import insights
     from radar.db.database import connection
+    from radar.normalize import normalize_text
+    from radar.query_context import CURRENT_QUERY
 
     needle = (query_or_job_id or "").strip()
     if not needle:
         raise ValueError("Indica el ID de la oferta o el nombre de la empresa/puesto")
 
-    details = None
-    other_matches: list[dict] = []
     try:
-        details = insights.job_details(needle)
+        details = insights.job_details(needle, compact=True)
     except ValueError:
-        like = f"%{needle}%"
+        if needle.startswith(("https://", "http://")):
+            return {"found": False, "query": needle, "matches": []}
+        term = normalize_text(needle)
+        if not term:
+            return {"found": False, "query": needle, "matches": []}
         with connection() as conn:
             rows = conn.execute(
-                """SELECT j.id, j.title, c.name, j.location, j.published_at, j.relevance_score,
+                """SELECT j.id, j.title, c.name, j.location, j.published_at,
                           a.status AS user_application,
                           EXISTS(SELECT 1 FROM job_user_favorites f WHERE f.job_id=j.id) AS is_favorite
                    FROM jobs j
                    LEFT JOIN companies c ON c.id=j.company_id
                    LEFT JOIN applications a ON a.job_id=j.id
                    WHERE j.duplicate_status='canonical'
-                     AND (j.title LIKE %s OR c.name LIKE %s OR j.description_clean LIKE %s)
+                     AND (instr(j.title_normalized, %s)>0 OR instr(c.normalized_name, %s)>0)
                    ORDER BY CASE a.status
                               WHEN 'interview' THEN 0
                               WHEN 'interviewing' THEN 0
@@ -81,32 +85,22 @@ def get_interview_dossier(query_or_job_id: str, include_full_cv: bool = False) -
                               ELSE 4
                             END,
                             is_favorite DESC,
-                            j.published_at DESC NULLS LAST
-                   LIMIT 8""",
-                (like, like, like),
+                            j.published_at DESC NULLS LAST, j.id
+                   LIMIT 9""",
+                (term, term),
             ).fetchall()
         if not rows:
             return {"found": False, "query": needle, "matches": []}
-        best_id = str(rows[0][0])
-        details = insights.job_details(best_id)
-        other_matches = [
-            {
-                "id": r[0],
-                "title": r[1],
-                "company": r[2],
-                "location": r[3],
-                "published_at": str(r[4] or ""),
-                "user_application": r[6],
-                "is_favorite": bool(r[7]),
-            }
-            for r in rows[1:5]
-        ]
+        if len(rows) > 1:
+            matches = [{"id": r[0], "title": r[1], "company": r[2], "location": r[3],
+                        "published_at": r[4], "user_application": r[5], "is_favorite": bool(r[6])} for r in rows[:8]]
+            return {"found": False, "ambiguous": True, "query": needle, "has_more": len(rows) > 8, "matches": matches}
+        details = insights.job_details(str(rows[0][0]), compact=True)
 
     job_id = str(details["id"])
     raw_cv = cv_store.load_profile() or {}
-    if details.get("your_tracking"):
-        details = {**details, "your_tracking": {"status": details["your_tracking"]["status"]}}
-    base = cv_baseline.baseline(job_id, raw_cv) if raw_cv else None
+    market_id = CURRENT_QUERY.get().values()["market_id"]
+    base = cv_baseline.baseline(job_id, raw_cv, market_id=market_id) if raw_cv else None
     readiness = cv_baseline.readiness(base, details.get("description") or "") if base else None
 
     return {
@@ -114,7 +108,6 @@ def get_interview_dossier(query_or_job_id: str, include_full_cv: bool = False) -
         "job": details,
         "baseline": base,
         "readiness": readiness,
-        "other_matches": other_matches,
         **({"real_cv": {k: v for k, v in raw_cv.items() if not k.startswith("_") and k != "has_photo"} or None}
            if include_full_cv else {}),
     }

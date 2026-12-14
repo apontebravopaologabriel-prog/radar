@@ -19,7 +19,7 @@ export default function ProcessForm({ initial, id, onSaved, onCancel }: { initia
     <fieldset disabled={busy}><legend>{id ? "Editar proceso" : "Registrar contacto"}</legend>
       <label>Empresa<input required maxLength={300} value={value.company} onChange={(e) => setValue({ ...value, company: e.target.value })} /></label>
       <label>Puesto<input required maxLength={500} value={value.title} onChange={(e) => setValue({ ...value, title: e.target.value })} /></label>
-      <label>Etapa<select value={value.stage ?? "contact"} onChange={(e) => setValue({ ...value, stage: e.target.value as ProcessInput["stage"] })}>{Object.entries(STAGES).map(([key, text]) => <option key={key} value={key}>{text}</option>)}</select></label>
+      <label>Etapa<select value={value.stage ?? "contact"} onChange={(e) => setValue({ ...value, stage: e.target.value as ProcessInput["stage"] })}>{Object.entries(STAGES).filter(([key]) => key !== "closed" || value.stage === "closed").map(([key, text]) => <option key={key} value={key}>{text}</option>)}</select></label>
       <details open={Boolean(id)}><summary>Próximo paso, fecha y otros detalles (opcional)</summary>
       <label>Próximo paso (opcional)<input maxLength={500} placeholder="Ej. Preparar la prueba técnica" value={value.next_step ?? ""} onChange={(e) => setValue({ ...value, next_step: e.target.value })} /></label>
       <label>Fecha (opcional)<input type="date" value={value.due_date ?? ""} onInput={(e) => setValue({ ...value, due_date: e.currentTarget.value })} /></label>

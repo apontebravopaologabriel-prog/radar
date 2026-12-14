@@ -14,6 +14,7 @@ from radar.db.queries import (
     career_timeline,
     get_job,
     get_profile,
+    list_favorite_jobs,
     remove_job_favorite,
     set_job_favorite,
     set_job_user_status,
@@ -23,6 +24,14 @@ from radar.db.repository import (
     save_profile,
     track_application,
     untrack_application,
+)
+from radar.inbox import (
+    INBOX_LABELS,
+    InboxAction,
+    InboxBatch,
+    apply_inbox,
+    preview_inbox,
+    propose_inbox,
 )
 from radar.settings import get_setting, set_setting
 from radar.tools.registry import tool
@@ -178,7 +187,14 @@ def _preview_import_url(args: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _preview_inbox(args: dict[str, Any]) -> list[str]:
+    batch = InboxBatch.model_validate(args)
+    return [f"{INBOX_LABELS[batch.action]}: {row['title']} — {row['company'] or 'Empresa no indicada'}"
+            for row in preview_inbox(batch)]
+
+
 PREVIEWS: dict[str, Callable[[dict[str, Any]], list[str]]] = {
+    "change_inbox": _preview_inbox,
     "update_profile_fields": lambda args: profile_edit.preview(args),
     "track_job_application": _preview_track,
     "favorite_job": _preview_favorite,
@@ -269,6 +285,33 @@ def favorite_job(job_id: str, favorite: bool = True) -> dict:
     return {"job_id": job_id, "is_favorite": favorite}
 
 
+@tool(write=True)
+def change_inbox(action: InboxAction, job_ids: list[str]) -> dict:
+    """Quita ★, oculta, restaura o registra un envío ya realizado. Usa IDs exactos y confirma el lote. Nunca postula."""
+    return apply_inbox(InboxBatch(action=action, job_ids=job_ids))
+
+
+@tool(write=True, chat=False)
+def propose_inbox_action(action: InboxAction, job_ids: list[str]) -> dict:
+    """Prepara un lote con IDs exactos; no cambia estados. La persona debe aprobar el enlace en Radar."""
+    return propose_inbox(InboxBatch(action=action, job_ids=job_ids))
+
+
+@tool()
+def list_favorites(limit: int = 20, offset: int = 0) -> dict:
+    """Lista la bandeja ★ de Radar, sin filtrar por antigüedad ni mercado. Excluye archivadas.
+    Las ofertas cerradas pueden seguir guardadas. Usa next_offset para continuar y get_job_details para la ficha."""
+    limit, offset = min(max(limit, 1), 30), max(offset, 0)
+    rows = list_favorite_jobs(limit=limit + 1, offset=offset)
+    fields = ("id", "title", "company", "location", "work_mode", "published_at", "url",
+              "application_status", "application_checked_at", "user_application", "schedule_text", "hours_per_week",
+              "salary_min", "salary_max", "salary_currency", "salary_period")
+    return {
+        "jobs": [{key: row[key] for key in fields} for row in rows[:limit]],
+        "next_offset": offset + limit if len(rows) > limit else None,
+    }
+
+
 def _resolve_track_targets(
     job_id: str,
     job_ids: list[str] | None = None,
@@ -341,6 +384,16 @@ def list_job_applications(limit: int = 20, compact: bool = False, query: str = "
         fields = ("job_id", "title", "company", "status", "applied_at", "url")
         rows = [{field: row[field] for field in fields} for row in rows]
     return {"applications": rows}
+
+
+@tool(chat=False)
+def list_active_processes(limit: int = 20, offset: int = 0) -> dict:
+    """Procesos activos de Mi búsqueda, primero los que tienen fecha. Incluye procesos sin oferta y omite notas privadas."""
+    from radar.processes import active_processes
+
+    limit, offset = min(max(limit, 1), 30), max(offset, 0)
+    rows = active_processes(limit + 1, offset)
+    return {"processes": rows[:limit], "next_offset": offset + limit if len(rows) > limit else None}
 
 
 @tool(write=True, chat=False)

@@ -41,6 +41,10 @@ No external service is needed. SQLite is created on first use.
 | `RADAR_LIMA_LIMIT` / `RADAR_CITY_LIMIT` | `50` / `25` | Base per-step result limits. Computrabajo, Indeed and Bumeran request double the base; LinkedIn uses half (guest endpoint, 429-prone) |
 | `RADAR_CITIES` | empty (Lima only) | Comma list of extra cities for the refresh, e.g. `Arequipa,Trujillo` |
 | `RADAR_MCP_TRANSPORT` | `stdio` | MCP transport |
+| `RADAR_MCP_DEFAULT_MARKET` | `industrial_engineering` | Default classification market for the external MCP |
+| `RADAR_MCP_MAX_AGE_DAYS` | `7` | Default Lima calendar window for MCP market queries (1–365) |
+| `RADAR_MCP_ALLOW_LEGACY` | off | Set to `1` to restore older MCP search and analysis tool names during migration |
+| `RADAR_MCP_ALLOW_INBOX_PROPOSALS` | off | Set to `1` to let an external client prepare inbox batches for explicit approval in Radar |
 | `RADAR_MCP_ALLOW_WRITES` | off | Set to `1` in a trusted MCP client's server environment to expose write tools |
 | `RADAR_MCP_ALLOW_SQL` | off | Set to `1` to expose global read-only SQL to that MCP client |
 
@@ -237,7 +241,7 @@ removes the offer from active map results and lists it in the personal progress 
 Move it through
 `Respondieron`, `Entrevista`, `Oferta` or `Cerradas` as events happen. If a recruiter responds, optional contact
 and next-step details can be added under “Me contactaron”. Archiving is a separate, reversible
-way to remove an offer from the map; it asks no reason. The archive tab restores it. Hiding wins over the star:
+way to remove an offer from the map; it asks no reason. The map archive shows hides from the last seven Lima days; older offers stay hidden. Postulé removes the star in the same transaction. In Mi búsqueda, personal archive preserves the stage, while **Registrar rechazo recibido** records an explicit outcome. Hiding wins over the star:
 an archived offer stays out of the active listings and ★ favorites until it is restored. `jobs` is never modified.
 
 ## Remote desktop access

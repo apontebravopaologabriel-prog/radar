@@ -20,12 +20,66 @@ def test_mcp_default_is_curated_read_only_and_sql_is_opt_in(monkeypatch):
 
     monkeypatch.delenv("RADAR_MCP_ALLOW_WRITES", raising=False)
     monkeypatch.delenv("RADAR_MCP_ALLOW_SQL", raising=False)
+    monkeypatch.delenv("RADAR_MCP_ALLOW_LEGACY", raising=False)
     exposed = {t.name for t in asyncio.run(_mcp_instance().list_tools())}
-    assert exposed == {t.name for t in tools.mcp_tools() if not t.write and t.name != "run_readonly_sql"}
-    assert {"get_interview_dossier", "search_saved_jobs", "get_my_cv"} <= exposed
-    assert not ({"get_help", "get_screen_analysis", "get_user_memory", "track_job_application"} & exposed)
+    assert exposed == {"health", "search_saved_jobs", "list_favorites", "get_job_details", "compare_jobs",
+                       "get_interview_dossier", "get_my_cv", "list_job_applications", "list_active_processes", "analyze_market"}
     monkeypatch.setenv("RADAR_MCP_ALLOW_SQL", "1")
     assert {t.name for t in asyncio.run(_mcp_instance().list_tools())} == exposed | {"run_readonly_sql"}
+    monkeypatch.setenv("RADAR_MCP_ALLOW_LEGACY", "1")
+    assert {t.name for t in asyncio.run(_mcp_instance().list_tools())} == exposed | {"run_readonly_sql"} | server.MCP_LEGACY_TOOLS
+
+
+def test_mcp_window_market_overrides_and_salary_period_share_the_same_sample(monkeypatch):
+    from datetime import UTC, datetime
+
+    from radar.db.database import connection
+    from radar.db.repository import ingest_jobs
+    from radar.domain.models import RawJob
+    from radar.freshness import visible_date_bounds
+    from radar.settings import set_setting
+
+    monkeypatch.delenv("RADAR_MCP_DEFAULT_MARKET", raising=False)
+    monkeypatch.delenv("RADAR_MCP_MAX_AGE_DAYS", raising=False)
+    jobs = _seed_market()
+    old = next(row for row in jobs if row["title"] == "Practicante de Calidad")
+    annual = next(row for row in jobs if row["title"] == "Practicante de Procesos")
+    ingest_jobs([RawJob("t", "Desarrollador Java", "Demo", "https://e.com/java", location="Ate",
+                        description="Desarrollo de software en Java", published_at=datetime.now(UTC))])
+    with connection() as conn:
+        conn.execute("UPDATE jobs SET published_at=%s WHERE id=%s", (visible_date_bounds(8)[0], old["id"]))
+        conn.execute("UPDATE jobs SET salary_min=24000, salary_max=24000, salary_period='year' WHERE id=%s", (annual["id"],))
+    set_setting("career", "sistemas_software")
+    registry = _mcp_instance()._tool_manager._tools
+    search = registry["search_saved_jobs"].fn
+    props = registry["search_saved_jobs"].parameters["properties"]
+    assert props["max_age_days"]["default"] == 7
+    assert props["limit"]["default"] == 8
+    assert search(limit=1)["returned"] == 1
+    report = registry["analyze_market"].fn(sections=["salaries", "skills"])
+    assert report["query_context"]["market_id"] == "industrial_engineering"
+    assert report["query_context"]["max_age_days"] == 7
+    assert report["offers_in_scope"] == search()["returned"] == 2
+    assert report["salaries"]["share_pct"] == 50
+    assert report["salaries"]["groups"] == [{"currency": "PEN", "period": "year", "count": 1,
+                                             "min": 24000, "median": 24000, "max": 24000}]
+    assert tools.get_salary_stats(market_id="industrial_engineering")["groups"][0]["period"] == "year"
+    assert search(max_age_days=8)["returned"] == 3
+    assert [j["title"] for j in search(market_id="sistemas_software")["jobs"]] == ["Desarrollador Java"]
+    nearby = search(market_id="sistemas_software", near="Ate", radius_km=5, sort="distance")["jobs"]
+    assert len(nearby) == 1 and nearby[0]["distance_km"] == 0
+    assert search(sort="fit")["ranking"] == "recent"
+    set_setting("career", "industrial_engineering")
+    tools.update_profile("Demo", ["Procesos"], ["Lima"], {"Excel": "advanced"})
+    ranked = search(sort="fit", limit=1)
+    assert ranked["ranking"] == "reference_score" and ranked["jobs"][0]["reference_fit"] is not None
+    detail = registry["get_job_details"].fn(job_id=old["url"])
+    assert detail["id"] == old["id"] and "query_context" not in detail
+    monkeypatch.setenv("RADAR_MCP_DEFAULT_MARKET", "sistemas_software")
+    monkeypatch.setenv("RADAR_MCP_MAX_AGE_DAYS", "30")
+    configured = _mcp_instance()._tool_manager._tools["search_saved_jobs"]
+    assert configured.fn()["query_context"]["max_age_days"] == 30
+    assert configured.fn()["query_context"]["market_id"] == "sistemas_software"
 
 
 def test_mcp_write_tools_require_their_own_permission(monkeypatch):
@@ -188,6 +242,9 @@ def test_agent_can_answer_open_questions_about_the_market():
     cmp = tools.compare_jobs([ids["Practicante de Procesos"], ids["Analista de Logística"]])
     assert cmp["common_skills"] == ["Excel"]
     assert "Power BI" in cmp["jobs"][0]["only_here"]
+    assert {"lower_bound", "upper_bound", "coverage"} == set(cmp["jobs"][0]["fit_assessment"])
+    assert {"salary", "schedule", "hours_per_week"} <= cmp["jobs"][0].keys()
+    assert "description" not in cmp["jobs"][0]
     with pytest.raises(ValueError):
         tools.compare_jobs([ids["Practicante de Procesos"]])
 
@@ -508,6 +565,90 @@ def test_application_tracking_and_hidden_sync():
     assert any(h["id"] == job_id and h["user_reason"] == "not_interested" for h in hidden)
 
 
+def test_inbox_lifecycle_and_recent_hidden_window():
+    from fastapi.testclient import TestClient
+
+    from radar.api import app
+    from radar.db.database import connection
+
+    api = TestClient(app)
+    job, old_hide, _ = [row["id"] for row in _seed_market()]
+    for job_id in (job, old_hide):
+        tools.favorite_job(job_id)
+    def action(name, job_id=job):
+        return api.post("/api/inbox/action", json={"action": name, "job_ids": [job_id]}).json()
+
+    action("hide", old_hide)
+    with connection() as conn:
+        conn.execute("UPDATE job_user_status SET updated_at='2024-01-01T12:00:00Z' WHERE job_id=%s", (old_hide,))
+    assert action("hide", old_hide)["updated"] == 0
+    assert api.get("/api/jobs/hidden").json()["jobs"] == []
+    assert old_hide not in {row["id"] for row in tools.search_saved_jobs()["jobs"]}
+    assert action("applied")["updated"] == 1
+    assert not api.get(f"/api/jobs/{job}").json()["job"]["is_favorite"]
+    tools.favorite_job(job)  # Legacy stale star must never show in the inbox.
+    assert tools.list_favorites()["jobs"] == []
+    tools.track_job_application(job, "interview")
+    assert action("applied")["updated"] == 0
+    action("hide")
+    action("restore")
+    assert tools.list_job_applications()["applications"][0]["status"] == "interview"
+
+
+def test_mcp_inbox_proposal_only_changes_state_after_one_matching_desktop_approval(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from radar.api import app
+
+    monkeypatch.setenv("RADAR_MCP_ALLOW_INBOX_PROPOSALS", "1")
+    monkeypatch.delenv("RADAR_MCP_ALLOW_WRITES", raising=False)
+    job = _seed_market()[0]["id"]
+    tools.favorite_job(job)
+    registry = _mcp_instance()._tool_manager._tools
+    assert "propose_inbox_action" in registry and "favorite_job" not in registry
+    fn = registry["propose_inbox_action"].fn
+    api = TestClient(app)
+    def propose():
+        proposal = fn(action="unstar", job_ids=[job])
+        return "/api/inbox/proposals/" + proposal["approval_url"].split("=")[-1]
+    stale = propose()
+    assert len(tools.list_favorites()["jobs"]) == 1 and api.get(stale).json()["offers"][0]["id"] == job
+    api.patch(f"/api/jobs/{job}/status", json={"status": "hidden"})
+    assert api.post(stale, json={"approve": True}).status_code == 409
+    api.patch(f"/api/jobs/{job}/status", json={"status": "visible"})
+    path = propose()
+    assert api.post(path, json={"approve": True}).json()["updated"] == 1
+    assert api.post(path, json={"approve": True}).status_code == 404
+    assert tools.list_favorites()["jobs"] == []
+
+
+def test_personal_tracking_archive_does_not_record_a_rejection_or_reset_a_stage():
+    from fastapi.testclient import TestClient
+
+    from radar.api import app
+
+    api = TestClient(app)
+    job = _seed_market()[0]["id"]
+    tools.track_job_application(job, "applied")
+    path = f"/api/applications/{job}/archive"
+    api.patch(path, json={"archived": True}).raise_for_status()
+    [row] = api.get("/api/applications/tracking").json()["applications"]
+    assert row["status"] == "applied" and row["archived_at"] and row["rejected_at"] is None
+    api.patch(path, json={"archived": False}).raise_for_status()
+    assert api.get("/api/applications/tracking").json()["applications"][0]["archived_at"] is None
+    tools.track_job_application(job, "interview")
+    [process] = api.get("/api/processes").json()["processes"]
+    process_path = f"/api/processes/{process['id']}/archive"
+    api.patch(process_path, json={"archived": True}).raise_for_status()
+    assert tools.list_active_processes()["processes"] == []
+    api.patch(process_path, json={"archived": False}).raise_for_status()
+    assert tools.list_active_processes()["processes"][0]["stage"] == "interview"
+    api.patch(path, json={"archived": True, "rejected": True}).raise_for_status()
+    [row] = api.get("/api/applications/tracking").json()["applications"]
+    assert row["status"] == "rejected" and row["rejected_at"]
+    assert api.get("/api/processes/archive").json()["entries"][0]["rejected_at"] == row["rejected_at"]
+
+
 def test_hidden_offer_leaves_favorites_list():
     from fastapi.testclient import TestClient
 
@@ -520,11 +661,52 @@ def test_hidden_offer_leaves_favorites_list():
 
     api.patch(f"/api/jobs/{job_id}/status", json={"status": "hidden"})
     assert api.get("/api/jobs/favorites").json()["jobs"] == []
+    assert tools.list_favorites() == {"jobs": [], "next_offset": None}
     [hidden] = api.get("/api/jobs/hidden").json()["jobs"]
     assert hidden["id"] == job_id and hidden["is_favorite"] is True
 
     api.patch(f"/api/jobs/{job_id}/status", json={"status": "visible"})
     assert [j["id"] for j in api.get("/api/jobs/favorites").json()["jobs"]] == [job_id]
+
+
+def test_list_active_processes_includes_unlinked_and_omits_closed_or_private_data():
+    from fastapi.testclient import TestClient
+
+    from radar.api import app
+
+    client = TestClient(app)
+    job = _seed_market()[0]
+    for item in ({"title": "Sin fecha"}, {"title": "Entrevista", "due_date": "2026-12-31", "stage": "interview"},
+                 {"title": "Cerrada", "stage": "closed"}, {"title": "Volvió a postuladas", "job_id": job["id"]}):
+        assert client.post("/api/processes", json={"company": "ACME", "notes": "Private", **item}).status_code == 201
+    tools.track_job_application(job["id"], "applied")
+    first = tools.list_active_processes(limit=1)
+    last = tools.list_active_processes(limit=1, offset=first["next_offset"])
+    assert [row["title"] for row in first["processes"] + last["processes"]] == ["Entrevista", "Sin fecha"]
+    assert first["processes"][0]["job_id"] is None and "notes" not in first["processes"][0]
+    assert last["next_offset"] is None
+
+
+def test_list_favorites_pages_the_desktop_inbox_without_freshness_filters():
+    from fastapi.testclient import TestClient
+
+    from radar.api import app
+    from radar.db.database import connection
+
+    old, recent, _ = _seed_market()
+    with connection() as conn:
+        conn.execute("UPDATE jobs SET published_at='2024-01-01', application_status='closed' WHERE id=%s", (old["id"],))
+    for job in (old, recent):
+        tools.favorite_job(job["id"])
+
+    desktop = TestClient(app).get("/api/jobs/favorites").json()["jobs"]
+    first = tools.list_favorites(limit=1)
+    second = tools.list_favorites(limit=1, offset=first["next_offset"])
+    rows = first["jobs"] + second["jobs"]
+    assert [r["id"] for r in rows] == [r["id"] for r in desktop]
+    assert next(r for r in rows if r["id"] == old["id"])["application_status"] == "closed"
+    assert all("description" not in r for r in rows)
+    assert second["next_offset"] is None
 
 
 def test_import_job_url_extracts_json_ld_and_tracks_application(monkeypatch):
@@ -707,9 +889,10 @@ def test_get_interview_dossier_finds_applied_offers_in_one_call(tmp_path, monkey
     tools.update_profile("contributor", ["Procesos"], ["Lima"], {"Excel": "advanced"})
     tools.track_job_application(p_id, status="applied", notes="CV enviado el lunes")
 
-    # Incluso cuando la oferta ya está marcada como `applied` (fuera de search_saved_jobs por defecto),
-    # get_interview_dossier la encuentra por nombre de empresa o puesto en una sola llamada MCP.
-    dossier = tools.get_interview_dossier("ACME")
+    # A company name does not implicitly pick one of several saved offers.
+    options = tools.get_interview_dossier("ACME")
+    assert options["ambiguous"] and not options["found"] and len(options["matches"]) == 2
+    dossier = tools.get_interview_dossier("Practicante de Procesos")
     assert dossier["found"] is True
     assert dossier["job"]["id"] == p_id
     assert dossier["job"]["your_tracking"]["status"] == "applied"
