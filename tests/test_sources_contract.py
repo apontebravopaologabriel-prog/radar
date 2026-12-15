@@ -259,12 +259,10 @@ def test_linkedin_cooldown_skips_site_after_429(tmp_path, monkeypatch):
     calls: list[list[str]] = []
 
     def fake_scrape(site_name, **kwargs):
-        import pandas
-
         calls.append(list(site_name))
         if "linkedin" in site_name:
             logging.getLogger("jobspy.linkedin").error("response status code 429 (blocked: use a proxy)")
-        return pandas.DataFrame([])
+        return types.SimpleNamespace(to_dict=lambda orient="records": [])
 
     monkeypatch.setitem(sys.modules, "jobspy", types.SimpleNamespace(scrape_jobs=fake_scrape))
     source = module.JobSpySource(sites=["indeed", "linkedin"])
