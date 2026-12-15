@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fetchJob, fetchJobDescription } from "../lib/api";
 import { renderMarkdown } from "../lib/radar-format";
 import JobFacts from "./radar/JobFacts";
@@ -51,6 +51,8 @@ export default function TrackingOfferDetail({ item, children }: { item: Tracking
 function JobDescriptionBlock({ jobId }: { jobId: string }) {
   const [state, setState] = useState<{ jobId: string; text: string | null } | "error" | null>(null);
   const [open, setOpen] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     fetchJobDescription(jobId, controller.signal)
@@ -59,16 +61,27 @@ function JobDescriptionBlock({ jobId }: { jobId: string }) {
     return () => controller.abort();
   }, [jobId]);
   const current = state && state !== "error" && state.jobId === jobId ? state : null;
+  useLayoutEffect(() => {
+    const el = bodyRef.current;
+    if (!el || open) return;
+    const check = () => setOverflows(el.scrollHeight > el.clientHeight + 2);
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [current?.text, open]);
   if (state === "error") return <p className="job-description-note">No se pudo cargar la descripción.</p>;
   if (!current) return null;
   if (!current.text?.trim()) return <p className="job-description-note">Sin descripción guardada.</p>;
+  const expandable = open || overflows;
   return <div
-    className={`job-description-body${open ? " is-open" : ""}`}
-    role="button"
-    tabIndex={0}
-    aria-expanded={open}
-    title={open ? "Clic para contraer" : "Clic para ver completa"}
-    onClick={(event) => { if (!(event.target as Element).closest("a")) setOpen((value) => !value); }}
-    onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); setOpen((value) => !value); } }}
+    ref={bodyRef}
+    className={`job-description-body${open ? " is-open" : ""}${!open && overflows ? " is-faded" : ""}`}
+    role={expandable ? "button" : undefined}
+    tabIndex={expandable ? 0 : undefined}
+    aria-expanded={expandable ? open : undefined}
+    title={expandable ? (open ? "Clic para contraer" : "Clic para ver completa") : undefined}
+    onClick={(event) => { if (expandable && !(event.target as Element).closest("a")) setOpen((value) => !value); }}
+    onKeyDown={(event) => { if (expandable && event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); setOpen((value) => !value); } }}
   >{renderMarkdown(current.text)}</div>;
 }

@@ -27,3 +27,7 @@ export function updateApplication(jobId: string, status: ApplicationUpdate["stat
   const body: ApplicationUpdate = { status, notes };
   return requestJson(`/api/applications/${encodeURIComponent(jobId)}`, { method: "PUT", body: JSON.stringify(body) });
 }
+
+export function removeApplication(jobId: string): Promise<{ removed: boolean }> {
+  return requestJson(`/api/applications/${encodeURIComponent(jobId)}`, { method: "DELETE" });
+}

@@ -137,6 +137,25 @@ export const MapJobPopover = memo(function MapJobPopover({
         </p>
         <div className="popover-divider" />
         <JobFacts job={selectedJob} />
+        {selectedJob.fit_breakdown && (
+          <details className="popover-fit">
+            <summary className="popover-fit-summary">
+              <span className="popover-fit-badge">
+                {selectedJob.fit_breakdown.score != null ? `Match ${Math.round(selectedJob.fit_breakdown.score)}%` : "Evaluación"}
+              </span>
+              <span className="popover-fit-text">{selectedJob.fit_breakdown.summary}</span>
+            </summary>
+            {selectedJob.fit_breakdown.items && selectedJob.fit_breakdown.items.length > 0 && (
+              <ul className="popover-fit-list">
+                {selectedJob.fit_breakdown.items.map((item) => (
+                  <li key={item.label} className={`fit-tone-${item.tone}`}>
+                    <strong>{item.label}:</strong> {item.value}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </details>
+        )}
         {selectedJob.description && (
           <div className="popover-description-wrap">
             <div

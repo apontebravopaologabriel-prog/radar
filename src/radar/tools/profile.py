@@ -22,6 +22,7 @@ from radar.db.queries import (
 from radar.db.repository import (
     add_career_event,
     save_profile,
+    set_application_archive,
     track_application,
     untrack_application,
 )
@@ -279,10 +280,19 @@ def create_career_pack(
 
 
 @tool(write=True)
-def favorite_job(job_id: str, favorite: bool = True) -> dict:
-    """Marca o desmarca una oferta con estrella (★)."""
-    (set_job_favorite if favorite else remove_job_favorite)(job_id)
-    return {"job_id": job_id, "is_favorite": favorite}
+def favorite_job(job_id: str, favorite: bool = True, job_ids: list[str] | None = None) -> dict:
+    """Marca o desmarca una o varias ofertas con estrella (★). `job_id` acepta ID o puesto/empresa único; `job_ids` aplica en lote."""
+    targets, candidates = _resolve_track_targets(job_id=job_id, job_ids=job_ids)
+    if candidates:
+        return {"updated": 0, "ambiguous": True, "matches": candidates}
+    if not targets:
+        raise ValueError("No se encontró ninguna oferta coincidente; indica job_id o texto más específico.")
+    fn = set_job_favorite if favorite else remove_job_favorite
+    for target in targets:
+        fn(target)
+    if len(targets) == 1:
+        return {"job_id": targets[0], "is_favorite": favorite}
+    return {"updated": len(targets), "is_favorite": favorite, "job_ids": targets}
 
 
 @tool(write=True)
@@ -345,6 +355,9 @@ def _resolve_track_targets(
 
 
 def _apply_track_one(job_id: str, status: str, notes: str | None) -> dict[str, Any]:
+    if status in {"archived", "unarchived"}:
+        archived = set_application_archive(job_id, status == "archived")
+        return {"job_id": job_id, "status": status, "archived": archived}
     if status == "visible":
         untrack_application(job_id)
         set_job_user_status(job_id, "visible")
@@ -364,7 +377,8 @@ def track_job_application(
     """Registra o actualiza el estado de una o varias ofertas en 1 llamada.
     `job_id` acepta ID o puesto/empresa único; `job_ids` aplica en lote.
     Seguimiento: responded (Contacto), interview (Entrevista), offer (Oferta). rejected archiva.
-    Otros estados: saved, applied, ignored (oculta), visible (restaura). No postula."""
+    Otros estados: saved, applied, ignored (oculta), visible (restaura), archived/unarchived
+    (archiva en Mi búsqueda conservando la etapa). No postula."""
     targets, candidates = _resolve_track_targets(job_id=job_id, job_ids=job_ids)
     if candidates:
         return {"updated": 0, "ambiguous": True, "matches": candidates}
@@ -379,7 +393,14 @@ def track_job_application(
 @tool()
 def list_job_applications(limit: int = 20, compact: bool = False, query: str = "", status: str = "") -> dict:
     """Lista postulaciones con su estado y enlace. Filtra por `query` o `status` en SQL; usa compact=true para cambios de etapa."""
-    rows = applications(limit, query=query or None, status=status or None)
+    include_archived = status not in {"applied", "responded", "interview", "offer"}
+    rows = applications(
+        limit,
+        include_tracking_details=True,
+        query=query or None,
+        status=status or None,
+        include_archived=include_archived,
+    )
     if compact:
         fields = ("job_id", "title", "company", "status", "applied_at", "url")
         rows = [{field: row[field] for field in fields} for row in rows]

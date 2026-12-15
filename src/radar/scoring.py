@@ -27,6 +27,7 @@ def scoring_profile(account: dict, cv: dict | None = None) -> dict:
     cv = cv or {}
     return {"areas": account.get("target_roles", account.get("areas", [])),
             "locations": account.get("locations", []), "work_modes": account.get("work_modes", []),
+            "home_district": cv.get("home_district") or account.get("home_district"),
             "skills": account.get("skills", {}), "education": cv.get("education") or account.get("education") or [],
             "experience": cv.get("experience") or []}
 
@@ -123,7 +124,11 @@ def _location_assessment(job: RawJob, profile: dict) -> dict:
 
     target = infer_location(job.location)
     if target and target.precision == "district":
-        origins = [p for x in locations if (p := infer_location(x)) and p.precision == "district"]
+        home = profile.get("home_district")
+        home_point = infer_location(home) if home else None
+        origins = [home_point] if (home_point and home_point.precision == "district") else [
+            p for x in locations if (p := infer_location(x)) and p.precision == "district"
+        ]
         if origins:
             nearest = min(distance_km(o, target) for o in origins)
             if nearest <= 5.0:

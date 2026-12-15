@@ -11,9 +11,12 @@ export const INITIAL_FILTERS: Filters = {
   work_mode: "",
   min_salary: "",
   max_salary: "",
+  include_unlisted_salary: "1",
   max_age_days: "7",
   source: "",
   work_days: "",
+  labor_regime: "",
+  contract_type: "",
   relevance_tier: "market",
 };
 

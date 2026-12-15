@@ -67,6 +67,35 @@ KNOWLEDGE_HEADING = re.compile(rf"^\W*{KNOWLEDGE_CUE}\b", re.IGNORECASE)
 NEGATION = re.compile(r"\bno\s+(?:estamos\s+en|es|aplica\s+en|en)\s*$", re.IGNORECASE)
 SALARY_QUESTION = re.compile(r"\b(?:expectativa|pretension\w*|cu[áa]l es tu|cu[áa]nto esperas)\b[^.;•*]{0,45}$", re.IGNORECASE)
 BENEFIT_PERCENT = re.compile(r"\b(?:cts|gratificaciones?)\b\s*[\s:*–-]*(?:al\s+)?50\s*%", re.IGNORECASE)
+CONTRACT_INDET = re.compile(r"\b(?:contrato\s+(?:a\s+)?plazo\s+indeterminado|contrato\s+indefinido|plazo\s+indeterminado)\b", re.IGNORECASE)
+CONTRACT_TEMP_STRICT = re.compile(
+    r"\b(?:"
+    r"obra\s+determinada"
+    r"|servicio\s+espec[ií]fico"
+    r"|(?:contrato|modalidad|puesto|posici[oó]n|vacante)?\s*(?:de|por)?\s*suplencia(?:\s+(?:por|de)\s+(?:licencia\s+de\s+)?maternidad)?"
+    r"|(?:cubrir|reemplazo)\s+(?:una\s+)?(?:suplencia|licencia\s+de\s+maternidad|vacaciones|posici[oó]n\s+de\s+reemplazo)"
+    r"|posici[oó]n\s+de\s+reemplazo"
+    r"|de\s+manera\s+temporal"
+    r"|(?:contrato|tipo\s+de\s+contrato|modalidad(?:\s+de\s+contrataci[oó]n)?|posici[oó]n|puesto|naturaleza)\s*[:\-]?\s*temporal\b"
+    r"|contrato\s+temporal\s+(?:de|por)\s+\d+\s+mes(?:es)?"
+    r"|(?:contrato|modalidad(?:\s+de\s+contrataci[oó]n)?|asignaci[oó]n|freelance\s*/)\s*[:\-]?\s*(?:temporal\s+)?por\s+(?:proyecto|campa[ñn]a|obra)\b"
+    r"|(?:contrato|modalidad|tipo\s+de\s+contrato)\s*[:\-]?\s*por\s+necesidad(?:es)?\s+de\s+mercado\b"
+    r"|por\s+necesidad(?:es)?\s+de\s+mercado\s*/\s*naturaleza\s+temporal"
+    r")\b",
+    re.IGNORECASE,
+)
+CONTRACT_SHORT_DURATION = re.compile(
+    r"\b(?:(?:contrato(?:\s+inicial|\s+a\s+plazo\s+fijo|\s+fijo)?|duraci[oó]n(?:\s+estimada)?)\s*(?::|de|por)\s*0?(?P<months>[1-5])\s+mes(?:es)?"
+    r"|solo\s+por\s+0?[1-5]\s+mes(?:es)?\s+de\s+contrato)\b",
+    re.IGNORECASE,
+)
+CONTRACT_RENEWABLE = re.compile(
+    r"\b(?:contrato\s+(?:inicial\s+)?(?:(?:de|por)\s+\d+\s+mes(?:es)?\s*,?\s*)?(?:renovable|prorrogable)"
+    r"|(?:renovable|prorrogable)(?:\s+cada\s+\d+\s+mes(?:es)?)?"
+    r"|posibilidad(?:es)?\s+de\s+renovaci[oó]n)\b",
+    re.IGNORECASE,
+)
+ENERGY_RENEWABLE = re.compile(r"\benerg[ií]a\s+(?:\d+\s*%\s*)?renovable\b", re.IGNORECASE)
 
 
 def _quote(text: str, match: re.Match, before: int = 20, after: int = 42) -> str:
@@ -129,6 +158,26 @@ def _work_days(text: str) -> tuple[str, str]:
     return ('Otros días declarados', _quote(text, other)) if other else (UNKNOWN, '')
 
 
+def _contract_type(text: str) -> tuple[str, str]:
+    strict = CONTRACT_TEMP_STRICT.search(text)
+    if strict:
+        return 'Temporal / Obra / Suplencia', _quote(text, strict)
+    cleaned_energy = ENERGY_RENEWABLE.sub('', text)
+    renewable = CONTRACT_RENEWABLE.search(cleaned_energy)
+    short = CONTRACT_SHORT_DURATION.search(cleaned_energy)
+    if short:
+        clause, _ = _clause_around(cleaned_energy, short.start(), short.end())
+        if CONTRACT_RENEWABLE.search(clause) or (renewable and abs(renewable.start() - short.end()) <= 60):
+            return 'Renovable', _quote(cleaned_energy, short)
+        return 'Temporal / Obra / Suplencia', _quote(cleaned_energy, short)
+    if CONTRACT_INDET.search(text):
+        hit = CONTRACT_INDET.search(text)
+        return 'Indeterminado', _quote(text, hit)
+    if renewable:
+        return 'Renovable', _quote(cleaned_energy, renewable)
+    return UNKNOWN, ''
+
+
 @lru_cache(maxsize=2048)
 def work_conditions(description: str) -> dict[str, tuple[str, str]]:
     text = ' '.join(description.split())
@@ -158,4 +207,5 @@ def work_conditions(description: str) -> dict[str, tuple[str, str]]:
     else:
         regime = (UNKNOWN, '')
     return {'work_days': (days_label, day_quote), 'shift': (shift_label, _quote(text, shift) if shift else ''),
-            'labor_regime': regime, 'work_mode': (UNKNOWN, _quote(text, presence) if presence else '')}
+            'labor_regime': regime, 'contract_type': _contract_type(text),
+            'work_mode': (UNKNOWN, _quote(text, presence) if presence else '')}

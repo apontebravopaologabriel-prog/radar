@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from radar.careers import effective_weights
 from radar.db.database import connection
 from radar.db.queries import get_profile, list_jobs, recommendations
 from radar.freshness import DEFAULT_MAX_AGE_DAYS
+from radar.normalize import normalize_text
 
 HIGH_FIT = 70.0
 DEFAULT_MIN_SALARY_PEN = 2000.0
@@ -15,6 +17,18 @@ INTERN_MIN_SALARY_PEN = 1130.0
 MYPE_EQUIVALENT_FACTOR = 0.85
 FEES_EQUIVALENT_FACTOR = 0.80
 TIER_ORDER = {"A": 0, "B": 1, "C": 2}
+
+_INTERN_RE = re.compile(r"\b(?:practicante|intern|trainee|pasante)\b")
+_SENIOR_TITLE_RE = re.compile(r"\b(?:senior|sr|jefe|jefatura|gerente|subgerente|director)\b")
+_TEMP_TITLE_RE = re.compile(r"\b(?:temporal|temp|por proyecto|obra determinada|servicio especifico|reemplazo|suplencia|campana)\b")
+_TEMP_DESC_RE = re.compile(r"\b(?:contrato\s+(?:temporal|por\s+proyecto|por\s+obra)|modalidad\s+por\s+proyecto|obra\s+determinada)\b")
+_CALL_CENTER_RE = re.compile(r"\b(?:contact\s+center|call\s+center|teleoperador\w*)\b")
+_MANUAL_OPS_RE = re.compile(r"\b(?:auxiliar\s+de\s+almacen|operario\s+de\s+almacen|operario\s+logistico|estibador\w*|almacenero\w*)\b")
+_HR_PAYROLL_RE = re.compile(r"\b(?:nomina|planillas|administracion\s+de\s+personal|compensaciones\s+y\s+beneficios)\b")
+_ASISTENTE_SR_RE = re.compile(r"\basistente\s+(?:senior|sr)\b")
+_LICENSE_RE = re.compile(r"\b(?:licencia\s+de\s+conducir|brevete|licencia\s+a\s*[-]?\s*[i123])\b")
+_FAR_ZONE_TITLE_RE = re.compile(r"\b(?:huachipa|lurin|villa\s+el\s+salvador|punta\s+hermosa|ancon|pucusana|ventanilla|chorrillos)\b")
+_BAD_SHIFT_RE = re.compile(r"\b(?:turno\s+(?:noche|nocturno|tarde)|(?:2|3)(?:\s*:\s*00)?\s*p\.?m\.?\s*(?:a|-|–)\s*(?:10|11)(?:\s*:\s*00)?\s*(?:p\.?m\.?)?|24\s*[x/]\s*7|madrugada)\b")
 
 
 def _home_origin():
@@ -61,6 +75,8 @@ def prioritize_recommendations(
         cond = work_conditions(desc) if desc else {}
         regime = (cond.get("labor_regime") or ("No indicado", ""))[0]
         work_days = (cond.get("work_days") or ("No indicado", ""))[0]
+        shift = (cond.get("shift") or ("No indicado", ""))[0]
+        contract_type = (cond.get("contract_type") or ("No indicado", ""))[0]
 
         km: float | None = None
         if origin and job.get("location") and job.get("work_mode") != "remote":
@@ -76,7 +92,27 @@ def prioritize_recommendations(
         )
         eff_sal = round(raw_sal * factor) if plausible_pen else None
 
-        is_intern = "practicante" in (job.get("title") or "").lower()
+        norm_title = normalize_text(job.get("title") or "")
+        norm_desc = normalize_text(desc)
+        norm_both = f"{norm_title} {norm_desc}"
+        is_intern = bool(_INTERN_RE.search(norm_title))
+        is_asistente_sr = bool(_ASISTENTE_SR_RE.search(norm_title))
+        is_senior = (bool(_SENIOR_TITLE_RE.search(norm_title)) or job.get("seniority") in {"senior", "senior_or_lead"}) and not is_asistente_sr
+        is_temp = (
+            contract_type == "Temporal / Obra / Suplencia"
+            or bool(_TEMP_TITLE_RE.search(norm_title) or _TEMP_DESC_RE.search(norm_desc))
+        )
+        is_call_center = bool(_CALL_CENTER_RE.search(norm_title))
+        is_manual_ops = bool(_MANUAL_OPS_RE.search(norm_title))
+        is_hr_payroll = bool(_HR_PAYROLL_RE.search(norm_title))
+        needs_license = bool(_LICENSE_RE.search(norm_both))
+        is_far_zone = job.get("work_mode") != "remote" and (
+            bool(_FAR_ZONE_TITLE_RE.search(norm_title))
+            or "huachipa" in norm_desc
+            or (km is not None and km > 12.0)
+        )
+        is_bad_shift = shift == "Rotativo" or bool(_BAD_SHIFT_RE.search(norm_both))
+
         floor = min(min_salary, INTERN_MIN_SALARY_PEN) if is_intern else min_salary
         score = job.get("score") or 0.0
 
@@ -93,9 +129,39 @@ def prioritize_recommendations(
             flags.append(work_days)
         if km is not None and km > 10.0 and job.get("work_mode") != "remote":
             flags.append(f"{km} km")
+        if is_intern:
+            flags.append("Practicante")
+        if is_senior:
+            flags.append("Senior/Jefatura")
+        if is_temp:
+            flags.append("Temporal/Obra/Suplencia")
+        if is_call_center:
+            flags.append("Contact Center")
+        if is_manual_ops:
+            flags.append("Operativo/Almacén")
+        if is_hr_payroll:
+            flags.append("RR.HH./Nómina")
+        if needs_license:
+            flags.append("Pide licencia")
+        if is_far_zone:
+            flags.append("Zona lejana en título")
+        if is_bad_shift:
+            flags.append("Turno rotativo/tarde/noche")
 
+        hard_demote = (
+            is_intern
+            or is_senior
+            or is_temp
+            or is_call_center
+            or is_manual_ops
+            or is_hr_payroll
+            or needs_license
+            or is_far_zone
+            or is_bad_shift
+        )
         if (
             score < 55.0
+            or hard_demote
             or (eff_sal is not None and eff_sal < floor)
             or (regime == "Honorarios explícitos" and (eff_sal is None or eff_sal < floor * 1.12))
         ):
@@ -113,6 +179,7 @@ def prioritize_recommendations(
         item = dict(job)
         item["labor_regime"] = regime
         item["work_days"] = work_days
+        item["contract_type"] = contract_type
         item["distance_km"] = km
         item["effective_salary"] = eff_sal
         item["priority_tier"] = tier
@@ -127,6 +194,173 @@ def prioritize_recommendations(
         )
     )
     return enriched
+
+
+def build_fit_breakdown(job_id: str, *, min_salary: float = DEFAULT_MIN_SALARY_PEN) -> dict[str, Any] | None:
+    """Desglose compacto y determinista del encaje de una oferta para decidir rápido en el card."""
+    import json
+
+    from radar.cv.store import distance_km
+    from radar.geolocation import infer_location
+    from radar.work_conditions import work_conditions
+
+    with connection() as conn:
+        row = conn.execute(
+            "SELECT title, location, work_mode, seniority, salary_min, salary_max, salary_currency, "
+            "COALESCE(description_clean, description_raw, '') FROM jobs WHERE id=%s",
+            (job_id,),
+        ).fetchone()
+        if not row:
+            return None
+        profile = get_profile()
+        if not profile:
+            return None
+        score_row = conn.execute(
+            "SELECT total_score, strong_matches, missing_skills, assessment "
+            "FROM job_scores WHERE job_id=%s AND profile_id=%s",
+            (job_id, profile["id"]),
+        ).fetchone()
+
+    title, location, work_mode, seniority, sal_min, sal_max, sal_curr, desc = row
+    cond = work_conditions(desc) if desc else {}
+    regime = (cond.get("labor_regime") or ("No indicado", ""))[0]
+    work_days, work_days_quote = cond.get("work_days") or ("No indicado", "")
+    shift = (cond.get("shift") or ("No indicado", ""))[0]
+    contract_type, contract_quote = cond.get("contract_type") or ("No indicado", "")
+
+    origin = _home_origin()
+    km: float | None = None
+    if origin and location and work_mode != "remote":
+        point = infer_location(location)
+        if point and point.precision == "district":
+            km = round(distance_km(origin, point), 1)
+
+    norm_title = normalize_text(title or "")
+    norm_desc = normalize_text(desc or "")
+    norm_both = f"{norm_title} {norm_desc}"
+    alerts: list[str] = []
+    if regime == "MYPE/REMYPE explícito":
+        alerts.append("MYPE/REMYPE")
+    elif regime == "Honorarios explícitos":
+        alerts.append("Honorarios (RxH)")
+    if _INTERN_RE.search(norm_title):
+        alerts.append("Practicante")
+    if (_SENIOR_TITLE_RE.search(norm_title) or seniority in {"senior", "senior_or_lead"}) and not _ASISTENTE_SR_RE.search(norm_title):
+        alerts.append("Senior/Jefatura")
+    if contract_type == "Temporal / Obra / Suplencia" or _TEMP_TITLE_RE.search(norm_title) or _TEMP_DESC_RE.search(norm_desc):
+        alerts.append("Temporal/Obra/Suplencia")
+    if _CALL_CENTER_RE.search(norm_title):
+        alerts.append("Contact Center")
+    if _MANUAL_OPS_RE.search(norm_title):
+        alerts.append("Operativo/Almacén")
+    if _HR_PAYROLL_RE.search(norm_title):
+        alerts.append("RR.HH./Nómina")
+    if _LICENSE_RE.search(norm_both):
+        alerts.append("Pide licencia")
+    if shift == "Rotativo" or _BAD_SHIFT_RE.search(norm_both):
+        alerts.append("Turno rotativo/tarde/noche")
+    if work_mode != "remote" and (_FAR_ZONE_TITLE_RE.search(norm_title) or "huachipa" in norm_desc or (km is not None and km > 10.0)):
+        alerts.append(f"Lejos ({km} km)" if km is not None else "Zona lejana")
+
+    raw_sal = sal_min or sal_max
+    currency = (sal_curr or "PEN").upper()
+    plausible_pen = raw_sal is not None and currency == "PEN" and raw_sal >= 500
+    if plausible_pen and raw_sal < min_salary:
+        alerts.append(f"Bajo piso (S/ {round(raw_sal):,})")
+
+    score = round(float(score_row[0]), 1) if score_row and score_row[0] is not None else None
+    strong = json.loads(score_row[1]) if score_row and score_row[1] else []
+    missing = json.loads(score_row[2]) if score_row and score_row[2] else []
+    assess = json.loads(score_row[3]) if score_row and score_row[3] else {}
+    dims = assess.get("dimensions") or {}
+    weights = assess.get("weights") or {"area": 0.30, "skills": 0.25, "seniority": 0.15, "education": 0.10, "location": 0.10, "preference": 0.10}
+
+    def _pts(keys: tuple[str, ...]) -> tuple[int, int] | None:
+        if not dims:
+            return None
+        earned = sum(float((dims.get(k) or {}).get("lower", 0.0)) * float(weights.get(k, 0.0)) for k in keys)
+        max_pts = sum(100.0 * float(weights.get(k, 0.0)) for k in keys)
+        return round(earned), round(max_pts)
+
+    def _lbl(base: str, keys: tuple[str, ...]) -> str:
+        p = _pts(keys)
+        return f"{base} ({p[0]}/{p[1]})" if p else base
+
+    items: list[dict[str, str]] = []
+    area_status = (dims.get("area") or {}).get("status")
+    if area_status == "met":
+        items.append({"label": _lbl("Área", ("area",)), "value": "En tus áreas objetivo", "tone": "ok"})
+    elif area_status == "missing":
+        items.append({"label": _lbl("Área", ("area",)), "value": "Fuera de tus áreas objetivo", "tone": "bad"})
+
+    skill_parts: list[str] = []
+    if strong:
+        skill_parts.append(f"Cumples: {', '.join(strong[:3])}")
+    if missing:
+        skill_parts.append(f"Falta/reforzar: {', '.join(missing[:2])}")
+    sen_dim = dims.get("seniority") or {}
+    if sen_dim.get("quote"):
+        skill_parts.append(f"Exp.: {sen_dim['quote'][:65]}")
+    edu_status = (dims.get("education") or {}).get("status")
+    if edu_status == "met":
+        skill_parts.append("Educación OK")
+    elif edu_status == "missing":
+        skill_parts.append("Educación no acreditada")
+    perfil_pts = _pts(("skills", "seniority", "education"))
+    if skill_parts or perfil_pts:
+        s_tone = "ok" if strong and not missing and edu_status != "missing" else "warn"
+        items.append({
+            "label": _lbl("Perfil", ("skills", "seniority", "education")),
+            "value": " · ".join(skill_parts) if skill_parts else "Sin skills/exp explícitos en el texto",
+            "tone": s_tone,
+        })
+
+    if work_mode == "remote":
+        items.append({"label": _lbl("Ubicación", ("location", "preference")), "value": "Remoto", "tone": "ok"})
+    elif km is not None:
+        tone = "ok" if km <= 6.0 else "warn" if km <= 10.0 else "bad"
+        mode_txt = " · Presencial" if work_mode == "onsite" else " · Híbrido" if work_mode == "hybrid" else ""
+        items.append({"label": _lbl("Ubicación", ("location", "preference")), "value": f"{location} (~{km} km){mode_txt}", "tone": tone})
+    elif location:
+        items.append({"label": _lbl("Ubicación", ("location", "preference")), "value": location, "tone": "neutral"})
+
+    cond_parts: list[str] = []
+    if plausible_pen:
+        cond_parts.append(f"S/ {round(raw_sal):,}" + (f"–{round(sal_max):,}" if sal_min and sal_max and sal_max != sal_min else ""))
+    else:
+        cond_parts.append("Sin sueldo publicado (verificar)")
+    if regime == "No indicado":
+        cond_parts.append("Régimen no indicado (verificar)")
+    elif regime == "Planilla o beneficios sin régimen indicado":
+        cond_parts.append("Planilla sin régimen (verificar)")
+    else:
+        cond_parts.append(regime)
+    if work_days != "No indicado":
+        snippet = " ".join(work_days_quote.split())[:55]
+        cond_parts.append(f"{work_days} ({snippet})" if snippet and snippet.lower() != work_days.lower() else work_days)
+    if contract_type != "No indicado":
+        c_snip = " ".join(contract_quote.split())[:55]
+        cond_parts.append(f"{contract_type} ({c_snip})" if contract_type == "Temporal / Obra / Suplencia" and c_snip else f"Contrato: {contract_type}")
+    c_tone = "bad" if contract_type == "Temporal / Obra / Suplencia" or regime in {"MYPE/REMYPE explícito", "Honorarios explícitos"} or (plausible_pen and raw_sal < min_salary) else "ok" if regime == "Régimen General explícito" and plausible_pen else "warn"
+    items.append({"label": "Condiciones", "value": " · ".join(cond_parts), "tone": c_tone})
+
+    summary_parts: list[str] = []
+    if alerts:
+        summary_parts.append(" · ".join(alerts[:2]))
+    elif area_status == "missing":
+        summary_parts.append("Área fuera de foco")
+    else:
+        summary_parts.append("Buen encaje base")
+    if not plausible_pen:
+        summary_parts.append("Sin sueldo")
+    if regime in {"No indicado", "Planilla o beneficios sin régimen indicado"}:
+        summary_parts.append("Verificar régimen")
+    return {
+        "score": score,
+        "summary": " · ".join(summary_parts),
+        "alerts": alerts,
+        "items": items,
+    }
 
 
 def _excluded_job_ids() -> set[str]:
