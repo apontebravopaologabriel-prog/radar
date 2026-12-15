@@ -29,10 +29,14 @@ def list_jobs(
     work_mode: str | None = None,
     min_salary: float | None = None,
     max_salary: float | None = None,
+    include_unlisted_salary: bool = False,
     include_hidden: bool = False,
     include_applied: bool = True,
     source: str | None = None,
     work_days: str | None = None,
+    labor_regime: str | None = None,
+    contract_type: str | None = None,
+    exclude_terms: list[str] | None = None,
     skill: str | None = None,
     relevance_tier: str | None = None,
     market_id: str | None = None,
@@ -47,7 +51,7 @@ def list_jobs(
     place = scope.values().get("place") if scope else None
     near = scope.values().get("near") if scope else None
     requested_limit = limit
-    if work_days:
+    if work_days or labor_regime or contract_type or exclude_terms:
         limit = None
     if place or near or geo_scope:
         limit = None
@@ -80,6 +84,14 @@ def list_jobs(
 
         if work_days not in WORK_DAYS_BUCKETS and work_days not in WORK_DAYS_GROUPS:
             raise ValueError("Días de trabajo inválidos")
+    if labor_regime:
+        limit = None
+        if labor_regime not in {"sin_mype", "general", "mype", "honorarios"}:
+            raise ValueError("Régimen laboral inválido")
+    if contract_type:
+        limit = None
+        if contract_type not in {"sin_temporal", "temporal", "renovable", "indeterminado"}:
+            raise ValueError("Tipo de contrato inválido")
     if geo_scope not in {None, "", "lima_callao"}:
         raise ValueError("Ámbito geográfico inválido")
     if geo_scope:
@@ -161,16 +173,22 @@ def list_jobs(
     if min_salary is not None or max_salary is not None:
         periods = ",".join(["%s"] * len(MONTHLY_SALARY_PERIODS))
         # PEN with no stated period is treated as monthly; an explicit non-monthly period is excluded.
-        clauses.append(
+        salary_checks = [(
             f"upper(trim(j.salary_currency))='PEN' AND (j.salary_period IS NULL OR trim(j.salary_period)='' "
-            f"OR lower(trim(j.salary_period)) IN ({periods}))")
+            f"OR lower(trim(j.salary_period)) IN ({periods}))"
+        )]
         params.extend(MONTHLY_SALARY_PERIODS)
-    if max_salary is not None:
-        clauses.append("COALESCE(j.salary_min, j.salary_max) <= %s")
-        params.append(max_salary)
-    if min_salary is not None:
-        clauses.append("COALESCE(j.salary_max, j.salary_min) >= %s")
-        params.append(min_salary)
+        if max_salary is not None:
+            salary_checks.append("COALESCE(j.salary_min, j.salary_max) <= %s")
+            params.append(max_salary)
+        if min_salary is not None:
+            salary_checks.append("COALESCE(j.salary_max, j.salary_min) >= %s")
+            params.append(min_salary)
+        combined = " AND ".join(salary_checks)
+        if include_unlisted_salary:
+            clauses.append(f"((j.salary_min IS NULL AND j.salary_max IS NULL) OR ({combined}))")
+        else:
+            clauses.append(f"({combined})")
     if source:
         clauses.append(
             "EXISTS (SELECT 1 FROM job_sources jsource JOIN sources src ON src.id=jsource.source_id "
@@ -244,9 +262,74 @@ def list_jobs(
             return work_days_bucket(label) == work_days or label == work_days
 
         result = [job for job in result if matches_work_days(job)]
-    if requested_limit is not None and (geo_scope or place or near or work_days):
+    if labor_regime:
+        from radar.work_conditions import work_conditions
+
+        def matches_regime(job):
+            label = work_conditions(job.get("description") or "")["labor_regime"][0]
+            if labor_regime == "sin_mype":
+                return label != "MYPE/REMYPE explícito"
+            if labor_regime == "general":
+                return label == "Régimen General explícito"
+            if labor_regime == "mype":
+                return label == "MYPE/REMYPE explícito"
+            return label == "Honorarios explícitos"
+
+        result = [job for job in result if matches_regime(job)]
+    if contract_type:
+        from radar.feed import _TEMP_TITLE_RE
+        from radar.normalize import normalize_text
+        from radar.work_conditions import work_conditions
+
+        def matches_contract(job):
+            label = work_conditions(job.get("description") or "")["contract_type"][0]
+            is_temp = label == "Temporal / Obra / Suplencia" or bool(_TEMP_TITLE_RE.search(normalize_text(job.get("title") or "")))
+            if contract_type == "sin_temporal":
+                return not is_temp
+            if contract_type == "temporal":
+                return is_temp
+            if contract_type == "renovable":
+                return label == "Renovable"
+            return label == "Indeterminado"
+
+        result = [job for job in result if matches_contract(job)]
+    if exclude_terms:
+        from radar.normalize import normalize_text
+
+        norm_terms = [normalize_text(term) for term in exclude_terms if term and term.strip()]
+        if norm_terms:
+            result = [
+                job
+                for job in result
+                if not any(
+                    term in normalize_text(f"{job.get('title') or ''} {job.get('description') or ''}")
+                    for term in norm_terms
+                )
+            ]
+    if requested_limit is not None and (geo_scope or place or near or work_days or labor_regime or contract_type or exclude_terms):
         result = result[:max(requested_limit, 1)]
     return result
+
+
+def attach_job_scores(jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Adjunta `score` guardado del perfil activo a una lista de ofertas en una sola consulta."""
+    if not jobs:
+        return jobs
+    profile = get_profile()
+    if not profile:
+        return jobs
+    ids = [job["id"] for job in jobs if job.get("id")]
+    if not ids:
+        return jobs
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT job_id, total_score FROM job_scores WHERE profile_id=%s AND job_id IN (SELECT value FROM json_each(%s))",
+            (profile["id"], json.dumps(ids)),
+        ).fetchall()
+    scores = {str(r[0]): round(float(r[1]), 1) for r in rows if r[1] is not None}
+    for job in jobs:
+        job["score"] = scores.get(job["id"])
+    return jobs
 
 
 def list_hidden_jobs() -> list[dict[str, Any]]:
@@ -675,6 +758,7 @@ def applications(
     tracking_since: str | None = None,
     query: str | None = None,
     status: str | None = None,
+    include_archived: bool = True,
 ) -> list[dict[str, Any]]:
     archive_expression = APPLICATION_ARCHIVED_AT if include_tracking_details else "NULL"
     archive_origin = "0"
@@ -696,9 +780,15 @@ def applications(
         )
         params.append(tracking_since)
         order = "ORDER BY a.updated_at DESC, a.id"
-    if status:
+    if status == "archived":
+        conditions.append("(a.personal_archived_at IS NOT NULL OR a.status IN ('rejected', 'ignored'))")
+    elif status:
         conditions.append("a.status = %s")
         params.append(status)
+        if not include_archived:
+            conditions.append("a.personal_archived_at IS NULL")
+    elif not include_archived:
+        conditions.append("a.personal_archived_at IS NULL AND a.status NOT IN ('rejected', 'ignored')")
     for token in normalize_text(query).split():
         like = f"%{token}%"
         conditions.append("(j.title_normalized LIKE %s OR COALESCE(c.normalized_name, '') LIKE %s)")

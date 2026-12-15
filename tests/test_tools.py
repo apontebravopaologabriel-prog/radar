@@ -103,6 +103,8 @@ def test_mcp_write_tools_require_their_own_permission(monkeypatch):
     monkeypatch.setenv("RADAR_MCP_ALLOW_WRITES", "1")
     mcp = _mcp_instance()
     assert "update_cv" in mcp._tool_manager._tools
+    assert "change_inbox" in mcp._tool_manager._tools  # direct inbox action, no proposal approval
+    assert "change_inbox" in tools.MCP_TOOLS
     job_id = _seed_market()[0]["id"]
     fn = mcp._tool_manager._tools["favorite_job"].fn
     set_setting("agent_read_only", "1")  # Internal chat settings don't control this MCP process.
@@ -110,6 +112,18 @@ def test_mcp_write_tools_require_their_own_permission(monkeypatch):
     monkeypatch.delenv("RADAR_MCP_ALLOW_WRITES")
     with pytest.raises(ValueError, match="solo lectura"):
         fn(job_id=job_id, favorite=False)
+
+
+def test_track_archived_keeps_application_stage():
+    from radar.db.repository import track_application
+
+    job_id = _seed_market()[0]["id"]
+    track_application(job_id, "applied")
+    fn = tools.REGISTRY["track_job_application"].fn
+    assert fn(job_id=job_id, status="archived") == {"job_id": job_id, "status": "archived", "archived": True}
+    rows = tools.REGISTRY["list_job_applications"].fn(limit=5, compact=True)
+    assert rows["applications"][0]["status"] == "applied"  # archiving does not change stage
+    assert fn(job_id=job_id, status="unarchived")["archived"] is True
 
 
 def test_write_tools_are_classified_and_chat_excludes_risky_ones():
@@ -943,6 +957,59 @@ def test_work_days_filter_uses_the_dashboard_groups():
     assert tools.search_saved_jobs(work_days='Lunes a sábado')['jobs']
 
 
+def test_labor_regime_and_exclude_terms_filters():
+    from datetime import UTC, datetime
+
+    from radar.db.queries import list_jobs
+    from radar.db.repository import ingest_jobs
+    from radar.domain.models import RawJob
+
+    ingest_jobs([
+        RawJob('fixture', 'Analista de Operaciones General', 'Demo', 'https://e.com/gen', location='San Isidro, Lima',
+               description='Procesos, logística y Excel. Ingreso a planilla bajo régimen general desde el primer día.', published_at=datetime.now(UTC)),
+        RawJob('fixture', 'Analista de Operaciones Mype', 'Demo', 'https://e.com/mype', location='San Isidro, Lima',
+               description='Procesos, logística y Excel. Ingreso a planilla MYPE desde el primer día.', published_at=datetime.now(UTC)),
+        RawJob('fixture', 'Supervisor de Operaciones Contact Center', 'Demo', 'https://e.com/cc', location='San Isidro, Lima',
+               description='Operaciones, KPIs y Excel. Planilla completa desde el primer día.', published_at=datetime.now(UTC)),
+    ])
+    sin_mype = {job['title'] for job in list_jobs(limit=None, market_id='industrial_engineering', labor_regime='sin_mype', max_age_days=7)}
+    assert 'Analista de Operaciones General' in sin_mype
+    assert 'Analista de Operaciones Mype' not in sin_mype
+    general_only = {job['title'] for job in list_jobs(limit=None, market_id='industrial_engineering', labor_regime='general', max_age_days=7)}
+    assert 'Analista de Operaciones General' in general_only
+    assert 'Analista de Operaciones Mype' not in general_only
+    clean = {job['title'] for job in tools.search_saved_jobs(limit=30, labor_regime='sin_mype', exclude_terms='contact center')['jobs']}
+    assert 'Analista de Operaciones General' in clean
+    assert 'Analista de Operaciones Mype' not in clean
+    assert 'Supervisor de Operaciones Contact Center' not in clean
+
+
+def test_soft_salary_floor_keeps_unlisted_salaries():
+    from datetime import UTC, datetime
+
+    from radar.db.queries import list_jobs
+    from radar.db.repository import ingest_jobs
+    from radar.domain.models import RawJob
+
+    ingest_jobs([
+        RawJob('fixture', 'Analista Bajo Sueldo', 'Demo', 'https://e.com/low', location='San Isidro, Lima',
+               salary_min=1500, salary_max=1500, salary_currency='PEN',
+               description='Procesos y Excel.', published_at=datetime.now(UTC)),
+        RawJob('fixture', 'Analista Sin Sueldo', 'Demo', 'https://e.com/none', location='San Isidro, Lima',
+               description='Procesos y Excel.', published_at=datetime.now(UTC)),
+        RawJob('fixture', 'Analista Buen Sueldo', 'Demo', 'https://e.com/high', location='San Isidro, Lima',
+               salary_min=2800, salary_max=2800, salary_currency='PEN',
+               description='Procesos y Excel.', published_at=datetime.now(UTC)),
+    ])
+    soft = {job['title'] for job in list_jobs(limit=None, min_salary=2000, include_unlisted_salary=True, max_age_days=7)}
+    assert 'Analista Buen Sueldo' in soft
+    assert 'Analista Sin Sueldo' in soft
+    assert 'Analista Bajo Sueldo' not in soft
+    strict = {job['title'] for job in list_jobs(limit=None, min_salary=2000, include_unlisted_salary=False, max_age_days=7)}
+    assert 'Analista Buen Sueldo' in strict
+    assert 'Analista Sin Sueldo' not in strict
+
+
 def test_search_saved_jobs_centers_snippet_on_search_match():
     from datetime import UTC, datetime
 
@@ -1002,6 +1069,19 @@ def test_mcp_track_application_by_query_batch_and_sql_filters():
     archived = tools.track_job_application(first, status="rejected", job_ids=[first, second])
     assert archived["updated"] == 2 and archived["status"] == "rejected"
     assert tools.list_job_applications(status="applied")["applications"] == []
+
+    third = jobs[2]["id"]
+    tools.track_job_application(first, status="applied")
+    tools.track_job_application(third, status="applied")
+    tools.track_job_application(third, status="archived")
+    assert [row["job_id"] for row in tools.list_job_applications(status="applied")["applications"]] == [first]
+    assert third in {row["job_id"] for row in tools.list_job_applications(status="archived")["applications"]}
+    by_id = {row["job_id"]: row for row in tools.list_job_applications()["applications"]}
+    assert by_id[first]["archived_at"] is None and by_id[third]["archived_at"] is not None
+
+    fav_batch = tools.favorite_job("", favorite=True, job_ids=[first, second])
+    assert fav_batch == {"updated": 2, "is_favorite": True, "job_ids": [first, second]}
+    assert tools.favorite_job(first, favorite=False) == {"job_id": first, "is_favorite": False}
 
 
 def test_recommendations_prioritize_regime_salary_and_nearby_district():

@@ -63,8 +63,12 @@ def search_saved_jobs(
     search: str | None = None,
     work_mode: str | None = None,
     work_days: Literal["Lunes a viernes", "Lunes a sábado", "Otros", "No indicado"] | None = None,
+    labor_regime: Literal["sin_mype", "general", "mype", "honorarios"] | None = None,
+    contract_type: Literal["sin_temporal", "temporal", "renovable", "indeterminado"] | None = None,
+    exclude_terms: str | None = None,
     min_salary: float | None = None,
     max_salary: float | None = None,
+    include_unlisted_salary: bool = True,
     place: str | None = None,
     skill: str | None = None,
     relevance_tier: str | None = None,
@@ -92,6 +96,7 @@ def search_saved_jobs(
         raise ValueError("El radio debe estar entre 0.5 y 100 km.")
     limit = min(max(limit, 1), 30)
     excluded = [x.strip() for x in (exclude_sector or "").split(",") if x.strip()]
+    excluded_text = [x.strip() for x in (exclude_terms or "").split(",") if x.strip()]
     jobs = list_jobs(
         limit if sort == "recent" else None,
         seniority,
@@ -100,8 +105,12 @@ def search_saved_jobs(
         search=search,
         work_mode=work_mode,
         work_days=work_days,
+        labor_regime=labor_regime,
+        contract_type=contract_type,
+        exclude_terms=excluded_text or None,
         min_salary=min_salary,
         max_salary=max_salary,
+        include_unlisted_salary=include_unlisted_salary,
         skill=skill,
         relevance_tier=relevance_tier,
         sector=sector,

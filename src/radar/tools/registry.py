@@ -137,6 +137,7 @@ MCP_TOOLS: frozenset[str] = frozenset({
     "track_job_application",
     "favorite_job",
     "propose_inbox_action",
+    "change_inbox",
     "list_favorites",
     "list_active_processes",
     "list_job_applications",

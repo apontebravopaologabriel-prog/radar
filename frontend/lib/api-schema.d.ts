@@ -156,7 +156,7 @@ export interface paths {
         };
         /**
          * Job Description
-         * @description Descripción completa de una oferta y evidencia opcional de una segunda sede.
+         * @description Descripción completa de una oferta, evidencia opcional de sede y desglose rápido del match.
          */
         get: operations["job_description_api_jobs__job_id__description_get"];
         put?: never;
@@ -394,6 +394,8 @@ export interface components {
             salary_min: number | null;
             /** Schedule Text */
             schedule_text: string | null;
+            /** Score */
+            score?: number | null;
             /** Sector */
             sector: string | null;
             /** Seniority */
@@ -591,6 +593,32 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** FitBreakdown */
+        FitBreakdown: {
+            /**
+             * Alerts
+             * @default []
+             */
+            alerts?: string[];
+            /**
+             * Items
+             * @default []
+             */
+            items?: components["schemas"]["FitBreakdownItem"][];
+            /** Score */
+            score?: number | null;
+            /** Summary */
+            summary: string;
+        };
+        /** FitBreakdownItem */
+        FitBreakdownItem: {
+            /** Label */
+            label: string;
+            /** Tone */
+            tone: string;
+            /** Value */
+            value: string;
+        };
         /** FullJob */
         FullJob: {
             /** Application Checked At */
@@ -641,6 +669,8 @@ export interface components {
             salary_min: number | null;
             /** Schedule Text */
             schedule_text: string | null;
+            /** Score */
+            score?: number | null;
             /** Sector */
             sector: string | null;
             /** Seniority */
@@ -678,6 +708,7 @@ export interface components {
         JobDescription: {
             /** Description */
             description: string | null;
+            fit_breakdown?: components["schemas"]["FitBreakdown"] | null;
             /** Id */
             id: string;
             /** Worksite Evidence */
@@ -970,6 +1001,8 @@ export interface components {
             salary_min: number | null;
             /** Schedule Text */
             schedule_text: string | null;
+            /** Score */
+            score?: number | null;
             /** Sector */
             sector: string | null;
             /** Seniority */
@@ -1306,9 +1339,12 @@ export interface operations {
         parameters: {
             query?: {
                 area?: string | null;
+                contract_type?: string | null;
                 geo_scope?: string | null;
                 include_applied?: boolean;
                 include_hidden?: boolean;
+                include_unlisted_salary?: boolean;
+                labor_regime?: string | null;
                 limit?: number | null;
                 market_id?: string | null;
                 max_age_days?: number;
@@ -1477,6 +1513,7 @@ export interface operations {
         parameters: {
             query?: {
                 area?: string | null;
+                include_unlisted_salary?: boolean;
                 max_age_days?: number;
                 max_salary?: number | null;
                 min_salary?: number | null;

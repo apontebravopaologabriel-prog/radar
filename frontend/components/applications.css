@@ -17,7 +17,7 @@
 li:is(:hover, :focus-within) > .applications-action, li:is(:hover, :focus-within) > .processes-icon, .applications-action:focus-visible, .processes-list .processes-icon:focus-visible { opacity: 1; }
 @media (hover: none) { .applications-action, .processes-list .processes-icon { opacity: .7; } }
 .applications-row { display: grid; grid-template-columns: 54px minmax(0, 1.6fr) minmax(0, 1fr) 48px; flex: 1; min-width: 0; align-items: center; gap: 12px; width: 100%; min-height: 49px; padding: 8px 10px; border: 0; background: transparent; color: #ccc; text-align: left; cursor: pointer; }
-.applications-row:hover, .applications-row[aria-pressed="true"] { background: #282828; color: #fff; }
+.applications-row:hover, .applications-row[aria-pressed="true"] { color: #fff; }
 .applications-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .applications-role { font-size: 12px; font-weight: 600; }.applications-company,
 .applications-date, .applications-age { color: #aaa; font-size: 11px; }
@@ -33,13 +33,15 @@ li:is(:hover, :focus-within) > .applications-action, li:is(:hover, :focus-within
 .applications-view :is(button, input):focus-visible { outline: 1px solid #ddd; outline-offset: 2px; }
 @container (max-width: 950px) { .applications-workspace:has(.applications-detail) { grid-template-columns: minmax(0, 1fr); } .applications-detail { position: static; grid-row: 1; } }
 @container (max-width: 700px) { .applications-row { grid-template-columns: 48px minmax(0, 1fr) 34px; gap: 3px 6px; } .applications-company { grid-column: 2; grid-row: 2; } .applications-age { grid-column: 3; grid-row: 1; } }
+.applications-detail-actions { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .job-description-note { margin: 12px 0 0; color: #888; font-size: 10px; }
-.job-description-body { margin-top: 16px; cursor: pointer; max-height: 9.5em; overflow: hidden; color: #bbb; font-size: 11px; line-height: 1.6; -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
-.job-description-body.is-open { max-height: 55vh; overflow-y: auto; -webkit-mask-image: none; mask-image: none; scrollbar-width: thin; scrollbar-color: #666 transparent; }
+.job-description-body { margin-top: 16px; max-height: 9.5em; overflow: hidden; color: #bbb; font-size: 11px; line-height: 1.6; }
+.job-description-body.is-faded { cursor: pointer; -webkit-mask-image: linear-gradient(#000 72%, transparent); mask-image: linear-gradient(#000 72%, transparent); }
+.job-description-body.is-open { cursor: pointer; max-height: 55vh; overflow-y: auto; -webkit-mask-image: none; mask-image: none; scrollbar-width: thin; scrollbar-color: #666 transparent; }
 .job-description-body :is(p, ul, ol, h1, h2, h3, h4) { margin: 0 0 8px; font-size: 11px; }
 /* Hover unificado: el fondo vive en la fila completa (li) para que el icono de archivar no quede como un cuadrado oscuro. */
 .applications-list li, .processes-list li:not(.processes-group) { transition: background-color .12s; }
-.applications-list li:hover, .applications-list li:focus-within, .processes-list li:not(.processes-group):hover, .processes-list li:not(.processes-group):focus-within { background: #282828; }
+.applications-list li:hover, .applications-list li:focus-within, .applications-list li:has(> .applications-row[aria-pressed="true"]), .processes-list li:not(.processes-group):hover, .processes-list li:not(.processes-group):focus-within { background: #282828; }
 .applications-list li:hover > .applications-row, .applications-list li:hover > .applications-action,
 .processes-list li:hover > button, .processes-list li:hover > .processes-icon { background: transparent; color: #fff; }
 .applications-list .applications-action, .processes-list .processes-icon { background: transparent; }

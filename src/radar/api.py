@@ -174,6 +174,7 @@ class JobFields(BaseModel):
     location_precision: str
     location_confidence: float
     geocoding_source: str | None
+    score: float | None = None
 
 
 class SlimJob(JobFields):
@@ -199,10 +200,24 @@ class JobById(BaseModel):
     job: SlimJob
 
 
+class FitBreakdownItem(BaseModel):
+    label: str
+    value: str
+    tone: str
+
+
+class FitBreakdown(BaseModel):
+    score: float | None = None
+    summary: str
+    alerts: list[str] = []
+    items: list[FitBreakdownItem] = []
+
+
 class JobDescription(BaseModel):
     id: str
     description: str | None
     worksite_evidence: str | None = None
+    fit_breakdown: FitBreakdown | None = None
 
 
 class JobMapPoint(BaseModel):
@@ -271,10 +286,13 @@ def jobs(
     work_mode: str | None = None,
     source: str | None = None,
     work_days: str | None = Query(default=None, pattern="^(Lunes a viernes|Lunes a sábado|Otros|No indicado)$"),
+    labor_regime: str | None = Query(default=None, pattern="^(sin_mype|general|mype|honorarios)$"),
+    contract_type: str | None = Query(default=None, pattern="^(sin_temporal|temporal|renovable|indeterminado)$"),
     skill: str | None = None,
     relevance_tier: str | None = None,
     min_salary: Annotated[float | None, Query(ge=0)] = None,
     max_salary: Annotated[float | None, Query(ge=0)] = None,
+    include_unlisted_salary: bool = False,
     max_age_days: int = Query(default=14, ge=1, le=365),
     include_hidden: bool = False,
     include_applied: bool = True,
@@ -306,21 +324,28 @@ def jobs(
         work_mode=work_mode,
         min_salary=min_salary,
         max_salary=max_salary,
+        include_unlisted_salary=include_unlisted_salary,
         include_hidden=include_hidden,
         include_applied=include_applied,
         source=source,
         work_days=work_days,
+        labor_regime=labor_regime,
+        contract_type=contract_type,
         skill=skill,
         relevance_tier=relevance_tier,
     )
     page = rows[offset : offset + limit] if limit is not None else rows[offset:]
+    from radar.db.queries import attach_job_scores
+
+    attach_job_scores(page)
     return {"jobs": [_slimmed(_with_location(row), slim) for row in page], "total": len(rows), "offset": offset}
 
 
 @app.get("/api/jobs/{job_id}/description", response_model=JobDescription, response_model_exclude_unset=True)
 def job_description(job_id: str) -> dict[str, Any]:
-    """Descripción completa de una oferta y evidencia opcional de una segunda sede."""
+    """Descripción completa de una oferta, evidencia opcional de sede y desglose rápido del match."""
     from radar.db.database import connection
+    from radar.feed import build_fit_breakdown
     from radar.work_sites import additional_worksite
 
     with connection() as conn:
@@ -328,7 +353,13 @@ def job_description(job_id: str) -> dict[str, Any]:
     if row is None:
         raise HTTPException(status_code=404, detail="Oferta no encontrada")
     evidence = additional_worksite(row[0], row[1], row[2])
-    return {"id": job_id, "description": row[0], **({"worksite_evidence": evidence} if evidence else {})}
+    breakdown = build_fit_breakdown(job_id)
+    return {
+        "id": job_id,
+        "description": row[0],
+        **({"worksite_evidence": evidence} if evidence else {}),
+        **({"fit_breakdown": breakdown} if breakdown else {}),
+    }
 
 
 @app.get("/api/map/jobs", response_model=JobMap)
@@ -341,6 +372,7 @@ def map_jobs(
     relevance_tier: str | None = None,
     min_salary: Annotated[float | None, Query(ge=0)] = None,
     max_salary: Annotated[float | None, Query(ge=0)] = None,
+    include_unlisted_salary: bool = False,
     max_age_days: int = Query(default=14, ge=1, le=365),
     slim: bool = False,
 ) -> dict[str, Any]:
@@ -355,6 +387,7 @@ def map_jobs(
         work_mode=work_mode,
         min_salary=min_salary,
         max_salary=max_salary,
+        include_unlisted_salary=include_unlisted_salary,
         source=source,
         relevance_tier=relevance_tier,
     )
