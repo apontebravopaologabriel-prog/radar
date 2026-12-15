@@ -101,14 +101,14 @@ class JobSpySource:
         self, query: str, location: str | None = None, limit: int = 25,
         hours_old: int | None = None, offset: int = 0,
     ) -> list[RawJob]:
+        sites = self._active_sites()
+        if not sites:
+            raise SourceSkipped("linkedin_cooldown")
         try:
             from jobspy import scrape_jobs
         except ImportError as exc:
             raise RuntimeError("Instala python-jobspy para habilitar el adaptador JobSpy") from exc
         place = location or "Lima"
-        sites = self._active_sites()
-        if not sites:
-            raise SourceSkipped("linkedin_cooldown")
         watcher = _RateLimitWatcher()
         logging.getLogger("jobspy").addHandler(watcher)
         try:
