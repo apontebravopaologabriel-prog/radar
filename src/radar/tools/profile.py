@@ -253,12 +253,16 @@ def list_career_tracks() -> dict:
 
 @tool(write=True)
 def set_career_track(career_id: str) -> dict:
-    """Cambia la carrera activa. Afecta a las ofertas que se ingesten y clasifiquen desde ahora."""
+    """Cambia la carrera de referencia y recalcula el encaje del perfil actual."""
     try:
         pack = load_pack(career_id)
     except CareerPackError as exc:
         raise ValueError(str(exc)) from exc
+    from radar.db.repository import recompute_scores
+
     set_setting("career", pack.id)
+    if profile := get_profile():
+        recompute_scores(profile['id'])
     return {"active": pack.id, "name": pack.name}
 
 
@@ -275,8 +279,7 @@ def create_career_pack(
         pack = save_custom_pack(name, areas, skills)
     except CareerPackError as exc:
         raise ValueError(str(exc)) from exc
-    set_setting("career", pack.id)
-    return {"active": pack.id, "name": pack.name, "areas": pack.all_areas}
+    return {**set_career_track(pack.id), "areas": pack.all_areas}
 
 
 @tool(write=True)
@@ -308,11 +311,11 @@ def propose_inbox_action(action: InboxAction, job_ids: list[str]) -> dict:
 
 
 @tool()
-def list_favorites(limit: int = 20, offset: int = 0) -> dict:
-    """Lista la bandeja ★ de Radar, sin filtrar por antigüedad ni mercado. Excluye archivadas.
-    Las ofertas cerradas pueden seguir guardadas. Usa next_offset para continuar y get_job_details para la ficha."""
+def list_favorites(limit: int = 20, offset: int = 0, max_age_days: int | None = 7, preferred: bool = False) -> dict:
+    """Lista la bandeja ★ de Radar. `preferred=true` muestra solo «Para postular».
+    Pasa `max_age_days=null` para quitar el límite de antigüedad. Usa next_offset para continuar."""
     limit, offset = min(max(limit, 1), 30), max(offset, 0)
-    rows = list_favorite_jobs(limit=limit + 1, offset=offset)
+    rows = list_favorite_jobs(limit=limit + 1, offset=offset, max_age_days=max_age_days, preferred=preferred)
     fields = ("id", "title", "company", "location", "work_mode", "published_at", "url",
               "application_status", "application_checked_at", "user_application", "schedule_text", "hours_per_week",
               "salary_min", "salary_max", "salary_currency", "salary_period")

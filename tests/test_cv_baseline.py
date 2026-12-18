@@ -13,9 +13,9 @@ DESCRIPTION = (
     "Egresado o bachiller de Ingeniería Industrial. " * 6
 )
 PROFILE = {
-    "home_district": "La Victoria",
+    "home_district": "Lince",
     "certifications": [{"name": "Microsoft Office Specialist: Excel", "issuer": "UNI", "date": "2025-02"}],
-    "experience": [{"role": "Auxiliar", "company": "JAS", "from": "2023-01", "to": "2024-12",
+    "experience": [{"role": "Auxiliar", "company": "Ejemplo SAC", "from": "2023-01", "to": "2024-12",
                     "bullets": ["Controles en Excel"], "skills": []}],
     "education": [{"institution": "UPC", "program": "Ingeniería Industrial", "status": "en curso",
                    "to": "2027-07", "skills": ["Python"]}],
@@ -75,7 +75,7 @@ def test_soft_skills_are_listed_but_not_scored_and_quotes_are_clean(job):
 def test_cv_mentions_use_the_same_aliases_as_the_offer(job):
     # "Microsoft 365" es alias de Excel en el pack de carrera: el CV que solo dice eso debe contar.
     profile = {**PROFILE, "certifications": [], "tools_declared_in_db": {},
-               "experience": [{"role": "Auxiliar", "company": "JAS", "from": "2023-01", "to": "2024-12",
+               "experience": [{"role": "Auxiliar", "company": "Ejemplo SAC", "from": "2023-01", "to": "2024-12",
                                "bullets": ["Reportes en Microsoft 365"], "skills": []}]}
     items = {i["key"]: i for i in cv_baseline.baseline(job, profile)}
     assert items["excel"]["status"] == "cubierto"

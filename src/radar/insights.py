@@ -94,8 +94,7 @@ def job_details(job_id: str, *, compact: bool = False) -> dict[str, Any]:
         "skills": [{"name": s[0], "requirement": s[1]} for s in skills],
         "description": (row[17] or "")[:DESCRIPTION_LIMIT],
         "description_truncated": len(row[17] or "") > DESCRIPTION_LIMIT,
-        "your_tracking": ({"status": application[0], **({"notes": application[1]} if not compact else {})}
-                          if application else None),
+        "your_tracking": ({"status": application[0], "notes": application[1]} if application else None),
         "fit": fit,
     }
 

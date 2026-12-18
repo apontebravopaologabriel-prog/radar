@@ -87,7 +87,7 @@ export default function SettingsView({ onError }: { onError: (error: unknown) =>
         }}>Ver guía rápida →</a></>}
 
         {tab === "busqueda" && career && <>
-          <MarketProfileEditor />
+          <MarketProfileEditor key={career.active} reference={career.active} />
           <section className="set-section">
             <h2>Carrera de referencia</h2>
             <p className="m-sub">Se usa para calcular tu encaje. Para explorar otro mercado, usa los filtros del mapa.</p>

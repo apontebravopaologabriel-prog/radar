@@ -34,14 +34,14 @@ def optional(text):
     return any(contains(text, t) for t in ("deseable", "preferible", "preferentemente", "preferred", "plus", "no indispensable", "no excluyente", "valorara", "valorable"))
 
 
-_DEGREE = re.compile(r"\b(estudiant\w*|cursand\w*|en curso|ultimos ciclos|egresad\w*|graduad\w*|bachiller\w*|bachelor|titul\w*|licenciad\w*|maestri\w*|maestro|magister|doctorad\w*|phd|mba)\b")
+_DEGREE = re.compile(r"\b(estudiant\w*|cursand\w*|en curso|ultimos? ciclos?|egresad\w*|graduad\w*|bachiller\w*|bachelor|titul\w*|licenciad\w*|maestri\w*|maestro|magister|doctorad\w*|phd|mba)\b")
 
 
 def degree_level(text):
     found = []
     for m in _DEGREE.finditer(normalize_text(text)):
         word = m.group()
-        level = (0 if word.startswith(("estudiant", "cursand")) or word in {"en curso", "ultimos ciclos"}
+        level = (0 if word.startswith(("estudiant", "cursand", "ultimo")) or word == "en curso"
                  else 1 if word.startswith(("egresad", "graduad"))
                  else 2 if word.startswith("bachiller") or word == "bachelor" else 3)
         found.append((m.start(), level))
@@ -53,9 +53,38 @@ def _families(text):
             if any(contains(text, alias) for alias in aliases)}
 
 
+_TECH_PATH = re.compile(
+    r"\b(?:tecnic[oa]s?(?:\s+o\s+|,\s*)(?:egresad|bachiller|licenciad|universitari|profesional)"
+    r"|tecnic[oa]s?\s+(?:titulad|egresad|en\s)"
+    r"|(?:egresad|titulad|concluid|trunc)[oa]s?(?:\(a\))?\s+tecnic"
+    r"|(?:formacion|estudios|carrera|educacion)\s+tecnic"
+    r"|tecnic[oa]s?\s*(?:/|y/o|y)\s*(?:universitari|profesional|bachiller)"
+    r"|estudios\b[^.;]{0,60}\btecnic[oa]s?\b)"
+)
+_IN_PROGRESS_PATH = re.compile(
+    r"\b(?:estudiantes?\s+(?:de|en|universitari[oa]s?|tecnic[oa]s?)|cursando|ultimos?\s+(?:ciclos?|semestres?)"
+    r"|(?:estudios|estudiante|universitari[oa]s?|carrera|formacion)\b[^.;]{0,55}\ben\s+curso"
+    r"|(?:estudios|universitari[oa]s?|carrera)\b[^.;]{0,45}\b(?:trunc[oa]s?|inconclus[oa]s?)"
+    r"|(?:en\s+curso|cursan?do)\s+(?:de\s+)?(?:ingenieria|administracion|contabilidad|una\s+carrera))\b"
+)
+
+
+def education_paths(description: str) -> frozenset[str]:
+    """Return explicitly advertised credentials, not a guess based on the job title."""
+    paths = set()
+    for clause in clauses(description):
+        if any(not re.search(r"\b(?:soporte|equipo|personal|conocimiento|servicio|apoyo|asistente)\s*$", clause[:match.start()])
+               for match in _TECH_PATH.finditer(clause)):
+            paths.add("technical")
+        if _IN_PROGRESS_PATH.search(clause):
+            paths.add("in_progress")
+    return frozenset(paths)
+
+
 def education_assessment(description, profile):
-    candidates = [c for c in clauses(description) if _families(c) and
-                  (degree_level(c) or re.search(r"\b(carrera|formacion|profesional|degree|requisito)", c))]
+    candidates = [c for c in clauses(description) if
+                  _TECH_PATH.search(c) or re.search(r"\bestudios (?:superiores )?(?:o )?en curso\b", c) or
+                  (_families(c) and (degree_level(c) or re.search(r"\b(carrera|formacion|profesional|degree|requisito)", c)))]
     if not candidates:
         return assessment("unknown", "La oferta no precisa formación suficiente para comparar.")
     education = profile.get("education", [])
@@ -68,15 +97,35 @@ def education_assessment(description, profile):
         text = normalize_text(item.get("program", ""))
         status = normalize_text(item.get("status", ""))
         levels = degree_level(status or text)
-        records.append((_families(text), max((level for _, level in levels), default=None), status, text))
+        credential = normalize_text(f"{item.get('degree', '')} {status} {text}")
+        technical = bool(re.search(r"\btecnic[oa]\b", credential))
+        records.append((_families(text), max((level for _, level in levels), default=None), status, text, technical))
     results = []
     for clause in candidates:
         alternatives = []
         families = _families(clause)
         levels = degree_level(clause)
         matched = False
-        for own, own_level, own_status, own_program in records:
+        for own, own_level, own_status, own_program, technical in records:
+            tech_path = _TECH_PATH.search(clause)
             shared = families & own
+            if not families and re.search(r"\bestudios (?:tecnicos o universitarios concluidos o |(?:superiores )?(?:o )?)en curso\b", clause) and own_level is not None:
+                matched = True
+                alternatives.append(assessment("met", "El aviso admite estudios en curso sin precisar carrera.", clause, not optional(clause)))
+                continue
+            if technical:
+                generic_admin = "industrial_administration" in own and bool(re.search(r"\badministracion\b", clause))
+                generic_path = not re.search(r"\b(?:en|carreras? de)\s+(?!curso\b)", clause)
+                if tech_path and (shared or generic_admin or (not families and generic_path)) and (
+                    own_level == 3 or (own_level is not None and "en curso" in clause)
+                ):
+                    matched = True
+                    alternatives.append(assessment("met", "El aviso admite la formación técnica declarada.", clause, not optional(clause)))
+                    continue
+                if shared and levels and min(level for _, level in levels) >= 1:
+                    matched = True
+                    alternatives.append(assessment("missing", "El título técnico no acredita el grado solicitado.", clause, not optional(clause)))
+                    continue
             if not shared:
                 continue
             matched = True

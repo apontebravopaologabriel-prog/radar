@@ -110,7 +110,7 @@ export const OfferSignalCard = memo(function OfferSignalCard({
     >
       <span className="offer-scroll-meta">
         <span className="offer-scroll-area-line"><span title={job.primary_area || "Sin área"}>{job.primary_area || "Sin área"}</span></span>
-        <span className="offer-scroll-date">{job.score != null && <span className="offer-scroll-score" title="Coincidencia con tu perfil">{Math.round(job.score)}%</span>}{formatDate(job.published_at)}</span>
+        <span className="offer-scroll-date">{job.score != null && <span className="offer-scroll-score" title="Coincidencia con tu perfil">{Math.round(job.score)} pts</span>}{formatDate(job.published_at)}</span>
       </span>
       {job.url ? <a className="offer-scroll-title" title={job.title} href={job.url} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>{job.title}</a> : <strong>{job.title}</strong>}
       <span className="offer-scroll-company">
@@ -166,7 +166,7 @@ export const JobCard = memo(function JobCard({
     >
       <div className="job-card-top">
         <span className="job-area" title={job.primary_area || "Sin área"}>{job.primary_area || "Sin área"}</span>
-        {job.score != null && <span className="offer-scroll-score" title="Coincidencia con tu perfil">{Math.round(job.score)}%</span>}
+        {job.score != null && <span className="offer-scroll-score" title="Coincidencia con tu perfil">{Math.round(job.score)} pts</span>}
         <span className="job-date">{formatDate(job.published_at)}</span>
         <CardAction className="favorite-toggle" label={job.is_favorite ? "Quitar de favoritos" : "Añadir a favoritos"} onAction={() => onToggleFavorite(job)}>{job.is_favorite ? "★" : "☆"}</CardAction>
         {!showHidden && <CardAction className="card-action applied" label="Marcar como postulé" onAction={() => onMarkApplied(job)}>✓</CardAction>}

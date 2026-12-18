@@ -97,16 +97,28 @@ def test_tracking_actions_are_shared_with_the_analysis_breakdown(offers):
     assert overview()["total"] == 2
 
 
-def test_education_and_experience_breakdowns_match_stored_requirements(offers):
+def test_education_and_experience_breakdowns_match_explore(offers):
     with connection() as conn:
-        conn.execute("UPDATE jobs SET required_degree_min=2, required_years_min=24 WHERE id=%s", (offers[0],))
-        conn.execute("UPDATE jobs SET required_degree_min=0, required_years_min=0 WHERE id=%s", (offers[1],))
+        conn.execute("UPDATE jobs SET description_clean=%s, required_years_min=24 WHERE id=%s",
+                     ("Requisitos: Bachiller en Ingeniería Industrial.", offers[0]))
+        conn.execute("UPDATE jobs SET description_clean=%s, required_years_min=0 WHERE id=%s",
+                     ("Requisitos: Egresado en Ingeniería Industrial.", offers[1]))
+        conn.execute("UPDATE jobs SET description_clean=%s WHERE id=%s",
+                     ("Requisitos: Técnico o bachiller en Administración.", offers[2]))
     result = overview()
-    assert [row["value"] for row in result["educations"]] == ["Estudiante / en curso", "Bachiller", "No indicada"]
+    assert [(row["value"], row["count"]) for row in result["educations"]] == [("Técnico", 1), ("Egresado o bachiller", 2)]
     assert [row["value"] for row in result["experience_years"]] == ["0–1 años", "2 años", "No indicada"]
-    for dimension, value in (("education", "Bachiller"), ("experience_years", "2 años")):
+    for dimension, value, ids in (("education", "Egresado o bachiller", {offers[0], offers[1]}),
+                                  ("education", "Técnico", {offers[2]}), ("experience_years", "2 años", {offers[0]})):
         detail = client.get("/api/analytics/offers", params={**BASE, "dimension": dimension, "value": value}).json()
-        assert detail["total"] == 1 and detail["jobs"][0]["id"] == offers[0]
+        assert detail["total"] == len(ids) and {job["id"] for job in detail["jobs"]} == ids
+
+
+def test_enrollment_bucket_requires_university_evidence():
+    from radar.analysis import _education_label
+
+    assert _education_label({"description": "Estudiante universitario en curso."}) == "Estudiante / en curso"
+    assert _education_label({"description": "Estudios superiores en curso."}) == "No indicada"
 
 
 def test_scope_filters_and_projected_skills_match_selected_market(offers):
@@ -190,6 +202,23 @@ def test_company_metrics_skip_generic_labels_without_losing_offers(offers):
     assert result["companies"] == [{"value": "Empresa 2", "count": 1}]
     response = client.get("/api/analytics/offers", params=BASE)
     assert response.json()["total"] == 3
+
+
+def test_company_metrics_group_verified_aliases_by_ruc_but_keep_advertiser_names(offers, monkeypatch):
+    from radar.company_registry import company_key
+
+    # Even the same legal label can identify two companies if their RUCs differ.
+    registry = {company_key(f'Empresa {i}'): {'ruc': ruc, 'legal_name': 'Razón social común'}
+                for i, ruc in enumerate(['20000000001', '20000000001', '20000000002'])}
+    monkeypatch.setattr('radar.company_registry.company_records', lambda: registry)
+    result = overview()
+    label = 'Razón social común · RUC 20000000001'
+    assert result['employers'] == 2
+    assert result['companies'] == [{'value': label, 'count': 2},
+                                   {'value': 'Razón social común · RUC 20000000002', 'count': 1}]
+    response = client.get('/api/analytics/offers', params={**BASE, 'dimension': 'company', 'value': label})
+    assert response.json()['total'] == 2
+    assert {job['company'] for job in response.json()['jobs']} == {'Empresa 0', 'Empresa 1'}
 
 
 def test_skill_groups_preserve_names_for_drilldown(offers):

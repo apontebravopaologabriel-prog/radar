@@ -17,11 +17,18 @@ export const INITIAL_FILTERS: Filters = {
   work_days: "",
   labor_regime: "",
   contract_type: "",
+  education_path: "",
   relevance_tier: "market",
 };
 
 export const RADAR_RADII = [2, 5, 10] as const;
-export type RadarView = "map" | "analysis" | "cvs" | "applications";
+export type RadarView = "map" | "analysis" | "applications";
+
+export function matchesOfferSearch(job: { title: string; company: string | null }, search: string) {
+  const normalize = (value: string) => value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+  const query = normalize(search.trim());
+  return !query || normalize(job.title).includes(query) || normalize(job.company || "").includes(query);
+}
 export type AnalysisFilterColumn = "area" | "skill" | "seniority" | "work_mode" | "district";
 
 export const SENIORITY_VALUES: Record<string, string> = {
@@ -67,13 +74,15 @@ export function formatDate(value: string | null) {
   return new Intl.DateTimeFormat("es-PE", { day: "2-digit", month: "short" }).format(new Date(value));
 }
 
-export function formatSalary(job: Pick<Job, "salary_min" | "salary_max" | "salary_currency">) {
-  if (job.salary_min === null && job.salary_max === null) return "No indicado";
+const PAY_UNITS: Record<string, string> = { month: "mes", monthly: "mes", year: "año", annual: "año", week: "semana", day: "día", hour: "hora", fortnight: "quincena" };
+export function formatSalary(job: Pick<Job, "salary_min" | "salary_max" | "salary_currency" | "salary_period">) {
+  const { salary_min: low, salary_max: high } = job;
+  if (low == null && high == null) return "No indicado";
   const currency = job.salary_currency === "PEN" ? "S/" : job.salary_currency || "";
-  if (job.salary_min !== null && job.salary_max !== null) {
-    return `${currency} ${job.salary_min.toLocaleString("es-PE")} – ${job.salary_max.toLocaleString("es-PE")}`;
-  }
-  return `${currency} ${(job.salary_min ?? job.salary_max)?.toLocaleString("es-PE")}`;
+  const period = job.salary_period?.trim().toLowerCase();
+  const unit = period && period !== "unknown" ? PAY_UNITS[period] || period : "periodo no indicado";
+  const range = low != null && high != null && high !== low ? `${low.toLocaleString("es-PE")} – ${high.toLocaleString("es-PE")}` : (low ?? high)?.toLocaleString("es-PE");
+  return `${low == null ? "Hasta " : ""}${currency} ${range} · ${unit}`.trim();
 }
 
 const INLINE_MARKDOWN = /(\*\*(.+?)\*\*|__(.+?)__|\*(.+?)\*|_(.+?)_|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\))/g;

@@ -138,20 +138,42 @@ def _slimmed(job: dict[str, Any], slim: bool) -> dict[str, Any]:
 
 
 def _with_location(job: dict[str, Any]) -> dict[str, Any]:
+    from radar.company_registry import company_key, company_records
     from radar.geolocation import with_location
 
-    return with_location(job)
+    enriched = with_location(job)
+    registry = company_records().get(company_key(job.get("company")))
+    if registry and (registry['ruc'] or registry.get('candidates')):
+        enriched["company_registry"] = registry
+    return enriched
+
+
+class CompanyCandidate(BaseModel):
+    ruc: str
+    legal_name: str
+
+
+class CompanyEvidence(CompanyCandidate):
+    fiscal_address: str
+    ubigeo: str
+    large: bool
+    remype: bool
+    match: Literal['exact', 'legal_suffix', 'confirmed', 'review'] = 'exact'
+    candidates: list[CompanyCandidate] = Field(default_factory=list)
+
 
 class JobFields(BaseModel):
     id: str
     title: str
     company: str | None
+    company_registry: CompanyEvidence | None = None
     location: str | None
     seniority: str | None
     work_mode: str | None
     salary_min: float | None
     salary_max: float | None
     salary_currency: str | None
+    salary_period: str | None = None
     url: str | None
     published_at: str | None
     primary_area: str | None
@@ -208,6 +230,9 @@ class FitBreakdownItem(BaseModel):
 
 class FitBreakdown(BaseModel):
     score: float | None = None
+    lower_bound: float | None = None
+    upper_bound: float | None = None
+    coverage: float | None = None
     summary: str
     alerts: list[str] = []
     items: list[FitBreakdownItem] = []
@@ -217,6 +242,7 @@ class JobDescription(BaseModel):
     id: str
     description: str | None
     worksite_evidence: str | None = None
+    labor_evidence: str | None = None
     fit_breakdown: FitBreakdown | None = None
 
 
@@ -286,8 +312,9 @@ def jobs(
     work_mode: str | None = None,
     source: str | None = None,
     work_days: str | None = Query(default=None, pattern="^(Lunes a viernes|Lunes a sábado|Otros|No indicado)$"),
-    labor_regime: str | None = Query(default=None, pattern="^(sin_mype|general|mype|honorarios)$"),
+    labor_regime: str | None = Query(default=None, pattern="^(sin_mype|general|general_sin_mype|mype|honorarios)$"),
     contract_type: str | None = Query(default=None, pattern="^(sin_temporal|temporal|renovable|indeterminado)$"),
+    education_path: str | None = Query(default=None, pattern="^(technical|in_progress|either)$"),
     skill: str | None = None,
     relevance_tier: str | None = None,
     min_salary: Annotated[float | None, Query(ge=0)] = None,
@@ -331,21 +358,25 @@ def jobs(
         work_days=work_days,
         labor_regime=labor_regime,
         contract_type=contract_type,
+        education_path=education_path,
         skill=skill,
         relevance_tier=relevance_tier,
     )
-    page = rows[offset : offset + limit] if limit is not None else rows[offset:]
     from radar.db.queries import attach_job_scores
 
-    attach_job_scores(page)
+    attach_job_scores(rows, market_id)
+    if labor_regime != "general_sin_mype":
+        rows.sort(key=lambda row: (row.get("score") is None, -(row.get("score") or 0)))
+    page = rows[offset : offset + limit] if limit is not None else rows[offset:]
     return {"jobs": [_slimmed(_with_location(row), slim) for row in page], "total": len(rows), "offset": offset}
 
 
 @app.get("/api/jobs/{job_id}/description", response_model=JobDescription, response_model_exclude_unset=True)
-def job_description(job_id: str) -> dict[str, Any]:
+def job_description(job_id: str, market_id: str | None = None) -> dict[str, Any]:
     """Descripción completa de una oferta, evidencia opcional de sede y desglose rápido del match."""
     from radar.db.database import connection
     from radar.feed import build_fit_breakdown
+    from radar.work_conditions import work_conditions
     from radar.work_sites import additional_worksite
 
     with connection() as conn:
@@ -353,11 +384,13 @@ def job_description(job_id: str) -> dict[str, Any]:
     if row is None:
         raise HTTPException(status_code=404, detail="Oferta no encontrada")
     evidence = additional_worksite(row[0], row[1], row[2])
-    breakdown = build_fit_breakdown(job_id)
+    label, quote = work_conditions(row[0] or "")["labor_regime"]
+    breakdown = build_fit_breakdown(job_id, market_id=market_id)
     return {
         "id": job_id,
         "description": row[0],
         **({"worksite_evidence": evidence} if evidence else {}),
+        **({"labor_evidence": f"{label}: {quote}"} if quote else {}),
         **({"fit_breakdown": breakdown} if breakdown else {}),
     }
 
@@ -473,8 +506,8 @@ def hidden_jobs() -> dict[str, Any]:
 
 
 @app.get("/api/jobs/favorites", response_model=FullJobList)
-def favorite_jobs() -> dict[str, Any]:
-    rows = list_favorite_jobs()
+def favorite_jobs(preferred: bool = False) -> dict[str, Any]:
+    rows = list_favorite_jobs(preferred=preferred)
     return {"jobs": [_with_location(row) for row in rows], "total": len(rows)}
 
 

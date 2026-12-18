@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -29,12 +29,81 @@ from radar.feed import (
 )
 from radar.geolocation import place_catalog
 from radar.refresh import refresh_status, start_refresh
-from radar.settings import set_json_setting, set_setting
+from radar.settings import set_json_setting
 
 router = APIRouter(prefix="/api")
 
 
-@router.get("/today")
+class SalaryContext(BaseModel):
+    median: float
+    count: int
+
+
+class DailyOffer(BaseModel):
+    id: str
+    title: str
+    company: str | None
+    location: str | None
+    url: str | None
+    published_at: str | None
+    work_mode: str | None
+    score: float | None
+    fit_assessment: dict[str, Any] | None = None
+    strong_matches: list[str]
+    missing_skills: list[str]
+    why: str
+    is_favorite: bool
+    salary_min: float | None
+    salary_max: float | None
+    salary_currency: str | None
+    salary_period: str | None
+    priority_tier: Literal['A', 'B', 'C']
+    preference_status: Literal['conflict', 'verify', 'compatible']
+    priority_flags: list[str]
+    labor_regime: str
+    work_days: str
+    contract_type: str
+    distance_km: float | None
+    effective_salary: float | None
+    salary_context: SalaryContext | None = None
+    model_config = {'extra': 'allow'}
+
+
+class DailySelection(BaseModel):
+    profile_configured: bool
+    market_id: str
+    market_name: str
+    considered: int
+    jobs: list[DailyOffer]
+
+
+class PlaceGroup(BaseModel):
+    label: str
+    places: list[str]
+
+
+class Places(BaseModel):
+    groups: list[PlaceGroup]
+    default: str | None
+
+
+class SkillGain(BaseModel):
+    skill: str
+    jobs: int
+    avg_gain: float
+    total_gain: float
+    crossing: int
+
+
+class SkillImpact(BaseModel):
+    profile_configured: bool
+    threshold: float | None = None
+    jobs_considered: int | None = None
+    level: str | None = None
+    skills: list[SkillGain]
+
+
+@router.get("/today", response_model=DailySelection, response_model_exclude_unset=True)
 def today(limit: int = Query(default=5, ge=1, le=20)) -> dict[str, Any]:
     return today_feed(limit)
 
@@ -44,9 +113,11 @@ def setup() -> dict[str, Any]:
     return setup_status()
 
 
-@router.get("/places")
+@router.get("/places", response_model=Places)
 def places() -> dict[str, Any]:
-    return {"groups": place_catalog()["groups"], "default": default_place()}
+    groups = [{"label": "Lima y Callao" if key == "lima" else "Otras ciudades",
+               "places": [item["name"] for item in items]} for key, items in place_catalog().items()]
+    return {"groups": groups, "default": default_place()}
 
 
 @router.get("/nearby")
@@ -61,9 +132,10 @@ def nearby_jobs(
     return result
 
 
-@router.get("/skills/impact")
-def impact(limit: int = Query(default=8, ge=1, le=30)) -> dict[str, Any]:
-    return {"skills": skill_impact(limit)}
+@router.get("/skills/impact", response_model=SkillImpact, response_model_exclude_unset=True)
+def impact(limit: int = Query(default=8, ge=1, le=30),
+           level: Literal['basic', 'intermediate', 'advanced'] = 'basic') -> dict[str, Any]:
+    return skill_impact(limit, level=level)
 
 
 class ProfileUpdate(BaseModel):
@@ -118,7 +190,7 @@ def set_career(payload: CareerUpdate) -> dict[str, Any]:
         pack = load_pack(payload.career_id)
     except CareerPackError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    set_setting("career", pack.id)
+    tools.set_career_track(pack.id)
     return _career_payload()
 
 
@@ -137,7 +209,7 @@ def create_custom_career(payload: CustomCareer) -> dict[str, Any]:
         pack = save_custom_pack(payload.name, payload.areas, payload.skills, payload.queries)
     except CareerPackError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    set_setting("career", pack.id)
+    tools.set_career_track(pack.id)
     return _career_payload()
 
 
@@ -278,7 +350,7 @@ def market_profile(market_id: str) -> dict:
 
 
 @router.put("/markets/{market_id}/profile")
-def update_market_profile(market_id: str, preferences: dict[str, list[str]]) -> dict:
+def update_market_profile(market_id: str, preferences: dict[str, Any]) -> dict:
     from radar.markets import save_search_profile
 
     try:

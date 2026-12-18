@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { fetchMarkets, fetchSearchProfile, saveSearchProfile, type Market, type SearchPreferences } from "../lib/markets-api";
+import PriorityFields from "./settings/PriorityFields";
 import "./market-controls.css";
 
 const splitLines = (value: string) => [...new Set(value.split("\n").map((line) => line.trim()).filter(Boolean))];
-export default function MarketProfileEditor() {
+export default function MarketProfileEditor({ reference }: { reference: string }) {
   const [markets, setMarkets] = useState<Market[]>([]);
-  const [market, setMarket] = useState("industrial_engineering");
+  const [market, setMarket] = useState(reference);
   const [preferences, setPreferences] = useState<SearchPreferences>({});
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
@@ -17,10 +18,6 @@ export default function MarketProfileEditor() {
     const controller = new AbortController();
     fetchMarkets(controller.signal).then(({ markets: choices }) => {
       setMarkets(choices);
-      try {
-        const selected = localStorage.getItem("radar.market");
-        if (selected && choices.some((choice) => choice.id === selected)) setMarket(selected);
-      } catch { /* Storage is optional. */ }
     }).catch((error) => { if (!controller.signal.aborted) setMessage(error.message); });
     return () => controller.abort();
   }, []);
@@ -34,10 +31,10 @@ export default function MarketProfileEditor() {
     return () => controller.abort();
   }, [market]);
   const current = markets.find((choice) => choice.id === market);
-  const setField = (key: keyof SearchPreferences, values: string[]) => setPreferences((previous) => ({ ...previous, [key]: values }));
+  const setField = (key: Exclude<keyof SearchPreferences, "priority">, values: string[]) => setPreferences((previous) => ({ ...previous, [key]: values }));
   async function save() {
     setSaving(true); setMessage("");
-    try { await saveSearchProfile(market, preferences); setMessage("Búsqueda guardada. Actívala en Filtros → Perfil de búsqueda."); }
+    try { await saveSearchProfile(market, preferences); setMessage("Perfil guardado. Para ti usa la carrera de referencia. En el mapa activa Filtros → Perfil de búsqueda para limitar resultados."); }
     catch (error) { setMessage(error instanceof Error ? error.message : "No se pudo guardar"); }
     finally { setSaving(false); }
   }
@@ -45,9 +42,12 @@ export default function MarketProfileEditor() {
     <h2>Perfiles de búsqueda por mercado</h2>
     <p className="m-sub">Cada mercado conserva sus preferencias. Tu formación, experiencia y habilidades reales se comparten. Los campos vacíos no restringen la búsqueda.</p>
     <label>Mercado<select value={market} disabled={saving || !markets.length} onChange={(e) => setMarket(e.target.value)}>
-      {markets.map((choice) => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
+      {markets.map((choice) => <option key={choice.id} value={choice.id}>{choice.name}{choice.id === reference ? " · Para ti" : ""}</option>)}
     </select></label>
-    {loading ? <p role="status">Cargando preferencias…</p> : loaded ? <fieldset className="market-profile-fields" disabled={saving}>
+    {market !== reference && <p className="m-sub">Estás editando otro mercado. Para ti seguirá usando la carrera de referencia hasta que la cambies.</p>}
+    {loading ? <p role="status">Cargando preferencias…</p> : loaded ? <form onSubmit={event => { event.preventDefault(); void save(); }}><fieldset className="market-profile-fields" disabled={saving}>
+      <PriorityFields value={preferences.priority ?? {}} onChange={priority => setPreferences(prev => ({ ...prev, priority }))} />
+      <p className="m-sub">Los criterios siguientes también ordenan Para ti. En el mapa, el perfil guardado los usa como filtros estrictos.</p>
       <label>Áreas de interés (selección múltiple)<select multiple value={preferences.areas || []} onChange={(e) => setField("areas", Array.from(e.target.selectedOptions, (option) => option.value))}>
         {[...new Set([...(current?.areas.core || []), ...(current?.areas.adjacent || []), ...(preferences.areas || [])])].map((area) => <option key={area} value={area}>{area}</option>)}
       </select></label>
@@ -61,8 +61,8 @@ export default function MarketProfileEditor() {
         <option value="onsite">Presencial</option><option value="hybrid">Híbrido</option><option value="remote">Remoto</option>
       </select></label>
       <button type="button" onClick={() => { setField("seniority", []); setField("work_modes", []); }}>Cualquier seniority y modalidad</button>
-      <button type="button" className="m-primary" onClick={() => void save()}>{saving ? "Guardando…" : "Guardar búsqueda de este mercado"}</button>
-    </fieldset> : null}
+      <button type="submit" className="m-primary">{saving ? "Guardando…" : "Guardar búsqueda de este mercado"}</button>
+    </fieldset></form> : null}
     {message && <p role="status">{message}</p>}
   </section>;
 }

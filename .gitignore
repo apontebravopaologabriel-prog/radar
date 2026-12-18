@@ -15,6 +15,24 @@ build/
 backups/
 *.bak.*
 *.db
+*.db-*
+*.db.*
+*.sqlite*
+.env.*
+!.env.example
+# Local personal data and exports
+cv_master.json*
+cv_imports/
+secrets.json*
+targets/
+cvs/
+photo.jpg
+photo.png
+profile.json
+*.company-aliases.csv
+*.companies.json
+*.sunat.zip
+*.log
 frontend/tsconfig.tsbuildinfo
 frontend/out/
 dist-installer/

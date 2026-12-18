@@ -33,7 +33,7 @@ def test_related_is_not_automatic_acceptance_and_preferred_does_not_override_req
 
 def test_completed_degree_is_not_assumed_to_be_student_or_university():
     assert education_assessment('Bachiller de Ingeniería Industrial.', education('Ingeniería Industrial', 'Bachiller'))['status'] == 'met'
-    assert education_assessment('Bachiller de Administración de empresas.', education('Administración de empresas', 'Titulado técnico'))['status'] == 'unknown'
+    assert education_assessment('Bachiller de Administración de empresas.', education('Administración de empresas', 'Titulado técnico'))['status'] == 'missing'
 
 
 def test_dates_overlap_future_and_invalid_months():

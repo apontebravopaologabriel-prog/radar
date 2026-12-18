@@ -6,7 +6,7 @@ import { useLayoutEffect, useMemo, useState } from "react";
 const ROW_HEIGHT = 84;
 const OVERSCAN = 4;
 
-function usePanel<T extends { id: string }>(list: T[], selectedId: string | null) {
+export function useOfferWindow<T extends { id: string }>(list: T[], selectedId: string | null) {
   const [node, setNode] = useState<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState({ top: 0, height: 460 });
   const selectedIndex = useMemo(() => list.findIndex((item) => item.id === selectedId), [list, selectedId]);
@@ -50,8 +50,8 @@ function usePanel<T extends { id: string }>(list: T[], selectedId: string | null
 
 /** Independent windows keep the reading list and map tray scroll positions separate. */
 export function useProgressiveList<T extends { id: string }>(list: T[], selectedId: string | null) {
-  const reading = usePanel(list, selectedId);
-  const map = usePanel(list, selectedId);
+  const reading = useOfferWindow(list, selectedId);
+  const map = useOfferWindow(list, selectedId);
   return {
     ...reading,
     items2: map.items,

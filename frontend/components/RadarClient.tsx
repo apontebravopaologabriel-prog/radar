@@ -2,10 +2,12 @@
 
 import dynamic from "next/dynamic";
 import { FormEvent, PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { confirmInboxProposal, fetchFavoriteJobs, fetchHiddenJobs, fetchJob, fetchJobContent, fetchJobs, markJobApplied, reviewInboxProposal, updateJobFavorite, updateJobStatus } from "../lib/api";
+import { confirmInboxProposal, fetchFavoriteJobs, fetchHiddenJobs, fetchJob, fetchJobs, markJobApplied, reviewInboxProposal, updateJobFavorite, updateJobStatus } from "../lib/api";
 import type { AnalysisScope } from "../lib/analysis-api";
 import { analysisScope, filtersFromScope } from "../lib/analysis-scope";
 import { districtKey } from "../lib/districts";
+import { districtDistances } from "../lib/radar-distance";
+import { useSelectedOffer } from "./radar/useSelectedOffer";
 import { fetchMarkets, type Market } from "../lib/markets-api";
 import type { AgentContext } from "../lib/desktop-api";
 import {
@@ -13,7 +15,7 @@ import {
   distanceKm,
   INITIAL_FILTERS,
   RADAR_RADII,
-  type RadarView,
+  matchesOfferSearch, type RadarView,
 } from "../lib/radar-format";
 import type { DistrictSummary, Filters, Job, MapMode } from "../types";
 import { OPEN_JOB_EVENT } from "./agent/Markdown";
@@ -35,7 +37,7 @@ const SCOPE_LABELS: Record<string, string> = {
 };
 
 async function fetchInterestJobs() {
-  return (await fetchFavoriteJobs()).filter((job) => !APPLIED_STATES.includes(job.user_application || ""));
+  return (await fetchFavoriteJobs(false)).filter((job) => !APPLIED_STATES.includes(job.user_application || ""));
 }
 
 export default function RadarClient({ onAgentContextChange }: { onAgentContextChange?: (context: AgentContext) => void }) {
@@ -83,12 +85,13 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     try { localStorage.setItem("radar.market", id); } catch { /* Storage is optional. */ }
     setFilters(next); setDraftSearch(next.search); setSelectedSkill(null); setSelectedId(null);
     setJobs([]); setChatJobs([]); setSelectedDistrictKey(null);
-    setShowFavorites(false); setShowHidden(false);
+    setTrayView("active");
   };
   const [draftSearch, setDraftSearch] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
   const [hiddenJobs, setHiddenJobs] = useState<Job[]>([]);
   const [favoriteJobs, setFavoriteJobs] = useState<Job[]>([]);
+  const [traySearch, setTraySearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedSkill, setSelectedSkill] = useState<string | null>(null);
   const [mode, setMode] = useState<MapMode>("heatmap");
@@ -99,11 +102,12 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
   const [radarRadiusKm, setRadarRadiusKm] = useState<number>(5);
   const [radarDistrictKey, setRadarDistrictKey] = useState<string | null>(null);
   const [radarCenterOpen, setRadarCenterOpen] = useState(false);
-  const [showHidden, setShowHidden] = useState(false);
-  const [showFavorites, setShowFavorites] = useState(false);
+  const [trayView, setTrayView] = useState<"active" | "favorites" | "hidden">("active");
+  const showHidden = trayView === "hidden";
+  const showFavorites = trayView === "favorites";
   const [chatJobs, setChatJobs] = useState<Job[]>([]); // ofertas abiertas desde el chat que no estaban en ningún listado
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [activeView, setActiveView] = useState<RadarView>("map");
+  const activeView: RadarView = mode === "jobs" || mode === "heatmap" || mode === "radar" ? "map" : mode;
   const [applicationsContext, setApplicationsContext] = useState<{ count: number; status: string } | null>(null);
   const onApplicationsContext = useCallback((count: number, status: string) => setApplicationsContext((current) => (current && current.count === count && current.status === status ? current : { count, status })), []);
   const [analysisContext, setAnalysisContext] = useState<AgentContext["analysis"]>({ ready: false, updatedAt: new Date(0).toISOString(), windows: [], recentQueries: [] });
@@ -115,7 +119,6 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
   const [offerPanelHeight, setOfferPanelHeight] = useState<number | null>(null);
   const offerPanelRef = useRef<HTMLDivElement | null>(null);
   const offerResizeRef = useRef<{ startY: number; startHeight: number; lastY: number; frame: number | null } | null>(null);
-  const [expandedDescriptionId, setExpandedDescriptionId] = useState<string | null>(null);
   const [radarLabel, setRadarLabel] = useState<string | null>(null);
   const [toast, setToast] = useState<{ id: number; message: string; undo?: () => void } | null>(null);
   useEffect(() => {
@@ -142,25 +145,13 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     });
     return () => controller.abort();
   }, []);
-  const [descriptions, setDescriptions] = useState<Record<string, Awaited<ReturnType<typeof fetchJobContent>>>>({});
+
   const baseJob = useMemo(() => [...jobs, ...hiddenJobs, ...favoriteJobs, ...chatJobs].find((job) => job.id === selectedId) || null, [chatJobs, favoriteJobs, hiddenJobs, jobs, selectedId]);
-  // Los listados llegan sin descripción (slim): se pide la de la oferta abierta y se guarda en memoria.
-  useEffect(() => {
-    if (!baseJob || descriptions[baseJob.id] !== undefined) return;
-    const controller = new AbortController();
-    fetchJobContent(baseJob.id, controller.signal)
-      .then((content) => setDescriptions((current) => ({ ...current, [baseJob.id]: content })))
-      .catch(() => {});
-    return () => controller.abort();
-  }, [baseJob, descriptions]);
-  const selectedJob = useMemo(
-    () => baseJob ? { ...baseJob, ...(descriptions[baseJob.id] ?? { description: baseJob.description === undefined ? "_Cargando descripción…_" : baseJob.description }) } : null,
-    [baseJob, descriptions],
-  );
+  const selectedJob = useSelectedOffer(baseJob, marketId, marketRevision);
 
   const salaryRangeInvalid = filters.min_salary !== "" && filters.max_salary !== "" && Number(filters.min_salary) > Number(filters.max_salary);
   useEffect(() => {
-    if (!marketReady) return;
+    if (!marketReady || activeView !== "map") return;
     if (salaryRangeInvalid) { setError("El sueldo mínimo no puede superar el máximo."); setLoading(false); return; }
     const controller = new AbortController();
     setLoading(true);
@@ -173,7 +164,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [filters, selectedSkill, marketReady, salaryRangeInvalid, marketRevision]);
+  }, [activeView, filters, selectedSkill, marketReady, salaryRangeInvalid, marketRevision]);
 
   const activeBaseJobs = useMemo(
     () => jobs.filter((job) => !APPLIED_STATES.includes(job.user_application || "") && job.user_status !== "hidden" && !removedIds.has(job.id)),
@@ -196,19 +187,18 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     }
     return [...groups.values()].sort((a, b) => b.count - a.count || a.district.localeCompare(b.district));
   }, [portalJobs]);
+  const nearbyJobs = useMemo(() => radarDistrictKey ? districtDistances(portalJobs, radarCenter) : [], [portalJobs, radarCenter, radarDistrictKey]);
   const visibleJobs = useMemo(
     () => {
       if (mode === "radar") {
-        if (!radarDistrictKey) return [];
-        return portalJobs
-          .filter((job) => job.latitude !== null && job.longitude !== null)
-          .map((job) => ({ ...job, distance_km: distanceKm(radarCenter, { latitude: job.latitude as number, longitude: job.longitude as number }) }))
+        return nearbyJobs
           .filter((job) => job.distance_km <= radarRadiusKm)
-          .sort((a, b) => a.distance_km - b.distance_km);
+          .sort((a, b) => (filters.labor_regime === "general_sin_mype"
+            ? Number(!!b.company_registry?.large) - Number(!!a.company_registry?.large) : 0) || a.distance_km - b.distance_km);
       }
       return selectedDistrictKey ? portalJobs.filter((job) => districtKey(job.district) === selectedDistrictKey) : portalJobs;
     },
-    [mode, portalJobs, radarCenter, radarRadiusKm, radarDistrictKey, selectedDistrictKey],
+    [mode, portalJobs, nearbyJobs, radarRadiusKm, selectedDistrictKey, filters.labor_regime],
   );
   const selectedDistrict = districtStats.find((district) => district.key === selectedDistrictKey) || null;
   const radarDistrict = districtStats.find((district) => district.key === radarDistrictKey) || null;
@@ -229,12 +219,13 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
   }), [activeView, analysisContext, applicationsContext, browsedDistrict, filters, mode, radarDistrict, radarRadiusKm, selectedJob, selectedSkill, visibleJobs.length]);
   useEffect(() => { onAgentContextChange?.(agentContext); }, [agentContext, onAgentContextChange]);
   const radarRadiusCounts = useMemo(
-    () => RADAR_RADII.map((radius) => ({ radius, count: radarDistrictKey ? portalJobs.filter((job) => job.latitude !== null && job.longitude !== null && distanceKm(radarCenter, { latitude: job.latitude, longitude: job.longitude }) <= radius).length : 0 })),
-    [portalJobs, radarCenter, radarDistrictKey],
+    () => RADAR_RADII.map((radius) => ({ radius, count: nearbyJobs.filter(job => job.distance_km <= radius).length })),
+    [nearbyJobs],
   );
   const radarCountsMap = useMemo(() => Object.fromEntries(radarRadiusCounts.map((item) => [item.radius, item.count])), [radarRadiusCounts]);
   const archivedJobs = hiddenJobs;
-  const listedJobs = showHidden ? archivedJobs : showFavorites ? favoriteJobs : visibleJobs;
+  const trayJobs = showHidden ? archivedJobs : showFavorites ? favoriteJobs : visibleJobs;
+  const listedJobs = useMemo(() => trayJobs.filter((job) => matchesOfferSearch(job, traySearch)), [trayJobs, traySearch]);
   const signalJobs = listedJobs;
   const {
     items: pagedJobs, items2: pagedJobsMap, containerRef, containerRef2,
@@ -295,7 +286,6 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
 
   const selectJob = useCallback((job: Job) => {
     setSelectedId(job.id);
-    setExpandedDescriptionId(null);
     if (mode === "heatmap") setSelectedDistrictKey(districtKey(job.district));
   }, [mode]);
 
@@ -304,7 +294,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     setSelectedId(null);
   }
 
-  async function switchView(view: "active" | "favorites" | "hidden") {
+  async function switchView(view: typeof trayView) {
     setStatusError(null);
     try {
       if (view === "hidden") setHiddenJobs(await fetchHiddenJobs());
@@ -314,8 +304,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
       setStatusError(view === "hidden" ? "No se pudieron cargar las ofertas ocultas." : "No se pudieron cargar los favoritos.");
       return;
     }
-    setShowHidden(view === "hidden");
-    setShowFavorites(view === "favorites");
+    setTrayView(view);
     setSelectedId(null);
   }
 
@@ -332,6 +321,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
       const update = (item: Job) => item.id === job.id ? { ...item, is_favorite: nextValue } : item;
       setJobs((current) => current.map(update));
       setHiddenJobs((current) => current.map(update));
+      setChatJobs((current) => current.map(update));
       setFavoriteJobs((current) => {
         const without = current.filter((item) => item.id !== job.id);
         // Una oferta oculta no entra a ★: el archivo es su único lugar.
@@ -367,6 +357,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     setHiddenJobs((current) => [{ ...target, user_status: "hidden", user_reason: "not_interested" }, ...current.filter((job) => job.id !== target.id)]);
     try {
       await updateJobStatus(target.id, "hidden", "not_interested");
+      refreshMarketResults();
       notify("Oferta archivada", () => { void restoreJob(target).then((restored) => { if (restored) onRestored?.(); }); });
       return { ...target, user_status: "hidden", user_reason: "not_interested" };
     } catch {
@@ -407,6 +398,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
       setRemovedIds((current) => { const next = new Set(current); next.delete(job.id); return next; });
       setHiddenJobs((current) => current.filter((item) => item.id !== job.id));
       if (showHidden) setSelectedId(null);
+      refreshMarketResults();
       const refreshed = await fetchJobs(filters);
       if (currentFiltersRef.current === filters) setJobs(refreshed);
       setToast(null);
@@ -475,8 +467,10 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     return () => window.removeEventListener("radar:jobs-changed", onJobsChanged);
   }, [filters, showFavorites, showHidden, refreshMarketResults]);
 
+  const traySearchInput = <input className="offer-quick-search" type="search" aria-label="Buscar en la bandeja" placeholder="Buscar cargo o empresa" value={traySearch} onChange={(event) => setTraySearch(event.target.value)} />;
+  const trayEmpty = traySearch.trim() ? "No hay coincidencias por cargo o empresa." : showHidden ? "> archivo vacío" : showFavorites ? "> sin favoritos guardados" : "No hay ofertas con estos filtros.";
+
   function selectView(view: RadarView) {
-    setActiveView(view);
     setRadarCenterOpen(false);
     setSelectedId(null);
     if (view === "map") {
@@ -488,18 +482,23 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
   }
 
   // Un enlace del chat (`radar:job:<id>`) abre la oferta en el detalle del mapa, aunque no esté en la vista actual.
-  const openJobFromChat = useCallback(async (id: string) => {
-    let job = [...jobs, ...hiddenJobs, ...favoriteJobs, ...chatJobs].find((item) => item.id === id) ?? null;
+  const openJobFromChat = useCallback(async (id: string, referenceMarket?: string) => {
+    const switchMarket = referenceMarket && referenceMarket !== currentFiltersRef.current.market_id;
+    let job = switchMarket ? null : [...jobs, ...hiddenJobs, ...favoriteJobs, ...chatJobs].find((item) => item.id === id) ?? null;
     if (!job) {
       try { job = await fetchJob(id); } catch { job = null; }
       if (!job) { setStatusError("No se encontró esa oferta (pudo haber sido eliminada)."); return; }
+      if (switchMarket && referenceMarket) {
+        setFilters({ ...INITIAL_FILTERS, market_id: referenceMarket });
+        setJobs([]); setSelectedSkill(null); setDraftSearch("");
+      }
       const found = job;
       setChatJobs((current) => [found, ...current.filter((item) => item.id !== found.id)]);
     }
+    if (referenceMarket) { lastMapMode.current = "heatmap"; setTrayView("active"); }
     selectViewRef.current("map");
     setSelectedId(job.id);
     if (lastMapMode.current !== "radar" && job.district) setSelectedDistrictKey(districtKey(job.district));
-    setExpandedDescriptionId(null);
   }, [chatJobs, favoriteJobs, hiddenJobs, jobs]);
   const selectViewRef = useRef(selectView);
   useEffect(() => { selectViewRef.current = selectView; });
@@ -522,10 +521,8 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     setRadarCenterOpen(false);
     setRadarRadiusKm(5);
     setRadarCenter({ longitude: -77.043, latitude: -12.046 });
-    setShowFavorites(false);
-    setShowHidden(false);
+    setTrayView("active");
     setSelectedId(null);
-    setExpandedDescriptionId(null);
     setFiltersOpen(false);
     setStatusError(null);
     lastMapMode.current = "heatmap";
@@ -652,15 +649,16 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
           <MarketControls markets={markets} marketId={marketId} onMarket={changeMarket} />
           <form className="search-box" onSubmit={submitSearch}><span>⌕</span><input value={draftSearch} onChange={(event) => setDraftSearch(event.target.value)} placeholder="Cargo, empresa o palabra clave" aria-label="Buscar ofertas" /><button type="submit" aria-label="Buscar">↵</button></form>
 
-          <div className="primary-filters"><label>Área profesional<select value={filters.area} onChange={(event) => updateFilter("area", event.target.value)}>{areas.map((area) => <option key={area} value={area}>{area || "Todas"}</option>)}</select></label><label>Antigüedad<select value={filters.max_age_days} onChange={(event) => updateFilter("max_age_days", event.target.value)}><option value="7">7 días</option><option value="14">14 días</option><option value="30">30 días</option><option value="90">90 días</option></select></label></div>
+          <div className="primary-filters"><label>Área profesional<select value={filters.area} onChange={(event) => updateFilter("area", event.target.value)}>{areas.map((area) => <option key={area} value={area}>{area || "Todas"}</option>)}</select></label><label>Antigüedad<select value={filters.max_age_days} onChange={(event) => updateFilter("max_age_days", event.target.value)}><option value="3">3 días</option><option value="7">7 días</option><option value="14">14 días</option><option value="30">30 días</option><option value="90">90 días</option></select></label></div>
           <div className="filter-summary"><span>{activeFilterCount ? `${activeFilterCount} ${activeFilterCount === 1 ? "filtro modificado" : "filtros modificados"}` : "Todos los criterios"}</span>{activeFilterCount > 0 && <button type="button" className="clear-all-filters" onClick={() => { setFilters({ ...INITIAL_FILTERS, market_id: marketId }); setDraftSearch(""); setSelectedSkill(null); }}>Limpiar</button>}</div>
           <details className="market-extra-filters"><summary>Más filtros</summary><div className="filter-section">
             <label>Relevancia<select value={filters.relevance_tier || ""} onChange={(event) => updateFilter("relevance_tier", event.target.value)}><option value="market">Todo el mercado</option><option value="target">Puestos priorizados del mercado</option><option value="core">Núcleo del mercado</option><option value="adjacent">Áreas relacionadas</option><option value="out_of_focus">Fuera de foco</option><option value="">Incluir ofertas ajenas al mercado</option></select></label>
 
             <div className="two-columns"><label>Seniority<select value={filters.seniority} onChange={(event) => updateFilter("seniority", event.target.value)}><option value="">Todos</option><option value="intern">Intern</option><option value="junior">Junior</option><option value="mid">Intermedio</option><option value="senior">Senior</option></select></label><label>Modalidad<select value={filters.work_mode} onChange={(event) => updateFilter("work_mode", event.target.value)}><option value="">Todas</option><option value="onsite">Presencial</option><option value="hybrid">Híbrido</option><option value="remote">Remoto</option></select></label></div>
-            <fieldset className="salary-range"><legend>Sueldo publicado (S/ al mes)</legend><div className="two-columns"><label>Desde<input aria-label="Sueldo desde" type="number" min="0" placeholder="Sin mínimo" value={filters.min_salary} onChange={(event) => updateFilter("min_salary", event.target.value)} /></label><label>Hasta<input aria-label="Sueldo hasta" type="number" min="0" placeholder="Sin máximo" value={filters.max_salary} onChange={(event) => updateFilter("max_salary", event.target.value)} /></label></div><label style={{ display: "flex", alignItems: "center", gap: "6px", marginTop: "6px" }}><input type="checkbox" checked={filters.include_unlisted_salary !== ""} onChange={(event) => updateFilter("include_unlisted_salary", event.target.checked ? "1" : "")} /><span>Incluir ofertas sin sueldo publicado</span></label><small>{salaryRangeInvalid ? "El mínimo no puede superar el máximo." : "Con un límite, solo se incluyen sueldos en soles mensuales o sin periodo indicado."}</small></fieldset>
+            <label>Formación admitida<select value={filters.education_path || ""} onChange={(event) => updateFilter("education_path", event.target.value)}><option value="">Cualquiera</option><option value="either">Técnico o estudios en curso</option><option value="technical">Técnico</option><option value="in_progress">Estudios en curso</option></select></label>
+            <fieldset className="salary-range"><legend className="salary-legend"><span>Sueldo (S/ mes)</span><label className="salary-unlisted-toggle" title="Incluir también ofertas sin sueldo publicado cuando filtras por rango"><input type="checkbox" checked={filters.include_unlisted_salary !== ""} onChange={(event) => updateFilter("include_unlisted_salary", event.target.checked ? "1" : "")} /><span>+ sin sueldo</span></label></legend><div className="two-columns"><label>Desde<input aria-label="Sueldo desde" type="number" min="0" placeholder="Sin mínimo" value={filters.min_salary} onChange={(event) => updateFilter("min_salary", event.target.value)} /></label><label>Hasta<input aria-label="Sueldo hasta" type="number" min="0" placeholder="Sin máximo" value={filters.max_salary} onChange={(event) => updateFilter("max_salary", event.target.value)} /></label></div><small>{salaryRangeInvalid ? "El mínimo no puede superar el máximo." : "Con un límite, solo se incluyen sueldos en soles mensuales o sin periodo indicado."}</small></fieldset>
             <div className="two-columns"><label>Portal<select value={filters.source || ""} onChange={(event) => updateFilter("source", event.target.value)}><option value="">Todos</option><option value="indeed">Indeed</option><option value="computrabajo">Computrabajo</option><option value="linkedin">Linkedin</option><option value="google">Google Jobs</option><option value="bumeran">Bumeran</option><option value="laborum">Laborum</option><option value="empleos">Empleos Perú</option></select></label><label>Días de trabajo<select value={filters.work_days || ""} onChange={(event) => updateFilter("work_days", event.target.value)}><option value="">Todos</option><option value="Lunes a viernes">Lunes a viernes</option><option value="Lunes a sábado">Lunes a sábado</option><option value="Otros">Otros</option><option value="No indicado">No indicado</option></select></label></div>
-            <div className="two-columns"><label>Régimen laboral<select value={filters.labor_regime || ""} onChange={(event) => updateFilter("labor_regime", event.target.value)}><option value="">Todos</option><option value="sin_mype">Sin MYPE/REMYPE</option><option value="general">Régimen General explícito</option><option value="mype">MYPE/REMYPE explícito</option><option value="honorarios">Honorarios (RxH)</option></select></label><label>Contrato<select value={filters.contract_type || ""} onChange={(event) => updateFilter("contract_type", event.target.value)}><option value="">Todos</option><option value="sin_temporal">Sin temporal / obra</option><option value="indeterminado">Indeterminado</option><option value="renovable">Renovable</option><option value="temporal">Solo temporal / obra</option></select></label></div>
+            <div className="two-columns"><label>Régimen laboral<select value={filters.labor_regime || ""} onChange={(event) => updateFilter("labor_regime", event.target.value)}><option value="">Todos</option><option value="sin_mype">Sin MYPE/REMYPE</option><option value="general">Régimen General explícito</option><option value="general_sin_mype">General sin MYPE · grandes primero</option><option value="mype">MYPE/REMYPE explícito</option><option value="honorarios">Honorarios (RxH)</option></select></label><label>Contrato<select value={filters.contract_type || ""} onChange={(event) => updateFilter("contract_type", event.target.value)}><option value="">Todos</option><option value="sin_temporal">Sin temporal / obra</option><option value="indeterminado">Indeterminado</option><option value="renovable">Renovable</option><option value="temporal">Solo temporal / obra</option></select></label></div>
           </div></details>
 
           <div className="map-mode"><div className="section-label">Visualización</div><div className="segmented">{([["jobs", "Ofertas"], ["heatmap", "Distritos"], ["radar", "Radar"]] as const).map(([value, label]) => <button key={value} className={mode === value ? "active" : ""} onClick={() => changeMode(value)} type="button">{label}</button>)}</div>{mode === "radar" && <div className="radar-controls"><div className="radar-center-control"><span>Centro del radar</span><div className="radar-center-select"><button className={radarCenterOpen ? "open" : ""} type="button" aria-haspopup="listbox" aria-expanded={radarCenterOpen} onClick={() => setRadarCenterOpen((current) => !current)}>{radarDistrict ? `${radarDistrict.district} · ${radarDistrict.count} ofertas` : "Selecciona un distrito"}<b>⌄</b></button>{radarCenterOpen && <div className="radar-center-menu" role="listbox" aria-label="Centro del radar">{districtStats.map((district) => <button key={district.key} className={radarDistrictKey === district.key ? "active" : ""} type="button" role="option" aria-selected={radarDistrictKey === district.key} onClick={() => selectRadarDistrict(district.key)}>{district.district}<span>{district.count} ofertas</span></button>)}</div>}</div></div><div className="radar-locate-row"><button className="radar-locate" type="button" disabled={locating} onClick={locateMe}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></svg>{locating ? "Localizando…" : "Mi ubicación"}</button><small>o elige un punto en el mapa</small></div><span className="radar-readout">Ubicación aproximada · {visibleJobs.length} ofertas</span><label className="radar-radius-select">Radio<select aria-label="Radio del radar" value={radarRadiusKm} onChange={(event) => { setRadarRadiusKm(Number(event.target.value)); setSelectedId(null); }}>{radarRadiusCounts.map(({ radius, count }) => <option key={radius} value={radius}>{radius} km · {count} ofertas</option>)}</select></label></div>}</div>
@@ -669,11 +667,12 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
           <div className="view-tabs" role="tablist" aria-label="Vista de ofertas">{([["active", "activas", !showHidden && !showFavorites], ["favorites", "★ fav", showFavorites], ["hidden", "ocultas", showHidden]] as const).map(([view, label, active]) => <button key={view} type="button" role="tab" aria-selected={active} className={`view-tab ${view} ${active ? "active" : ""}`} onClick={() => void switchView(view)}>{view === "hidden" && <IconEyeOff />}{label}</button>)}</div>
 
           {statusError && <div className="status-error">{statusError}</div>}
-          <div className="job-list" ref={containerRef}>{loading && jobs.length === 0 && !showHidden && !showFavorites && <div className="empty-state">Buscando ofertas<LoadingDots /></div>}{!loading && error && !showHidden && !showFavorites && <div className="empty-state error-state">{error}</div>}{!loading && !error && listedJobs.length === 0 && <div className="empty-state">{showHidden ? "> archivo vacío" : showFavorites ? "> sin favoritos guardados" : "No hay ofertas con estos filtros. Prueba a limpiar los filtros o ampliar la antigüedad."}</div>}{trimmed && <div style={{ height: spacerHeight }} aria-hidden="true" />}{pagedJobs.map((job) => <JobCard key={job.id} job={job} selected={selectedId === job.id} showHidden={showHidden} onSelect={selectJob} onToggleFavorite={toggleFavorite} onMarkApplied={(target) => void markApplied(target)} onQuickHide={(target) => void hideJob(target)} onRestore={(target) => void restoreJob(target)} />)}{bottomSpacerHeight > 0 && <div style={{ height: bottomSpacerHeight }} aria-hidden="true" />}</div>
+          {traySearchInput}
+          <div className="job-list" ref={containerRef}>{loading && jobs.length === 0 && !showHidden && !showFavorites && <div className="empty-state">Buscando ofertas<LoadingDots /></div>}{!loading && error && !showHidden && !showFavorites && <div className="empty-state error-state">{error}</div>}{!loading && !error && listedJobs.length === 0 && <div className="empty-state">{trayEmpty}</div>}{trimmed && <div style={{ height: spacerHeight }} aria-hidden="true" />}{pagedJobs.map((job) => <JobCard key={job.id} job={job} selected={selectedId === job.id} showHidden={showHidden} onSelect={selectJob} onToggleFavorite={toggleFavorite} onMarkApplied={(target) => void markApplied(target)} onQuickHide={(target) => void hideJob(target)} onRestore={(target) => void restoreJob(target)} />)}{bottomSpacerHeight > 0 && <div style={{ height: bottomSpacerHeight }} aria-hidden="true" />}</div>
           </>}
         </aside>
 
-        <section className={`map-panel ${mode === "jobs" ? "reading-panel" : mode === "analysis" || mode === "cvs" || mode === "applications" ? "analysis-mode-panel" : ""}`}>
+        <section className={`map-panel ${mode === "jobs" ? "reading-panel" : activeView !== "map" ? "analysis-mode-panel" : ""}`}>
           {mode === "jobs" ? (
             <JobReadingView
               selectedJob={selectedJob}
@@ -711,15 +710,33 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
               </div>
               <div className={`map-wrap ${mode === "radar" ? "radar-active" : ""}`}>
                 <MapView resetRevision={viewResetRevision} radarCounts={radarCountsMap} onPickRadarCenter={(center) => pickRadarCenter(center, "PUNTO EN MAPA")} jobs={mode === "radar" ? visibleJobs : portalJobs} mode={mode} radarCenter={radarCenter} radarRadiusKm={radarRadiusKm} radarDistrictKey={radarDistrictKey} selectedDistrictKey={selectedDistrictKey} onSelectJob={(jobId) => { const job = visibleJobs.find((item) => item.id === jobId); if (job) selectJob(job); }} onSelectDistrict={selectDistrict} />
-                {(mode === "heatmap" || mode === "radar") && <aside className="offer-scroll" aria-label="Ofertas visibles" style={offerPanelHeight ? { height: `${offerPanelHeight}px` } : undefined}><div className="offer-resize-handle" role="separator" aria-label="Ajustar altura de ofertas" onPointerDown={startOfferResize} /><div className="offer-scroll-heading"><span title={currentMarket?.name}>{showHidden ? "Archivo" : showFavorites ? "Favoritos" : "Ofertas"}</span><div className="offer-scroll-tools"><strong>{loading && jobs.length === 0 && !showHidden && !showFavorites ? "…" : signalJobs.length.toString()}</strong><div className="view-tabs" role="tablist" aria-label="Vista de ofertas">{([["active", "activas", !showHidden && !showFavorites], ["favorites", "favoritos", showFavorites], ["hidden", "ocultas", showHidden]] as const).map(([view, label, active]) => <button key={view} type="button" role="tab" aria-label={label} title={label} aria-selected={active} className={`view-tab ${view} ${active ? "active" : ""}`} onClick={() => void switchView(view)}><ViewIcon view={view} /></button>)}</div></div></div><div className="offer-scroll-list" ref={containerRef2}>{trimmed2 && <div style={{ height: spacerHeight2 }} aria-hidden="true" />}{pagedJobsMap.map((job) => <OfferSignalCard key={job.id} job={job} selected={selectedId === job.id} showHidden={showHidden} onSelect={selectJob} onToggleFavorite={toggleFavorite} onMarkApplied={(target) => void markApplied(target)} onQuickHide={(target) => void hideJob(target)} onRestore={(target) => void restoreJob(target)} />)}{bottomSpacerHeight2 > 0 && <div style={{ height: bottomSpacerHeight2 }} aria-hidden="true" />}{!loading && error && <span className="offer-scroll-empty" role="alert">{error}</span>}{!loading && !error && signalJobs.length === 0 && <span className="offer-scroll-empty">{showHidden ? "> archivo vacío" : showFavorites ? "> sin favoritos guardados" : "No hay ofertas con estos filtros. Amplía la antigüedad o limpia los filtros."}</span>}</div></aside>}
+                <aside className="offer-scroll" aria-label="Bandeja de ofertas" style={offerPanelHeight ? { height: `${offerPanelHeight}px` } : undefined}>
+                  <div className="offer-resize-handle" role="separator" aria-label="Ajustar altura de ofertas" onPointerDown={startOfferResize} />
+                  <div className="offer-scroll-heading">
+                    <span>{showHidden ? "Archivo" : showFavorites ? "Favoritos" : "Ofertas"}</span>
+                    <div className="offer-scroll-tools">
+                      <strong>{loading && jobs.length === 0 && trayView === "active" ? "…" : signalJobs.length}</strong>
+                      <div className="view-tabs" role="group" aria-label="Vista de ofertas">
+                        {([["active", "Ofertas"], ["favorites", "Favoritos"], ["hidden", "Ocultas"]] as const).map(([view, label]) => <button key={view} type="button" aria-label={label} title={label} aria-pressed={trayView === view} className={`view-tab ${view} ${trayView === view ? "active" : ""}`} onClick={() => void switchView(view)}><ViewIcon view={view} /></button>)}
+                      </div>
+                    </div>
+                  </div>
+                  {traySearchInput}
+                  <div className="offer-scroll-list" ref={containerRef2}>
+                    {trimmed2 && <div style={{ height: spacerHeight2 }} aria-hidden="true" />}
+                    {pagedJobsMap.map((job) => <OfferSignalCard key={job.id} job={job} selected={selectedId === job.id} showHidden={showHidden} onSelect={selectJob} onToggleFavorite={toggleFavorite} onMarkApplied={(target) => void markApplied(target)} onQuickHide={(target) => void hideJob(target)} onRestore={(target) => void restoreJob(target)} />)}
+                    {bottomSpacerHeight2 > 0 && <div style={{ height: bottomSpacerHeight2 }} aria-hidden="true" />}
+                    {!loading && error && <span className="offer-scroll-empty" role="alert">{error}</span>}
+                    {!loading && !error && signalJobs.length === 0 && <span className="offer-scroll-empty">{trayEmpty}</span>}
+                  </div>
+                </aside>
                 {selectedJob && (
                   <MapJobPopover
                     selectedJob={selectedJob}
-                    expandedDescriptionId={expandedDescriptionId}
+                    key={selectedJob.id}
                     statusBusy={statusBusy || favoriteBusy}
                     onToggleFavorite={(job) => void toggleFavorite(job)}
-                    onClose={() => { setSelectedId(null); setExpandedDescriptionId(null); }}
-                    onToggleDescription={(jobId) => setExpandedDescriptionId((current) => current === jobId ? null : jobId)}
+                    onClose={() => setSelectedId(null)}
                     onQuickHide={(job) => void hideJob(job)}
                     onMarkApplied={(job) => void markApplied(job)}
                     onRestore={(job) => void restoreJob(job)}

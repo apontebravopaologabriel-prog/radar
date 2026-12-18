@@ -2,20 +2,15 @@ import { API_URL, AuthRequired, requestJson as request } from "./http";
 import type { AnalysisScope } from "./analysis-api";
 import type { RefreshState } from "./refresh-api";
 
-export type TodayJob = {
-  id: string; title: string; company: string | null; location: string | null; url: string | null;
-  published_at: string | null; work_mode: string | null; score: number | null;
-  fit_assessment?: { lower_bound: number; upper_bound: number; coverage: number };
-  strong_matches: string[]; missing_skills: string[]; why: string; is_favorite: boolean;
-};
+import type { components } from "./api-schema";
+
 export type NearbyJob = { id: string; title: string; company: string | null; location: string | null; place: string;
   precision: "district" | "city" | "department"; km: number; url: string | null; published_at: string | null;
   work_mode: string | null; area: string | null; is_favorite: boolean };
 export type Nearby = { origin: string; radius_km: number; total: number; jobs: NearbyJob[];
   by_place: { place: string; count: number }[]; precision: string };
-export type Today = { profile_configured: boolean; jobs: TodayJob[] };
-export type SkillImpact = { profile_configured: boolean; threshold?: number; jobs_considered?: number;
-  skills: { skill: string; jobs: number; avg_gain: number; crossing: number }[] };
+export type Today = components["schemas"]["DailySelection"];
+export type SkillImpact = components["schemas"]["SkillImpact"];
 export type Career = { active: string; name: string; areas: { core: string[]; adjacent: string[] };
   skills: { name: string; type: string; category: string | null }[]; queries: string[];
   weights: Record<string, number>; tracks: { id: string; name: string }[] };
@@ -26,7 +21,7 @@ export type AgentSettings = { provider: string; base_url: string; model: string;
   providers: Record<string, { base_url: string; model: string; models?: string[]; model_names?: Record<string, string>; reasoning_efforts?: string[] }> };
 export type Mention = { type: "place"; name: string } | { type: "job"; id: string; name: string; company?: string | null };
 export type AgentContext = {
-  screen: "map" | "analysis" | "cvs" | "applications";
+  screen: "map" | "analysis" | "applications";
   mode?: "jobs" | "districts" | "radar";
   district?: string;
   radar?: { center: string; radiusKm: number };
@@ -55,14 +50,14 @@ export const api = {
   authStatus: () => request<{ required: boolean; authenticated: boolean }>("/api/auth/status"),
   login: (token: string) => request<{ authenticated: boolean }>("/api/auth/login", { method: "POST", body: JSON.stringify({ token }) }),
   logout: () => request<{ authenticated: boolean }>("/api/auth/logout", { method: "POST" }),
-  today: () => request<Today>("/api/today?limit=8"),
+  recommendations: (signal?: AbortSignal) => request<Today>("/api/today?limit=5", { signal }),
   setupStatus: () => request<{ complete: boolean; steps: { id: string; done: boolean; detail: string }[] }>("/api/setup/status"),
   profile: () => request<{ profile: { name: string; education: string | null; target_roles: string[]; locations: string[]; work_modes: string[]; skills: Record<string, string> } | null }>("/api/profile"),
   mentions: (q: string) => request<{ places: { type: "place"; name: string; kind: string }[]; jobs: { type: "job"; id: string; name: string; company: string | null }[] }>(`/api/mentions?q=${encodeURIComponent(q)}`),
-  places: () => request<{ groups: { label: string; places: string[] }[]; default: string | null }>("/api/places"),
+  places: () => request<components["schemas"]["Places"]>("/api/places"),
   nearby: (place: string, radiusKm: number) =>
     request<Nearby>(`/api/nearby?place=${encodeURIComponent(place)}&radius_km=${radiusKm}&limit=40`),
-  impact: () => request<SkillImpact>("/api/skills/impact?limit=4"),
+  impact: (level = "basic", signal?: AbortSignal) => request<SkillImpact>(`/api/skills/impact?limit=4&level=${encodeURIComponent(level)}`, { signal }),
   importJobUrl: (body: { url: string; title?: string; company?: string; location?: string; description?: string; favorite?: boolean; application_status?: string }) =>
     request<{ job_id: string; status: string; source: string; title: string; company: string | null; location: string | null; district: string | null; primary_area: string | null; fit_score: number | null; radar_link: string; application_status: string | null }>("/api/jobs/import-url", { method: "POST", body: JSON.stringify(body) }),
   career: () => request<Career>("/api/career"),

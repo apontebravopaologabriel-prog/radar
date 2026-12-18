@@ -13,8 +13,8 @@ from radar.db.repository import ingest_jobs, save_profile
 from radar.domain.models import RawJob
 
 CV = {"name": "Ana Pérez", "headline": "Ingeniería Industrial", "summary": "Orientado a datos.",
-      "home_district": "La Victoria", "contact": {"email": "p@example.com"},
-      "preferred_locations": ["Miraflores"], "experience": [{"role": "Auxiliar", "company": "JAS"}]}
+      "home_district": "Lince", "contact": {"email": "p@example.com"},
+      "preferred_locations": ["Miraflores"], "experience": [{"role": "Auxiliar", "company": "Ejemplo SAC"}]}
 
 
 @pytest.fixture
@@ -34,7 +34,7 @@ def cv_file(env):
 def test_partial_patch_only_touches_the_given_fields(env):
     result = profile_edit.patch({"home_district": "Miraflores"})
     assert result["changed"] == ["home_district"]
-    assert result["diff"]["home_district"] == {"before": "La Victoria", "after": "Miraflores"}
+    assert result["diff"]["home_district"] == {"before": "Lince", "after": "Miraflores"}
     cv = cv_file(env)
     assert cv["home_district"] == "Miraflores" and cv["summary"] == "Orientado a datos." and cv["experience"]
     profile = get_profile()
@@ -126,7 +126,7 @@ def test_completeness_and_agent_facing_pieces(env):
     profile_edit.patch({"contact": {"phone": "999 111 222"}})
     assert profile_edit.get_full()["completeness"]["percent"] == 100
     lines = tools.PREVIEWS["update_profile_fields"]({"home_district": "Surco", "skills": {"SQL": "basic"}})
-    assert any(line.startswith("Distrito: La Victoria → Surco") for line in lines)
+    assert any(line.startswith("Distrito: Lince → Surco") for line in lines)
     assert tools.PREVIEWS["update_profile_fields"]({"skills": {"Klingon": "basic"}})[0].startswith("No se puede aplicar")
     assert tools.REGISTRY["update_profile_fields"].write and not tools.REGISTRY["get_my_profile"].write
     assert not tools.REGISTRY["update_profile"].chat  # el reemplazo total ya no lo ve el agente de la app

@@ -1,7 +1,13 @@
 import { API_URL } from "./http";
 
 export type Market = { id: string; name: string; areas: { core: string[]; adjacent: string[] } };
-export type SearchPreferences = Partial<Record<"areas" | "roles" | "locations" | "work_modes" | "seniority" | "excluded_titles", string[]>>;
+export type Priorities = {
+  min_salary?: number; max_km?: number; regime?: "any" | "general" | "avoid_mype";
+  weekday_end?: string; saturday_end?: string;
+  schedule?: "any" | "weekdays" | "daytime"; avoid_temporary?: boolean; avoid_license?: boolean;
+  mype_percent?: number; fees_percent?: number;
+};
+export type SearchPreferences = Partial<Record<"areas" | "roles" | "locations" | "work_modes" | "seniority" | "excluded_titles", string[]>> & { priority?: Priorities };
 export type SearchProfile = { market_id: string; preferences: SearchPreferences; version: number };
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {

@@ -1,6 +1,6 @@
 # Data sources and privacy
 
-Radar reads public job postings and stores them in a local SQLite file. Nothing is uploaded anywhere by Radar itself.
+Radar stores job postings in local SQLite. See the network disclosures below. Installing JobSpy enables configured sites for local searches; use `RADAR_JOBSPY_SITES=` to disable both. Search profiles are local data, not bundled defaults.
 
 ## Sources
 

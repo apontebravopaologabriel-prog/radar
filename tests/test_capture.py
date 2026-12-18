@@ -6,7 +6,7 @@ from radar.careers import load_pack
 
 
 @pytest.fixture(autouse=True)
-def _env(tmp_path, monkeypatch):
+def _env(tmp_path, monkeypatch, both_jobspy_sites):
     monkeypatch.setenv("RADAR_DB_PATH", str(tmp_path / "radar.db"))
     monkeypatch.delenv("RADAR_CITIES", raising=False)
     for flag in ("RADAR_EXTRA_SOURCES", "RADAR_BUMERAN_ENABLED", "RADAR_EMPLEOS_ENABLED", "RADAR_LIMA_LIMIT", "RADAR_CITY_LIMIT"):

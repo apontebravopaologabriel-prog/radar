@@ -50,7 +50,7 @@
 .analysis-timeline button span { position: absolute; left: 50%; width: min(7px, 100%); height: 7px; border-radius: 50%; background: #ccc; transform: translate(-50%, -50%); pointer-events: none; }
 .analysis-timeline button:is(:hover, [aria-pressed="true"]) span { background: #fff; box-shadow: 0 0 0 3px #ffffff35; }
 .analysis-axis { display: flex; justify-content: space-between; margin-top: 8px; color: #888; font-size: 10px; }
-.analysis-detail { position: absolute; z-index: 8; left: var(--offer-tray-left); bottom: var(--offer-tray-bottom); display: flex; flex-direction: column; gap: 8px; width: min(350px, calc(100% - 88px)); height: min(var(--analysis-tray-height, 460px), calc(100% - var(--offer-tray-top-space))); min-height: min(180px, calc(100% - var(--offer-tray-top-space))); padding: 10px; background: #202020; border: 1px solid #4b4b4b; }
+.analysis-detail { position: absolute; z-index: 8; left: var(--offer-tray-left); bottom: var(--offer-tray-bottom); display: flex; flex-direction: column; gap: 8px; width: min(350px, calc(100% - 88px)); height: min(var(--analysis-tray-height, 460px), calc(100% - var(--offer-tray-top-space))); min-height: min(180px, calc(100% - var(--offer-tray-top-space))); padding: 10px; background: #202020e8; border: 1px solid #3c3c3c; }
 .analysis-detail:focus { outline: none; }
 .analysis-detail-heading { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid #383838; }
 .analysis-detail-heading h2 { flex: 1; font-size: 12px; }
@@ -58,7 +58,7 @@
 .analysis-view .analysis-detail-heading button { padding: 0 6px; font-size: 15px; }
 .analysis-detail-group { width: 100%; font: inherit; }
 .analysis-detail-apply { align-self: flex-start; }
-.analysis-detail-results { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #777 transparent; }
+.analysis-detail-results { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #626262 transparent; color-scheme: dark; }
 .analysis-offers { list-style: none; margin: 0; padding: 0; }
 .analysis-offers li { position: relative; border-bottom: 1px solid #3a3a3a; }
 .analysis-offers li:is(:hover, :focus-within, :has(.analysis-offer-open[aria-pressed="true"])) { background: #2e2e2e; }
@@ -122,7 +122,7 @@
 
 
 .analysis-job-layer { position: absolute; inset: 0; z-index: 9; pointer-events: none; outline: none; }
-.radar-minimal .analysis-job-layer .job-popover { top: auto; right: auto; bottom: var(--offer-tray-bottom); left: var(--offer-tray-left); width: min(400px, calc(100% - 88px)); max-height: calc(100% - 88px); overflow: auto; overscroll-behavior: contain; pointer-events: auto; }
+.radar-minimal .map-panel .analysis-job-layer .job-popover { top: auto; right: auto; bottom: var(--offer-tray-bottom); left: var(--offer-tray-left); width: min(400px, calc(100% - 88px)); max-height: min(540px, calc(100% - 88px)); pointer-events: auto; }
 .analysis-job-feedback { position: absolute; bottom: var(--offer-tray-bottom); left: var(--offer-tray-left); display: flex; align-items: center; justify-content: space-between; gap: 10px; max-width: calc(100% - 88px); padding: 7px 10px; border: 1px solid #555; background: #202020; color: #ccc; font-size: 11px; pointer-events: auto; }
 .analysis-job-feedback button { border: 0; background: transparent; color: inherit; cursor: pointer; font: inherit; }
 @container (min-width: 900px) {

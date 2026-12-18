@@ -1,4 +1,4 @@
-import type { AnalyticsQueryResult, Filters, SkillOverview } from "../types";
+import type { AnalyticsQueryResult, Filters } from "../types";
 import type { paths } from "./api-schema";
 import { API_URL, requestJson } from "./http";
 
@@ -18,8 +18,9 @@ export async function fetchJobs(filters: Filters, signal?: AbortSignal): Promise
   return (await requestJson<JobPage>(`/api/jobs?${params.toString()}`, { signal })).jobs;
 }
 
-export function fetchJobContent(id: string, signal?: AbortSignal): Promise<JobDescription> {
-  return requestJson<JobDescription>(`/api/jobs/${encodeURIComponent(id)}/description`, { signal });
+export function fetchJobContent(id: string, signal?: AbortSignal, market?: string): Promise<JobDescription> {
+  const query = market ? `?market_id=${encodeURIComponent(market)}` : "";
+  return requestJson<JobDescription>(`/api/jobs/${encodeURIComponent(id)}/description${query}`, { signal });
 }
 
 export async function fetchJobDescription(id: string, signal?: AbortSignal): Promise<JobDescription["description"]> {
@@ -31,7 +32,9 @@ async function fetchPersonalJobs(path: PersonalJobsPath, signal?: AbortSignal): 
 }
 
 export const fetchHiddenJobs = (signal?: AbortSignal) => fetchPersonalJobs("/api/jobs/hidden", signal);
-export const fetchFavoriteJobs = (signal?: AbortSignal) => fetchPersonalJobs("/api/jobs/favorites", signal);
+export async function fetchFavoriteJobs(preferred: boolean) {
+  return (await requestJson<PersonalJobs>(`/api/jobs/favorites?preferred=${preferred}`)).jobs;
+}
 
 export async function fetchJob(id: string, signal?: AbortSignal): Promise<JobById["job"] | null> {
   const response = await fetch(`${API_URL}/api/jobs/${encodeURIComponent(id)}`, { credentials: "include", signal });
@@ -62,15 +65,6 @@ export async function updateJobFavorite(id: string, favorite: boolean): Promise<
   await requestJson(`/api/jobs/${encodeURIComponent(id)}/favorite`, {
     method: favorite ? "PUT" : "DELETE",
   });
-}
-
-export async function fetchSkillOverview(filters: Pick<Filters, "area" | "seniority" | "work_mode" | "max_age_days" | "geo_scope" | "market_id" | "profile_mode" | "relevance_tier" | "min_salary" | "max_salary">, signal?: AbortSignal): Promise<SkillOverview> {
-  const params = new URLSearchParams();
-  params.set("include_applied", "false");
-  for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
-  const response = await fetch(`${API_URL}/api/skills/overview?${params.toString()}`, { credentials: "include", signal });
-  if (!response.ok) throw new Error(`La API respondió ${response.status}`);
-  return (await response.json()) as SkillOverview;
 }
 
 export async function updateJobStatus(id: string, status: "visible" | "hidden", reason: string = "not_interested"): Promise<void> {

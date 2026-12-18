@@ -3,7 +3,7 @@
 import pytest
 
 from radar import capture
-from radar.liveness import empleos_api_closed
+from radar.liveness import computrabajo_offer_id, empleos_api_closed
 from radar.sources import computrabajo_native
 from radar.sources.bumeran import BumeranSource
 from radar.sources.jobspy import JobSpySource
@@ -41,7 +41,7 @@ def test_jobspy_omits_hours_old_and_offset_when_unset():
     assert "hours_old" not in captured and "offset" not in captured
 
 
-def test_plan_rotates_jobspy_pages_and_env_limits(monkeypatch):
+def test_plan_rotates_jobspy_pages_and_env_limits(monkeypatch, both_jobspy_sites):
     monkeypatch.delenv("RADAR_EXTRA_SOURCES", raising=False)
     monkeypatch.setenv("RADAR_LIMA_LIMIT", "70")
     steps = capture.plan_steps([], True, ("analista",), ())
@@ -63,6 +63,66 @@ def test_empleos_api_closed_rules():
     assert empleos_api_closed({"active": True, "expiration": "2000-01-01"}) is True
     assert empleos_api_closed({"expiration": None}) is False
     assert empleos_api_closed("no-es-dict") is False
+
+
+def test_computrabajo_offer_id_extraction():
+    oid = "BA1C7CBB32A7283361373E686DCF3405"
+    assert computrabajo_offer_id(oid, None) == oid
+    assert computrabajo_offer_id(None, f"https://pe.computrabajo.com/ofertas-de-trabajo/oferta-{oid}") == oid
+    assert computrabajo_offer_id("not-hex", "https://pe.indeed.com/viewjob?jk=12345") is None
+
+
+def test_liveness_computrabajo_native_204_and_favorite_priority(monkeypatch):
+    import httpx
+
+    from radar.db.database import connection
+    from radar.db.repository import ingest_jobs
+    from radar.domain.models import RawJob
+    from radar.liveness import check_application_status
+
+    ct_closed = "BA1C7CBB32A7283361373E686DCF3405"
+    ct_open = "508BB282B1B8DF9F61373E686DCF3405"
+    ingest_jobs([
+        RawJob("Computrabajo", "Open Job", "ACME A", f"https://pe.computrabajo.com/ofertas-de-trabajo/a-{ct_open}",
+               external_id=ct_open, location="Lima", description="x"),
+        RawJob("Computrabajo", "Closed Fav", "ACME B", f"https://pe.computrabajo.com/ofertas-de-trabajo/b-{ct_closed}",
+               external_id=ct_closed, location="Lima", description="x"),
+    ])
+    with connection() as conn:
+        open_id = conn.execute("SELECT id FROM jobs WHERE title='Open Job'").fetchone()[0]
+        closed_id = conn.execute("SELECT id FROM jobs WHERE title='Closed Fav'").fetchone()[0]
+        conn.execute("UPDATE jobs SET is_active=1, published_at='2026-12-18 10:00:00' WHERE id=%s", (open_id,))
+        conn.execute("UPDATE jobs SET is_active=1, published_at='2026-12-10 10:00:00' WHERE id=%s", (closed_id,))
+        conn.execute("INSERT INTO job_user_favorites (job_id) VALUES (%s)", (closed_id,))
+        conn.commit()
+
+    called_urls: list[str] = []
+
+    class FakeTransport(httpx.BaseTransport):
+        def handle_request(self, request):
+            called_urls.append(str(request.url))
+            if ct_closed in str(request.url):
+                return httpx.Response(204)
+            return httpx.Response(200, json={"o": {"t": "Open Job"}})
+
+    real_client = httpx.Client
+    monkeypatch.setattr("radar.liveness.httpx.Client", lambda **kw: real_client(transport=FakeTransport(), **kw))
+
+    # limit=1 must pick the favorite first even though it is older.
+    stats = check_application_status(limit=1)
+    assert stats["closed"] == 1
+    assert ct_closed in called_urls[0]
+    with connection() as conn:
+        row = conn.execute(
+            "SELECT application_status, is_active, application_status_source FROM jobs WHERE id=%s",
+            (closed_id,),
+        ).fetchone()
+    assert row == ("closed", 0, "source_payload")
+
+    # Next run checks the open offer.
+    stats2 = check_application_status(limit=5)
+    assert stats2["open"] == 1
+    assert ct_open in called_urls[1]
 
 
 def test_bumeran_paginates_until_limit(monkeypatch):

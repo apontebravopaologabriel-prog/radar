@@ -6,6 +6,27 @@ from dataclasses import dataclass
 MONTHLY_SALARY_PERIODS = ("month", "monthly", "mes", "mensual", "mensuales")
 
 
+def salary_period(value: str | None) -> str:
+    """Normalize explicit equivalent units without inventing a missing period."""
+    value = (value or "").strip().lower()
+    aliases = {
+        "month": MONTHLY_SALARY_PERIODS,
+        "year": {"year", "yearly", "annual", "annually", "anual", "anuales", "año"},
+        "week": {"week", "weekly", "semana", "semanal", "semanales"},
+        "day": {"day", "daily", "día", "diario", "diaria", "diarios", "diarias"},
+        "hour": {"hour", "hourly", "hora", "por hora"},
+        "fortnight": {"fortnight", "quincena", "quincenal", "quincenales"},
+    }
+    return next((unit for unit, names in aliases.items() if value in names), value or "unknown")
+
+
+def monthly_pen(job: dict) -> float | None:
+    """Comparable lower bound only. A ceiling is not a guaranteed minimum."""
+    if (job.get('salary_currency') or '').upper() != 'PEN' or salary_period(job.get('salary_period')) != 'month':
+        return None
+    return job.get('salary_min')
+
+
 @dataclass(frozen=True, slots=True)
 class SalaryInfo:
     minimum: float
