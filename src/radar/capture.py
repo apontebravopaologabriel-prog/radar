@@ -7,6 +7,7 @@ The CLI, systemd service and internal scheduler share this entry point.
 
 from __future__ import annotations
 
+import importlib.util
 import os
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -49,6 +50,30 @@ def _rotation_offset(source: str, limit: int) -> int:
     return (datetime.now(UTC).date().toordinal() % 3) * limit
 
 
+def jobspy_sites() -> list[str]:
+    from radar.sources.jobspy import JobSpySource
+
+    if not importlib.util.find_spec('jobspy'):
+        return []
+    return [site for site in JobSpySource().sites if site in {'indeed', 'linkedin'}]
+
+
+def available_sources(computrabajo: bool | None = None, extra_sources: list[str] | None = None) -> list[str]:
+    """Shared by focused, scheduled and exhaustive searches, including optional installs."""
+    sites = jobspy_sites()
+    if computrabajo is None:
+        computrabajo = _flag('RADAR_COMPUTRABAJO_ENABLED', True)
+    if computrabajo:
+        sites.append('computrabajo')
+    if extra_sources is None:
+        configured = os.getenv('RADAR_EXTRA_SOURCES', '').strip()
+        extra_sources = configured.split(',') if configured else [
+            source for source, flag in [('bumeran', 'RADAR_BUMERAN_ENABLED'), ('empleos', 'RADAR_EMPLEOS_ENABLED')]
+            if _flag(flag, True)]
+    extras = [item.strip().lower() for item in extra_sources if item.strip().lower() in {'bumeran', 'empleos'}]
+    return list(dict.fromkeys([*sites, *extras]))
+
+
 def plan_steps(
     cities: list[str],
     computrabajo: bool,
@@ -61,14 +86,7 @@ def plan_steps(
     no_rotation: bool = False,
 ) -> list[dict[str, Any]]:
     """Lista ordenada de búsquedas: Lima con las amplias del paquete y cada ciudad con las cortas."""
-    configured_extras = os.getenv("RADAR_EXTRA_SOURCES", "").strip()
-    defaults = [name for name, flag in (("bumeran", "RADAR_BUMERAN_ENABLED"), ("empleos", "RADAR_EMPLEOS_ENABLED")) if _flag(flag, True)]
-    extras = [
-        s.strip().lower()
-        for s in (extra_sources if extra_sources is not None else configured_extras.split(",") if configured_extras else defaults)
-        if s and s.strip()
-    ]
-    sources = list(dict.fromkeys(["jobspy", *(["computrabajo"] if computrabajo else []), *extras]))
+    sources = available_sources(computrabajo, extra_sources)
 
     def expand(base_limit: int) -> list[tuple[str, int]]:
         # Indeed y LinkedIn como pasos separados: limites propios, aislamiento de
@@ -77,10 +95,9 @@ def plan_steps(
         # en rafaga: piden el doble de resultados. LinkedIn queda a la mitad (guest, 429).
         expanded: list[tuple[str, int]] = []
         for name in sources:
-            if name == "jobspy":
-                expanded.append(("indeed", base_limit * 2))
-                expanded.append(("linkedin", max(10, base_limit // 2)))
-            elif name in {"computrabajo", "bumeran"}:
+            if name == 'linkedin':
+                expanded.append((name, max(10, base_limit // 2)))
+            elif name in {'indeed', 'computrabajo', 'bumeran'}:
                 expanded.append((name, base_limit * 2))
             else:
                 expanded.append((name, base_limit))
@@ -204,7 +221,10 @@ def run_capture(
     run_step("quality: repair-data", repair_data_quality)
     run_step("quality: expire-stale", lambda: expire_stale_jobs(int(os.getenv("RADAR_STALE_AFTER_DAYS", DEFAULT_STALE_DAYS))))
     run_step("quality: check-applications", lambda: check_application_status(int(os.getenv("RADAR_LIVENESS_CHECK_LIMIT", DEFAULT_LIVENESS_LIMIT))))
+    from radar.company_registry import refresh_cached_companies
+
     run_step("market: snapshot", capture_market_snapshot)
+    run_step("companies: local SUNAT lookup", refresh_cached_companies)
     run_step("backup: sqlite", backup_database)
     source_successes = sum(counts["succeeded"] for counts in source_counts.values())
     summary = {"steps": len(steps), "failed": failed, "created": created, "created_by_source": created_by_source,

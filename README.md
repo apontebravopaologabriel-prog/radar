@@ -16,9 +16,13 @@ radar-api
 
 Open [Radar](http://127.0.0.1:8100/radar). Choose a market, optionally import your PDF or Word CV, then run **Ajustes → Búsqueda → Actualizar mercado ahora**. Industrial Engineering and Systems/Software are the main markets. Add `jobspy` to the install extras for Indeed and LinkedIn; see [Operations](docs/operations.md) for desktop launchers, Windows and scheduled capture.
 
+## Local by design
+
+Radar is an open-source, single-user desktop application. The browser is a local interface, not a hosted service. Keep the API on loopback. Search preferences live in the local database, never in the source tree. Do not include your data directory, screenshots with personal details or real CVs in contributions. See [network disclosures](docs/data-sources.md).
+
 ## Daily use
 
-- **Mapa:** use **Distritos** for coverage or **Radar** for approximate distance. Set your market and filters; star or archive offers from the tray. The salary filter compares monthly pay in soles.
+- **Mapa:** use **Distritos** for coverage or **Radar** for approximate distance. The offer tray opens in **Ofertas**, sorted by fit points by default (globally and per district). Configure optional criteria under **Ajustes → Búsqueda**. Open a result for **Encaje**, **Descripción** and **Avisos**. Star or archive offers without leaving the map.
 - **Análisis:** see demand, salary, advertised work days and employment terms for the current selection. Open a chart to inspect its offers, mark a favorite or register a past submission.
 - **Mi búsqueda:** register a submission or next step, or use **Pegar enlace** to bring in an offer you found elsewhere. Radar never submits applications or sends messages.
 

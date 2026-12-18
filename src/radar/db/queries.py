@@ -36,6 +36,7 @@ def list_jobs(
     work_days: str | None = None,
     labor_regime: str | None = None,
     contract_type: str | None = None,
+    education_path: str | None = None,
     exclude_terms: list[str] | None = None,
     skill: str | None = None,
     relevance_tier: str | None = None,
@@ -51,7 +52,7 @@ def list_jobs(
     place = scope.values().get("place") if scope else None
     near = scope.values().get("near") if scope else None
     requested_limit = limit
-    if work_days or labor_regime or contract_type or exclude_terms:
+    if work_days or labor_regime or contract_type or education_path or exclude_terms:
         limit = None
     if place or near or geo_scope:
         limit = None
@@ -86,7 +87,7 @@ def list_jobs(
             raise ValueError("Días de trabajo inválidos")
     if labor_regime:
         limit = None
-        if labor_regime not in {"sin_mype", "general", "mype", "honorarios"}:
+        if labor_regime not in {"sin_mype", "general", "general_sin_mype", "mype", "honorarios"}:
             raise ValueError("Régimen laboral inválido")
     if contract_type:
         limit = None
@@ -227,13 +228,13 @@ def list_jobs(
         j.hours_per_week, j.schedule_text, j.application_status, j.application_checked_at,
         COALESCE(jus.status, 'visible') AS user_status, jus.reason AS user_reason,
         EXISTS (SELECT 1 FROM job_user_favorites juf WHERE juf.job_id=j.id) AS is_favorite,
-        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period
+        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period, j.employment_type
         FROM jobs j {market_join} LEFT JOIN companies c ON c.id=j.company_id
         LEFT JOIN job_user_status jus ON jus.job_id=j.id
         WHERE {" AND ".join(clauses)} ORDER BY j.published_at DESC NULLS LAST, j.detected_at DESC{limit_clause}"""
     with connection() as conn:
         rows = conn.execute(sql, params).fetchall()
-    result = [_row_to_dict(row) for row in rows]
+    result = [dict(_row_to_dict(row[:-1]), employment_type=row[-1]) for row in rows]
     if geo_scope == "lima_callao":
         from radar.geolocation import in_lima_metro
 
@@ -250,6 +251,8 @@ def list_jobs(
                 from radar.cv.store import distance_km
 
                 radius = float(scope.values().get("radius_km", 5))
+                if target.precision == 'district' and radius <= 25 and point and point.precision != 'district':
+                    return False
                 return point and distance_km(target, point) <= radius
             return point and (point.label == target.label or
                              (target.label == "Lima" and point.precision == "district"))
@@ -263,12 +266,19 @@ def list_jobs(
 
         result = [job for job in result if matches_work_days(job)]
     if labor_regime:
-        from radar.work_conditions import work_conditions
+        from radar.company_registry import company_key, company_records
+        from radar.work_conditions import advertises_mype, work_conditions
+
+        registry = company_records() if labor_regime in {"sin_mype", "general_sin_mype"} else {}
 
         def matches_regime(job):
-            label = work_conditions(job.get("description") or "")["labor_regime"][0]
-            if labor_regime == "sin_mype":
-                return label != "MYPE/REMYPE explícito"
+            description = job.get("description") or ""
+            label = work_conditions(description)["labor_regime"][0]
+            if labor_regime in {"sin_mype", "general_sin_mype"}:
+                record = registry.get(company_key(job.get("company")))
+                mype = (label == "MYPE/REMYPE explícito" or bool(record and record["remype"])
+                        or advertises_mype(description, conflicting_regimes=label == "Por confirmar"))
+                return not mype and (labor_regime == "sin_mype" or label == "Régimen General explícito")
             if labor_regime == "general":
                 return label == "Régimen General explícito"
             if labor_regime == "mype":
@@ -276,14 +286,15 @@ def list_jobs(
             return label == "Honorarios explícitos"
 
         result = [job for job in result if matches_regime(job)]
+        if labor_regime == "general_sin_mype":
+            result.sort(key=lambda job: not registry.get(company_key(job.get("company")), {}).get("large"))
     if contract_type:
-        from radar.feed import _TEMP_TITLE_RE
-        from radar.normalize import normalize_text
+        from radar.evaluation import temporary
         from radar.work_conditions import work_conditions
 
         def matches_contract(job):
             label = work_conditions(job.get("description") or "")["contract_type"][0]
-            is_temp = label == "Temporal / Obra / Suplencia" or bool(_TEMP_TITLE_RE.search(normalize_text(job.get("title") or "")))
+            is_temp = temporary(f"{job.get('title') or ''} {job.get('employment_type') or ''}", label)
             if contract_type == "sin_temporal":
                 return not is_temp
             if contract_type == "temporal":
@@ -306,29 +317,44 @@ def list_jobs(
                     for term in norm_terms
                 )
             ]
-    if requested_limit is not None and (geo_scope or place or near or work_days or labor_regime or contract_type or exclude_terms):
+    if education_path:
+        from radar.requirements import education_paths
+
+        allowed = {"technical", "in_progress"} if education_path == "either" else {education_path}
+        result = [job for job in result if education_paths(job.get("description") or "") & allowed]
+    if requested_limit is not None and (geo_scope or place or near or work_days or labor_regime or contract_type or education_path or exclude_terms):
         result = result[:max(requested_limit, 1)]
     return result
 
 
-def attach_job_scores(jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Adjunta `score` guardado del perfil activo a una lista de ofertas en una sola consulta."""
-    if not jobs:
-        return jobs
+def current_scores(ids: list[str], market_id: str | None = None, *, details: bool = True) -> dict:
+    """Read only scores for this reference market, current profile and offer revision."""
+    from radar.careers import active_pack
+    from radar.scoring import current_profile_fingerprint
+
+    if not ids or (market_id and market_id != active_pack().id):
+        return {}
     profile = get_profile()
     if not profile:
-        return jobs
-    ids = [job["id"] for job in jobs if job.get("id")]
-    if not ids:
-        return jobs
+        return {}
+    extra = ', js.strong_matches, js.missing_skills, js.reason, js.assessment' if details else ''
+    revision = current_profile_fingerprint()
     with connection() as conn:
         rows = conn.execute(
-            "SELECT job_id, total_score FROM job_scores WHERE profile_id=%s AND job_id IN (SELECT value FROM json_each(%s))",
-            (profile["id"], json.dumps(ids)),
+            f"""SELECT js.job_id, js.total_score{extra} FROM job_scores js JOIN jobs j ON j.id=js.job_id
+            WHERE js.profile_id=%s AND j.is_active=1 AND js.job_id IN (SELECT value FROM json_each(%s))
+              AND json_extract(js.assessment,'$.profile_hash')=%s
+              AND json_extract(js.assessment,'$.content_hash') IS j.content_hash""",
+            (profile['id'], json.dumps(ids), revision),
         ).fetchall()
-    scores = {str(r[0]): round(float(r[1]), 1) for r in rows if r[1] is not None}
+    return {str(row[0]): row[1:] for row in rows if row[1] is not None}
+
+
+def attach_job_scores(jobs: list[dict[str, Any]], market_id: str | None = None) -> list[dict[str, Any]]:
+    scores = current_scores([job['id'] for job in jobs], market_id, details=False)
     for job in jobs:
-        job["score"] = scores.get(job["id"])
+        row = scores.get(job['id'])
+        job['score'] = round(float(row[0]), 1) if row else None
     return jobs
 
 
@@ -381,7 +407,7 @@ _USER_LIST_SQL = """SELECT j.id, j.title, c.name AS company, j.location, j.senio
         j.hours_per_week, j.schedule_text, j.application_status, j.application_checked_at,
         COALESCE(jus.status, 'visible') AS user_status, jus.reason AS user_reason,
         EXISTS (SELECT 1 FROM job_user_favorites f WHERE f.job_id=j.id) AS is_favorite,
-        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period
+        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period{extra}
         FROM jobs j
         {join}
         LEFT JOIN companies c ON c.id=j.company_id
@@ -392,32 +418,56 @@ _USER_LIST_SQL = """SELECT j.id, j.title, c.name AS company, j.location, j.senio
         ORDER BY {order}"""
 
 
-def list_favorite_jobs(*, limit: int | None = None, offset: int = 0) -> list[dict[str, Any]]:
+def list_favorite_jobs(
+    *, limit: int | None = None, offset: int = 0, max_age_days: int | None = None, preferred: bool = False,
+) -> list[dict[str, Any]]:
     """Ofertas guardadas por el usuario, más recientes primero; una oferta oculta sigue oculta."""
+    where_clauses = [
+        "COALESCE(jus.status, 'visible') <> 'hidden'",
+        """NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id=j.id AND
+            (a.applied_at IS NOT NULL OR a.status IN ('applied','responded','interview','offer','rejected')))""",
+        "NOT EXISTS (SELECT 1 FROM processes p WHERE p.job_id=j.id)",
+    ]
+    params: list[Any] = []
+    if max_age_days is not None and max_age_days > 0:
+        where_clauses.extend([
+            "j.is_active = 1",
+            "j.published_at IS NOT NULL",
+            _VISIBLE_PUBLICATION_WINDOW,
+        ])
+        params.extend(visible_date_bounds(max_age_days))
+    if preferred:
+        where_clauses.extend(["j.is_active = 1", "COALESCE(j.application_status, 'unknown') NOT IN ('closed', 'expired')"])
     sql = _USER_LIST_SQL.format(
+        extra=", j.employment_type" if preferred else "",
         join="JOIN job_user_favorites juf ON juf.job_id=j.id",
-        where="""COALESCE(jus.status, 'visible') <> 'hidden'
-            AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id=j.id AND
-                (a.applied_at IS NOT NULL OR a.status IN ('applied','responded','interview','offer','rejected')))
-            AND NOT EXISTS (SELECT 1 FROM processes p WHERE p.job_id=j.id)""",
+        where=" AND ".join(where_clauses),
         order="juf.created_at DESC, j.published_at DESC NULLS LAST, j.id")
+    if preferred:
+        from radar.feed import preferred_favorites
+
+        with connection() as conn:
+            rows = conn.execute(sql, tuple(params)).fetchall()
+        jobs = preferred_favorites([dict(_row_to_dict(row[:-1]), employment_type=row[-1]) for row in rows])
+        return jobs[offset:offset + limit] if limit is not None else jobs[offset:]
+    params.extend([limit if limit is not None else -1, offset])
     with connection() as conn:
-        rows = conn.execute(f"{sql} LIMIT %s OFFSET %s", (limit if limit is not None else -1, offset)).fetchall()
+        rows = conn.execute(f"{sql} LIMIT %s OFFSET %s", tuple(params)).fetchall()
     return [_row_to_dict(row) for row in rows]
 
 
 def get_job(job_id: str) -> dict[str, Any] | None:
     """Una oferta por id (también si está oculta o fuera de los filtros de la vista), o None."""
-    sql = _USER_LIST_SQL.format(join="", where="j.id=%s", order="j.id")
+    sql = _USER_LIST_SQL.format(extra=', j.employment_type', join='', where='j.id=%s', order='j.id')
     with connection() as conn:
         row = conn.execute(sql, (job_id,)).fetchone()
-    return _row_to_dict(row) if row else None
+    return dict(_row_to_dict(row[:-1]), employment_type=row[-1]) if row else None
 
 
 def list_applied_jobs() -> list[dict[str, Any]]:
     """Ofertas postuladas, con respuesta, en entrevista u oferta; la postulación más reciente primero."""
     sql = _USER_LIST_SQL.format(
-        join="JOIN applications ap ON ap.job_id=j.id AND ap.status IN ('applied','responded','interview','offer')", where="1=1",
+        extra="", join="JOIN applications ap ON ap.job_id=j.id AND ap.status IN ('applied','responded','interview','offer')", where="1=1",
         order="COALESCE(ap.applied_at, ap.updated_at) DESC")
     with connection() as conn:
         rows = conn.execute(sql).fetchall()
@@ -567,7 +617,7 @@ def get_profile() -> dict[str, Any] | None:
 
 
 def recommendations(
-    limit: int = 10,
+    limit: int | None = 10,
     max_age_days: int = DEFAULT_MAX_AGE_DAYS,
     include_applied: bool = False,
     include_hidden: bool = False,
@@ -579,32 +629,12 @@ def recommendations(
     from radar.query_context import CURRENT_QUERY
     from radar.scoring import current_profile_fingerprint
 
-    revision = current_profile_fingerprint()
-
     if CURRENT_QUERY.get():
-        from radar.careers import active_pack
-
         profile = get_profile()
         jobs = candidates if candidates is not None else list_jobs(
             limit=None, max_age_days=max_age_days, include_applied=include_applied, include_hidden=include_hidden,
             relevance_tier="market")
-        scores = {}
-        job_ids = {job["id"] for job in jobs}
-        if profile and job_ids and CURRENT_QUERY.get().values()["market_id"] == active_pack().id:
-            with connection() as conn:
-                rows = conn.execute(
-                    """SELECT js.job_id,js.total_score,js.strong_matches,js.missing_skills,js.reason,js.assessment,j.content_hash
-                    FROM job_scores js JOIN jobs j ON j.id=js.job_id
-                    WHERE js.profile_id=%s AND j.is_active=1
-                      AND js.job_id IN (SELECT value FROM json_each(%s))""",
-                    (profile["id"], json.dumps(list(job_ids))),
-                ).fetchall()
-            scores = {
-                r[0]: r[1:6]
-                for r in rows
-                if (meta := json.loads(r[5] or "{}")).get("profile_hash") == revision
-                and meta.get("content_hash") == r[6]
-            }
+        scores = current_scores([job['id'] for job in jobs], CURRENT_QUERY.get().values()['market_id'])
         for job in jobs:
             score = scores.get(job["id"])
             job.update(score=score[0] if score else None,
@@ -615,7 +645,7 @@ def recommendations(
                 job["reason"] = score[3]
                 job["fit_assessment"] = json.loads(score[4])
         jobs.sort(key=lambda j: j["score"] if j["score"] is not None else -1, reverse=True)
-        return {"profile_configured": bool(profile), "jobs": jobs[:min(max(limit, 1), 50)],
+        return {"profile_configured": bool(profile), "jobs": jobs if limit is None else jobs[:min(max(limit, 1), 50)],
                 "ranking": "reference_score" if scores else "recent",
                 "score_scope": "reference_career" if scores else "not_computed_for_selected_market"}
     profile = get_profile()
@@ -625,6 +655,7 @@ def recommendations(
             "jobs": [],
             "message": "Configura user_profile y user_skills antes de pedir recomendaciones.",
         }
+    revision = current_profile_fingerprint()
     backfill_market(active_pack().id)
     extra_filters: list[str] = []
     if not include_hidden:
@@ -641,7 +672,7 @@ def recommendations(
             j.sector, j.hours_per_week, j.schedule_text,
             j.application_status, j.application_checked_at,
             js.total_score, js.strong_matches, js.missing_skills, js.reason,
-            (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application,js.assessment
+            (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application,js.assessment,j.salary_period,j.seniority,json_extract(m.areas, '$[0].name'),j.employment_type
             FROM job_scores js JOIN jobs j ON j.id=js.job_id LEFT JOIN companies c ON c.id=j.company_id
             JOIN job_market_classifications m ON m.job_id=j.id AND m.market_id=%s
             WHERE js.profile_id=%s AND j.is_active=1 AND j.duplicate_status='canonical'
@@ -652,7 +683,7 @@ def recommendations(
             AND j.published_at IS NOT NULL
             AND {_VISIBLE_PUBLICATION_WINDOW}{extra_filter_sql}
             ORDER BY js.total_score DESC, j.published_at DESC, j.relevance_score DESC LIMIT %s""",
-            (active_pack().id, profile["id"], revision, *visible_date_bounds(max_age_days), min(max(limit, 1), 50)),
+            (active_pack().id, profile["id"], revision, *visible_date_bounds(max_age_days), -1 if limit is None else min(max(limit, 1), 50)),
         ).fetchall()
     jobs = []
     for x in rows:
@@ -680,6 +711,7 @@ def recommendations(
             "strong_matches": strong_matches or [],
             "missing_skills": missing_skills or [],
             "reason": x[18], "fit_assessment": json.loads(x[20] or '{}'),
+            "salary_period": x[21], "seniority": x[22], "primary_area": x[23], "employment_type": x[24],
             "user_application": x[19] if len(x) > 19 else None,
         })
     return {

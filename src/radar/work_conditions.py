@@ -64,9 +64,21 @@ KNOWLEDGE_CUE = r"(?:conocimientos?|dominio|manejo|experiencia|validaci[oó]n|em
 KNOWLEDGE_GOVERNING = re.compile(rf"\b{KNOWLEDGE_CUE}\s+(?:de|en|sobre|del)\b", re.IGNORECASE)
 STRONG_ANCHOR = re.compile(r"\b(?:planilla|beneficios|r[ée]gimen|condiciones|ingreso)\b", re.IGNORECASE)
 KNOWLEDGE_HEADING = re.compile(rf"^\W*{KNOWLEDGE_CUE}\b", re.IGNORECASE)
+PAYROLL_DUTY = re.compile(r"\b(?:elabor\w*|proces\w*|calcul\w*|administr\w*|gestion\w*|gesti[oó]n)"
+                          r"\s+(?:de\s+)?(?:(?:la|las)\s+)?planillas?\b", re.IGNORECASE)
+OFFER_CUE = re.compile(r"\b(?:ofrecemos\b|beneficios\s*:|ingreso\s+a\s+planilla\b)", re.IGNORECASE)
 NEGATION = re.compile(r"\bno\s+(?:estamos\s+en|es|aplica\s+en|en)\s*$", re.IGNORECASE)
+NO_PLANILLA = re.compile(
+    r"\b(?:sin\s+(?:ingreso\s+a\s+)?planilla|no\s+(?:se\s+)?(?:ofrece(?:mos)?|incluye|hay)\s+planilla)\b",
+    re.IGNORECASE,
+)
+AFTER_TRIAL = re.compile(r"\b(?:luego|despu[eé]s|posteriormente|pasado\s+(?:el|ese)\s+periodo|"
+                         r"a\s+partir\s+del|al\s+(?:cuarto|4(?:\.?[º°]|to)?)\s+mes)\b", re.IGNORECASE)
+INITIAL_PERIOD = re.compile(r"\b(?:los\s+)?primeros?\s+(?:\d+|un[oa]?|dos|tres)\s+mes(?:es)?\b", re.IGNORECASE)
+SELF_MYPE = re.compile(r"\b(?:somos\s+(?:una?\s+)?|nuestra\s+empresa\s+es\s+(?:una?\s+)?)"
+                       r"(?:mipyme|pyme|mype|microempresa|(?:pequeña|mediana)\s+empresa)\b", re.IGNORECASE)
 SALARY_QUESTION = re.compile(r"\b(?:expectativa|pretension\w*|cu[áa]l es tu|cu[áa]nto esperas)\b[^.;•*]{0,45}$", re.IGNORECASE)
-BENEFIT_PERCENT = re.compile(r"\b(?:cts|gratificaciones?)\b\s*[\s:*–-]*(?:al\s+)?50\s*%", re.IGNORECASE)
+BENEFIT_PERCENT = re.compile(r"\b(?:cts|gratificaci[oó]n(?:es)?)\b\s*[\s:*–-]*(?:al\s+)?50\s*%", re.IGNORECASE)
 CONTRACT_INDET = re.compile(r"\b(?:contrato\s+(?:a\s+)?plazo\s+indeterminado|contrato\s+indefinido|plazo\s+indeterminado)\b", re.IGNORECASE)
 CONTRACT_TEMP_STRICT = re.compile(
     r"\b(?:"
@@ -113,13 +125,19 @@ def _clause_around(text: str, start: int, end: int) -> tuple[str, int]:
 def _regime_is_offered(text: str, hit: re.Match) -> bool:
     clause, offset = _clause_around(text, hit.start(), hit.end())
     before = clause[:offset].replace('*', ' ')
+    duties = list(PAYROLL_DUTY.finditer(before))
+    if duties and not OFFER_CUE.search(before[duties[-1].end():]):
+        return False
     heading = KNOWLEDGE_HEADING.match(before)
     if heading and not STRONG_ANCHOR.search(before[heading.end():]):
         return False
     governing = list(KNOWLEDGE_GOVERNING.finditer(before))[-1] if KNOWLEDGE_GOVERNING.search(before) else None
     if governing and len(before) - governing.end() <= 70 and not STRONG_ANCHOR.search(before[governing.end():]):
         return False
+    no_planilla = NO_PLANILLA.search(before)
     if NEGATION.search(before) or SALARY_QUESTION.search(before):
+        return False
+    if no_planilla and not AFTER_TRIAL.search(before[no_planilla.end():]):
         return False
     if hit.lastgroup == 'mype' and hit.group().casefold() in {'microempresa', 'pequeña empresa'}:
         local = clause[max(0, offset - 45):offset + len(hit.group()) + 45]
@@ -178,6 +196,13 @@ def _contract_type(text: str) -> tuple[str, str]:
     return UNKNOWN, ''
 
 
+def advertises_mype(description: str, conflicting_regimes: bool) -> bool:
+    text = ' '.join(description.split())
+    return bool(SELF_MYPE.search(text)) or (conflicting_regimes and any(
+        hit.lastgroup == 'mype' and _regime_is_offered(text, hit) for hit in REGIME.finditer(text)
+    ))
+
+
 @lru_cache(maxsize=2048)
 def work_conditions(description: str) -> dict[str, tuple[str, str]]:
     text = ' '.join(description.split())
@@ -190,16 +215,33 @@ def work_conditions(description: str) -> dict[str, tuple[str, str]]:
                        else 'Flexible o por coordinar' if value.startswith(('flex', 'a coord')) else 'Franja indicada')
     presence = PRESENCE.search(text)
     regimes: dict[str, str] = {}
+    no_planilla = NO_PLANILLA.search(text)
+    general = None
     for hit in REGIME.finditer(text):
         if _regime_is_offered(text, hit):
             regimes.setdefault(hit.lastgroup, _quote(text, hit))
+            if hit.lastgroup == 'general' and general is None:
+                general = hit
     signal = BENEFIT_PERCENT.search(text)
     generic = re.search(r'\b(?:planilla(?: completa)?|beneficios de ley)\b', text, re.IGNORECASE)
-    if len(regimes) > 1:
+    fees = next((hit for hit in REGIME.finditer(text) if hit.lastgroup == 'fees' and _regime_is_offered(text, hit)), None)
+    initial = no_planilla or fees
+    later_general = bool(general and initial and (
+        (initial.end() < general.start() and AFTER_TRIAL.search(text[initial.end():general.start()]))
+        or (general.end() < initial.start()
+            and INITIAL_PERIOD.search(_clause_around(text, initial.start(), initial.end())[0]))
+    ))
+    if general and (signal or (initial and not later_general)):
+        regime = ('Por confirmar', ' · '.join((regimes['general'], _quote(text, signal or initial))))
+    elif later_general and 'mype' not in regimes:
+        regime = ('Régimen General explícito', f'{_quote(text, initial)} · {regimes["general"]}')
+    elif len(regimes) > 1:
         regime = ('Por confirmar', ' · '.join(regimes.values()))
     elif regimes:
         key, quote = next(iter(regimes.items()))
         regime = ({'general': 'Régimen General explícito', 'mype': 'MYPE/REMYPE explícito', 'fees': 'Honorarios explícitos'}[key], quote)
+    elif no_planilla:
+        regime = ('Sin planilla explícito', _quote(text, no_planilla))
     elif signal:
         regime = ('Por confirmar', _quote(text, signal))
     elif generic:

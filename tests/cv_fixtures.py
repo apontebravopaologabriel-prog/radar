@@ -6,14 +6,14 @@ DESCRIPTION = (
 )
 PROFILE = {
     "name": "Ana Pérez & Co", "headline": "Ingeniería Industrial", "summary": "Estudiante orientada a datos.",
-    "home_district": "La Victoria", "contact": {"email": "ana@example.com", "phone": "999 111 222"},
+    "home_district": "Lince", "contact": {"email": "ana@example.com", "phone": "999 111 222"},
     "experience": [{
-        "role": "Auxiliar", "company": "JAS", "location": "Lima", "from": "2023-01", "to": "2024-12",
+        "role": "Auxiliar", "company": "Ejemplo SAC", "location": "Lima", "from": "2023-01", "to": "2024-12",
         "bullets": ["Atendí llamadas de proveedores", "Ordené el almacén semanalmente", "Dashboard en Power BI de ventas",
                     "Controles de inventario en Excel", "Apoyé auditorías internas", "Redacté informes de turno"],
         "skills": [],
     }],
-    "education": [{"institution": "UPC", "program": "Ingeniería Industrial", "from": "2021-03", "to": "2027-07",
+    "education": [{"institution": "Universidad de Ejemplo", "program": "Ingeniería Industrial", "from": "2021-03", "to": "2027-07",
                    "status": "en curso", "skills": []}],
     "certifications": [{"name": "Microsoft Office Specialist: Excel", "issuer": "UNI", "date": "2025-02"},
                        {"name": "Curso de liderazgo", "issuer": "UPC", "date": "2024-06"},

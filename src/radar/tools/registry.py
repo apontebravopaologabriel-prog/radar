@@ -76,6 +76,9 @@ def _market_reader(fn):
     def scoped(*args, **kwargs):
         market_id = kwargs.pop("market_id", None)
         supplied = dict(signature.bind_partial(*args, **kwargs).arguments)
+        # Feed salary is a soft ranking override, not an SQL exclusion of unlisted pay.
+        if fn.__name__ in {'get_today_feed', 'list_recommended_jobs'}:
+            supplied.pop('min_salary', None)
         if fn.__name__ in {"find_jobs_near", "compare_places"}:
             supplied["place"] = ""
             supplied["near"] = ""
@@ -86,6 +89,8 @@ def _market_reader(fn):
         scope = resolve_context({**supplied, "market_id": market_id}, base)
         bound = signature.bind_partial(*args, **kwargs)
         for name, value in scope.values().items():
+            if name == 'min_salary' and fn.__name__ in {'get_today_feed', 'list_recommended_jobs'}:
+                continue
             if name == "place" and fn.__name__ == "find_jobs_near":
                 continue
             if name in signature.parameters:

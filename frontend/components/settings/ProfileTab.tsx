@@ -62,9 +62,9 @@ export default function ProfileTab({ career, onError }: { career: Career; onErro
   const load = useCallback(() => api.me().then(setMe).catch(onError), [onError]);
   useEffect(() => {
     void load();
-    api.places().then((c) => setPlaces(c.groups.flatMap((g) => g.places))).catch(() => undefined);
+    api.places().then((c) => setPlaces(c.groups.flatMap((g) => g.places))).catch(onError);
     return () => window.clearTimeout(timer.current);
-  }, [load]);
+  }, [load, onError]);
 
   const flash = (next: Toast) => {
     window.clearTimeout(timer.current);

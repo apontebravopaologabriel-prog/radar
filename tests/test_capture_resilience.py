@@ -56,7 +56,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(scheduled_capture, "interval_days", lambda: 2)
 
 
-def test_pause_forbidden_source_without_stopping_market(isolated, monkeypatch):
+def test_pause_forbidden_source_without_stopping_market(isolated, monkeypatch, both_jobspy_sites):
     calls = []
     def ingest(source, *a, **kw):
         calls.append(source)
@@ -142,7 +142,7 @@ def test_total_source_failure_is_fatal(isolated, monkeypatch):
     assert not result["maintenance_failed"]
 
 
-def test_scheduled_capture_includes_enabled_public_portals(monkeypatch):
+def test_scheduled_capture_includes_enabled_public_portals(monkeypatch, both_jobspy_sites):
     monkeypatch.delenv("RADAR_EXTRA_SOURCES", raising=False)
     for flag in ("RADAR_BUMERAN_ENABLED", "RADAR_EMPLEOS_ENABLED"):
         monkeypatch.delenv(flag, raising=False)

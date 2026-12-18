@@ -49,8 +49,8 @@ li:is(:hover, :focus-within) > .applications-action, li:is(:hover, :focus-within
 .applications-list .applications-action:focus-visible, .processes-list .processes-icon:focus-visible { outline-offset: -2px; }
 
 .tracking-offer-title { padding-right: 18px; }
-.tracking-offer-title a { color: inherit; text-underline-offset: 3px; overflow-wrap: anywhere; }
-.tracking-offer-title a:hover { color: #fff; }
+:is(.applications-detail, .processes-detail) a[href] { color: #fff; }
+.tracking-offer-title a { text-underline-offset: 3px; overflow-wrap: anywhere; }
 :is(.applications-detail, .processes-detail) .popover-grid { margin: 12px 0; padding-top: 12px; border-top: 1px solid #414141; }
 :is(.applications-detail, .processes-detail) .popover-grid span { font-size: 9px; }
 :is(.applications-detail, .processes-detail) .popover-grid strong { font-size: 11px; overflow-wrap: anywhere; }

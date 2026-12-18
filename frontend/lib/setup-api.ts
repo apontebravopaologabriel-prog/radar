@@ -1,3 +1,5 @@
+import { API_URL } from "./http";
+
 export type CvEntry = Record<string, string | string[]>;
 export type SetupDraft = {
   career_id: string; name: string; contact: Record<string, string>;
@@ -6,9 +8,8 @@ export type SetupDraft = {
   headline?: string; summary?: string; source_id?: string; base_revision?: string;
   source_text: string; source_name: string; warnings?: string[];
 };
-const base = process.env.NEXT_PUBLIC_RADAR_API_URL || (typeof window !== "undefined" && window.location.port !== "3000" ? window.location.origin : "http://127.0.0.1:8100");
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${base}/api/me${path}`, { credentials: "include", ...init });
+  const response = await fetch(`${API_URL}/api/me${path}`, { credentials: "include", ...init });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new Error(typeof body?.detail === "string" ? body.detail : "No se pudo completar la operación.");

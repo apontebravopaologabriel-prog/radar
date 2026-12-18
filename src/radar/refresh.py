@@ -6,7 +6,6 @@ dentro del proceso y un paso a la vez. Solo una actualización a la vez.
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import threading
 import time
@@ -32,15 +31,9 @@ _state: dict[str, Any] = {"running": False, "done": 0, "total": 0, "created": 0,
 
 
 def _sources() -> list[str]:
-    """Fuentes disponibles en esta instalación: Computrabajo, JobSpy (Indeed/LinkedIn/Google), Bumeran y Empleos Perú."""
-    items = ["jobspy"] if importlib.util.find_spec("jobspy") else []
-    if os.getenv("RADAR_COMPUTRABAJO_ENABLED", "1").strip().lower() not in {"0", "false", "no"}:
-        items.insert(0, "computrabajo")
-    if os.getenv("RADAR_BUMERAN_ENABLED", "1").strip().lower() not in {"0", "false", "no"}:
-        items.append("bumeran")
-    if os.getenv("RADAR_EMPLEOS_ENABLED", "1").strip().lower() not in {"0", "false", "no"}:
-        items.append("empleos")
-    return items
+    from radar.capture import available_sources
+
+    return available_sources()
 
 
 def search_locations(places: list[str] | None = None) -> list[str]:
@@ -123,6 +116,11 @@ def _work(steps: list[dict[str, Any]]) -> None:
         except Exception as exc:  # noqa: BLE001 - se informa, no se interrumpe
             with _lock:
                 _state["errors"].append(f"puntaje: {exc}"[:160])
+    from radar.company_registry import refresh_cached_companies
+
+    with _lock:
+        _state["current"] = "Empresas · SUNAT local"
+    refresh_cached_companies()
     with _lock:
         succeeded = any(counts["succeeded"] for counts in _state["source_counts"].values())
         _state["status"] = "failed" if not succeeded else "partial" if _state["errors"] else "success"
@@ -168,7 +166,7 @@ def start_place_refresh(place: str, limit: int = 25, max_age_days: int = 14) -> 
     steps: list[dict[str, Any]] = []
     for query in chosen:
         for name in sources:
-            if name == "jobspy":
+            if name in {'jobspy', 'indeed', 'linkedin'}:
                 where, keyword = (f"{point.label}, Lima" if is_district else city), query
             else:
                 where, keyword = city, (f"{query} {point.label}" if is_district else query)

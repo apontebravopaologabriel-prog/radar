@@ -493,7 +493,7 @@ def test_plan_mode_rejects_a_write_call_even_if_the_model_insists():
 
 def test_profile_edit_confirmation_shows_before_and_after_and_writes_nothing(tmp_path):
     cv = tmp_path / "cv_master.json"
-    cv.write_text(json.dumps({"name": "Ana", "home_district": "La Victoria"}), encoding="utf-8")
+    cv.write_text(json.dumps({"name": "Ana", "home_district": "Lince"}), encoding="utf-8")
     client, _ = _client(_call("load_tools", {"groups": ["perfil"]}),
                         _call("update_profile_fields", {"home_district": "Surco", "skills": {"Klingon": "basic"}}))
     events = list(loop.run_turn(CONFIG, [{"role": "user", "content": "me mudé a Surco"}], client))
@@ -504,8 +504,8 @@ def test_profile_edit_confirmation_shows_before_and_after_and_writes_nothing(tmp
                         _call("update_profile_fields", {"home_district": "Surco"}))
     events = list(loop.run_turn(CONFIG, [{"role": "user", "content": "me mudé a Surco"}], client))
     [action] = next(e for e in events if e["type"] == "pending")["actions"]
-    assert action["preview"] == ["Distrito: La Victoria → Surco"]
-    assert json.loads(cv.read_text(encoding="utf-8"))["home_district"] == "La Victoria"  # nada se escribe sin aprobar
+    assert action["preview"] == ["Distrito: Lince → Surco"]
+    assert json.loads(cv.read_text(encoding="utf-8"))["home_district"] == "Lince"  # nada se escribe sin aprobar
 
 
 def _names(request):

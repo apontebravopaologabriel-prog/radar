@@ -17,7 +17,8 @@ from radar.db.queries import list_jobs
 from radar.freshness import PERU_UTC_OFFSET_HOURS, visible_date_bounds
 from radar.geolocation import infer_location, with_location
 from radar.normalize import normalize_text
-from radar.salary import MONTHLY_SALARY_PERIODS
+from radar.requirements import education_paths, required_degree
+from radar.salary import salary_period as _salary_period
 from radar.work_conditions import WORK_DAYS_GROUPS
 from radar.work_conditions import work_days_bucket as _work_days_bucket
 
@@ -25,14 +26,18 @@ router = APIRouter(prefix="/api/analytics", tags=["analysis"])
 Dimension = Literal["area", "skill", "seniority", "work_mode", "district", "company", "source", "publication", "salary",
                      "education", "experience_years", "work_days", "shift", "labor_regime"]
 
-EDUCATION_LABELS = {0: "Estudiante / en curso", 1: "Egresado", 2: "Bachiller", 3: "Titulado o superior"}
+EDUCATION_LABELS = {0: "Estudiante / en curso", 1: "Egresado o bachiller", 2: "Egresado o bachiller", 3: "Titulado o superior"}
+EDUCATION_ORDER = ["Técnico", *dict.fromkeys(EDUCATION_LABELS.values()), "No indicada"]
 
 
-def _education_label(value) -> str:
-    return EDUCATION_LABELS.get(value, "No indicada")
-
-
-EDUCATION_ORDER = [EDUCATION_LABELS[level] for level in sorted(EDUCATION_LABELS)] + ["No indicada"]
+def _education_label(job: dict) -> str:
+    description = job.get("description") or ""
+    if "technical" in education_paths(description):
+        return "Técnico"
+    level, evidence = required_degree(description)
+    if level == 0 and not re.search(r"\b(?:universitari\w*|universidad|ingenieria)\b", evidence):
+        return "No indicada"
+    return EDUCATION_LABELS.get(level, "No indicada")
 EXPERIENCE_YEARS_ORDER = ["0–1 años", "2 años", "3–4 años", "5+ años", "No indicada"]
 
 
@@ -63,6 +68,10 @@ class AnalysisScope(BaseModel):
     area: str | None = None
     skill: str | None = None
     work_days: Literal["Lunes a viernes", "Lunes a sábado", "Otros", "No indicado"] | None = None
+    labor_regime: Literal['sin_mype', 'general', 'general_sin_mype', 'mype', 'honorarios'] | None = None
+    contract_type: Literal['sin_temporal', 'temporal', 'renovable', 'indeterminado'] | None = None
+    education_path: Literal['technical', 'in_progress', 'either'] | None = None
+    include_unlisted_salary: bool = False
     source: str | None = None
     seniority: str | None = None
     work_mode: str | None = None
@@ -172,20 +181,6 @@ def scoped_jobs(scope: AnalysisScope) -> list[dict[str, Any]]:
     return result
 
 
-def _salary_period(value: str | None) -> str:
-    """Normalize explicit equivalent units without inventing a missing period."""
-    value = (value or "").strip().lower()
-    aliases = {
-        "month": MONTHLY_SALARY_PERIODS,
-        "year": {"year", "yearly", "annual", "annually", "anual", "anuales", "año"},
-        "week": {"week", "weekly", "semana", "semanal", "semanales"},
-        "day": {"day", "daily", "día", "diario", "diaria", "diarios", "diarias"},
-        "hour": {"hour", "hourly", "hora", "por hora"},
-        "fortnight": {"fortnight", "quincena", "quincenal", "quincenales"},
-    }
-    return next((unit for unit, names in aliases.items() if value in names), value or "unknown")
-
-
 def _annotated_jobs(scope: AnalysisScope) -> list[dict[str, Any]]:
     rows = scoped_jobs(scope)
     # Keep SQLite's variable limit safe on all supported platforms.
@@ -220,7 +215,7 @@ def _annotated_jobs(scope: AnalysisScope) -> list[dict[str, Any]]:
                 job["publication"] = publication_day(job["published_at"])
                 job["salary_period"] = _salary_period(period)
                 job["salary_currency"] = job["salary_currency"] or "unknown"
-                job["education"] = _education_label(job.get("required_degree_min"))
+                job["education"] = _education_label(job)
                 job["experience_years"] = _experience_years_label(job.get("required_years_min"))
     return rows
 
@@ -290,14 +285,27 @@ def _salary_bin(value: float) -> str:
     return "6,000+"
 
 
-_ANONYMOUS_COMPANY = re.compile(
-    r"(?:importante empresa(?: del sector(?: .*)?)?|(?:empresa )?confidencial|no indicad[ao]|sin nombre)"
-)
+def _company_labels(rows: list[dict]) -> dict[str, str]:
+    from radar.company_registry import GENERIC_NAME, company_key, company_records
 
-
-def _identified_company(name: str | None) -> bool:
-    normalized = normalize_text(name).strip(" .,:;–-")
-    return bool(normalized) and _ANONYMOUS_COMPANY.fullmatch(normalized) is None
+    registry = company_records()
+    legal_names: dict[str, str] = {}
+    for record in registry.values():
+        if record['ruc'] and record['legal_name']:
+            legal_names.setdefault(record['ruc'], ' '.join(record['legal_name'].split()))
+    labels = {}
+    for job in rows:
+        name = job.get('company')
+        normalized = normalize_text(name).strip(' .,:;–-')
+        if not normalized or GENERIC_NAME.search(normalized):
+            continue
+        record = registry.get(company_key(name))
+        if record and record['ruc'] in legal_names:
+            ruc = record['ruc']
+            labels[job['id']] = f'{legal_names[ruc]} · RUC {ruc}'
+        else:
+            labels[job['id']] = name
+    return labels
 
 
 _SKILL_GROUPS = {"technical": "technical", "methodology": "knowledge", "domain": "knowledge",
@@ -341,7 +349,7 @@ def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:
         groups.append(SalaryGroup(currency=currency, period=period, count=n, median=median,
                                   bins=[Breakdown(value=label, count=counts[label]) for label in ("< 1,500", "1,500–2,499", "2,500–3,999", "4,000–5,999", "6,000+")]))
     salary_count = sum(g.count for g in groups)
-    companies = _breakdown(job["company"] for job in rows if _identified_company(job["company"]))
+    companies = _breakdown(_company_labels(rows).values())
     conditions = [offer_conditions(job) for job in rows]
     return Overview(
         scope=scope, start_date=start, end_date=last, total=len(rows),
@@ -380,8 +388,8 @@ def market_report(scope: AnalysisScope, sections: list[str], limit: int) -> dict
     limit = min(max(limit, 1), 30)
     report = {"offers_in_scope": len(rows), "published_from": start, "published_before": end,
               "scope_type": "visible_market_sample"}
-    columns = {"areas": "primary_area", "districts": "district", "companies": "company",
-               "work_modes": "work_mode", "seniorities": "seniority", "sectors": "sector"}
+    columns = {"areas": "primary_area", "districts": "district", "work_modes": "work_mode",
+               "seniorities": "seniority", "sectors": "sector"}
     for name in sections:
         if name == "salaries":
             salaries, _ = salary_samples(rows)
@@ -405,12 +413,13 @@ def market_report(scope: AnalysisScope, sections: list[str], limit: int) -> dict
         if name == "sources":
             items = _breakdown(source for job in rows for source in job["sources"])
         elif name == "education":
-            items = _ordered_breakdown((_education_label(job["required_degree_min"]) for job in rows), EDUCATION_ORDER)
+            items = _ordered_breakdown((_education_label(job) for job in rows), EDUCATION_ORDER)
         elif name == "experience":
             items = _ordered_breakdown((_experience_years_label(job["required_years_min"]) for job in rows), EXPERIENCE_YEARS_ORDER)
+        elif name == "companies":
+            items = _breakdown(_company_labels(rows).values())
         else:
-            items = _breakdown(job[columns[name]] or "No indicado" for job in rows
-                               if name != "companies" or _identified_company(job["company"]))
+            items = _breakdown(job[columns[name]] or "No indicado" for job in rows)
         report[name] = [item.model_dump(exclude_none=True) for item in items[:limit]]
     return report
 
@@ -419,6 +428,9 @@ def matching_jobs(scope: AnalysisScope, dimension: Dimension | None, value: str 
     rows = _annotated_jobs(scope)
     if dimension is None:
         return rows
+    if dimension == "company":
+        labels = _company_labels(rows)
+        return [job for job in rows if labels.get(job['id']) == value] if value is not None else []
     def matches(job):
         if dimension == "work_days":
             label = offer_conditions(job)[dimension][0]
@@ -430,7 +442,7 @@ def matching_jobs(scope: AnalysisScope, dimension: Dimension | None, value: str 
         if dimension == "salary":
             midpoint = _salary_midpoint(job)
             return midpoint is not None and value == json.dumps([job["salary_currency"], job["salary_period"], _salary_bin(midpoint)], ensure_ascii=False, separators=(",", ":"))
-        column, fallback = {"area": ("primary_area", "No indicada"), "company": ("company", "No indicada"),
+        column, fallback = {"area": ("primary_area", "No indicada"),
                             "district": ("district", "Sin distrito"), "publication": ("publication", ""),
                             "seniority": ("seniority", "unknown"), "work_mode": ("work_mode", "unknown"),
                             "education": ("education", "No indicada"), "experience_years": ("experience_years", "No indicada")}[dimension]

@@ -50,7 +50,7 @@ SQLite (source of truth)  +  local files next to it (cv_master.json, cv_imports/
    Visible offer windows use Lima calendar days. Queries convert timestamps with a zone to Lima and keep
    the recorded day for values without a zone.
 6. `scoring.py` computes the deterministic personal score from the pack weights. Saving the profile
-   recalculates all scores. Version `v2.0-evidence` uses the full description, factual CV education/experience
+   recalculates all scores. Version `v2.1-evidence` uses the full description, factual CV education/experience
    and declared skill levels. `requirements.py` also serves CV gaps. Unknown inputs produce an interval rather
    than fixed education/juniority bonuses; supported points are not a hiring probability. The additive JSON
    `job_scores.assessment` stores quotes, status, bounds, coverage, weights and input revisions. Computation runs
@@ -58,6 +58,12 @@ SQLite (source of truth)  +  local files next to it (cv_master.json, cv_imports/
    scores when CV/profile or offer content changed. Scores still belong only to the reference career.
 7. Every appearance is stored in `job_observations`; offers no source has seen for 45 days are deactivated
    (`expire_stale`), never deleted.
+
+## Personal priorities and recommendations
+
+`market_search_profiles.preferences.priority` stores optional per-market constraints validated by `preferences.Priorities`. Existing flat profiles remain valid. Search criteria are hard filters only in saved map/analysis searches. `evaluation.Evaluator` uses them as soft criteria alongside schedule, regime, monthly PEN minimum, distance, driving licence and contract preferences. No fixed district, job family, internship penalty or economic adjustment applies by default. A percentage is a personal valuation, not a statutory net salary. Only an explicit monthly PEN lower bound is comparable for ranking; the historical map salary filter retains its separate policy for missing periods.
+
+The map opens in Ofertas, sorted by fit points descending when a profile is configured (preserved when filtering by district). The limited `/api/today` feed remains available to chat clients. The map and Analysis detail default to the supported fit range and coverage; description and condition evidence are separate panels. A conflict or score below 55 gives C; uncertainty in an active condition, no score, a personal pay discount or a score below 65 gives B; otherwise A. Missing information is not a failed requirement. Skill simulation estimates a single level change over the eligible reference sample without writing skills. The optional salary context is the median of at least ten monthly PEN minimums in the same area, seniority, modality and Lima/Callao sample. It is never assigned to the job. The personal sample excludes hidden and tracked offers; it is not a public statistical dataset.
 
 ## Frontend
 
@@ -81,7 +87,7 @@ SQLite (source of truth)  +  local files next to it (cv_master.json, cv_imports/
 - Offer tray views: active, favorites (`/api/jobs/favorites`) and archive
   (`/api/jobs/hidden`); `GET /api/jobs/{id}` returns one offer (used when the chat opens an offer that is not in the
   current lists). Tracking: `GET/PUT/DELETE /api/applications[/{job_id}]` (`DELETE` removes only your tracking record).
-  `ProcessesView.tsx` puts actionable responses first, followed by `ApplicationsView.tsx` with 20 recent submissions and searchable history. Both use one page scroll and share one application list. While visible, the page refreshes tracking roughly every second to pick up writes from external MCP clients. Responses, interviews and offers update the application and linked process in the same transaction. The pin records an interview. Returning a linked process to submissions sets its application status to applied and preserves the process data for future follow-up. The summary opens the earliest dated active commitment. Archived counts and lists the last seven Lima calendar days without deleting records. Search older archives through a paginated endpoint. The tracking snapshot uses daily counts from the full application history for its activity chart. Its application timestamps come from status events. Process closures keep their archive timestamp across edits, with a last-update fallback for legacy closures. Selecting a row shows the saved description and the same offer facts as the map, with the title linking to the original listing. The chat opens offers through the `radar:open-job` window event
+  `ProcessesView.tsx` puts actionable responses first, followed by `ApplicationsView.tsx` with 20 recent submissions and searchable history. Both use one page scroll and share one application list. Tracking refreshes on focus, tab visibility, local changes and manual request. External MCP changes do not trigger background polling. Responses, interviews and offers update the application and linked process in the same transaction. The pin records an interview. Returning a linked process to submissions sets its application status to applied and preserves the process data for future follow-up. The summary opens the earliest dated active commitment. Archived counts and lists the last seven Lima calendar days without deleting records. Search older archives through a paginated endpoint. The tracking snapshot uses daily counts from the full application history for its activity chart. Its application timestamps come from status events. Process closures keep their archive timestamp across edits, with a last-update fallback for legacy closures. Selecting a row shows the saved description and the same offer facts as the map, with the title linking to the original listing. The chat opens offers through the `radar:open-job` window event
   (`Markdown.tsx` -> `RadarClient.tsx`).
   The map's `✓ Postulé` action records an application and removes its offer from active map listings without leaving the map. The personal screen tracks Postulé, Respondieron, Entrevista, Oferta and Cerradas; a process with a linked offer updates the same application status. Favorites represent interest before applying; archive is a separate reversible exclusion and needs no reason, and it wins over the star (a hidden favorite stays out of the active listings and the ★ branch). The desktop and the local agent command use the shared `applications-api.ts` client and types
   generated from the tracking operations in FastAPI. Onboarding, Settings and the local `/refresh` command
@@ -135,7 +141,7 @@ work-mode selections can be applied to the shared scope explicitly. The panel sh
   filters, not snapshots. The optional SQL editor uses `/api/analytics/query` (read-only, full database); its queries
   deliberately do not inherit the map scope. `/api/analytics/schema` describes the tables.
 - Matching evidence is available through agent tools (`get_job_details`, interview dossier), independently of Analysis.
-- Mi CV is secondary, accessed through Settings (`/radar?view=cvs`). It edits factual trajectory data (`cv_master.json`) through `/api/me/cv*`. The factual CV and immutable imported sources (`cv_imports/`) live beside the
+- Mi CV is secondary, accessed through Settings (`/ajustes#perfil`). It edits factual trajectory data (`cv_master.json`) through `/api/me/cv*`. The factual CV and immutable imported sources (`cv_imports/`) live beside the
   database outside Git. See [cv.md](cv.md).
 
 ## Boundaries with other systems

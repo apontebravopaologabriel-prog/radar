@@ -24,7 +24,7 @@ Radar es una app local de inteligencia de carrera. Este servidor MCP expone sus 
 | `favorite_job` | escribe | Marca o desmarca una o varias ofertas con estrella (★). `job_id` acepta ID o puesto/empresa único; `job_ids` aplica en lote. | job_id: string, favorite?: boolean, job_ids?: array |
 | `change_inbox` | escribe | Quita ★, oculta, restaura o registra un envío ya realizado. Usa IDs exactos y confirma el lote. Nunca postula. | action: string, job_ids: array |
 | `propose_inbox_action` | escribe | Prepara un lote con IDs exactos; no cambia estados. La persona debe aprobar el enlace en Radar. | action: string, job_ids: array |
-| `list_favorites` | lee | Lista la bandeja ★ de Radar, sin filtrar por antigüedad ni mercado. Excluye archivadas. | limit?: integer, offset?: integer |
+| `list_favorites` | lee | Lista la bandeja ★ de Radar. `preferred=true` muestra solo «Para postular». | limit?: integer, offset?: integer, max_age_days?: integer, preferred?: boolean |
 | `track_job_application` | escribe | Registra o actualiza el estado de una o varias ofertas en 1 llamada. | job_id: string, status?: string, notes?: string, job_ids?: array |
 | `list_job_applications` | lee | Lista postulaciones con su estado y enlace. Filtra por `query` o `status` en SQL; usa compact=true para cambios de etapa. | limit?: integer, compact?: boolean, query?: string, status?: string |
 | `list_active_processes` | lee | Procesos activos de Mi búsqueda, primero los que tienen fecha. Incluye procesos sin oferta y omite notas privadas. | limit?: integer, offset?: integer |

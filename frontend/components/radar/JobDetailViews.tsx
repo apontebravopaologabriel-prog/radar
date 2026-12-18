@@ -1,7 +1,7 @@
 "use client";
 
-import JobFacts from "./JobFacts";
-import { memo } from "react";
+import JobFacts, { JobEvidence } from "./JobFacts";
+import { memo, useState } from "react";
 import { APPLIED_STATES, formatDate, formatSalary, renderMarkdown, sourceLabel } from "../../lib/radar-format";
 import type { Job } from "../../types";
 import { startProcess } from "../../lib/processes-api";
@@ -48,7 +48,7 @@ export const JobReadingView = memo(function JobReadingView({
           </header>
 
           <div className="reading-meta-grid">
-            <div className="meta-box"><span className="meta-label">Ubicación</span><strong className="meta-val">{selectedJob.district || selectedJob.location || "Lima, Perú"}</strong></div>
+            <div className="meta-box"><span className="meta-label">Ubicación</span><strong className="meta-val">{selectedJob.district || selectedJob.location || "No indicada"}</strong></div>
             <div className="meta-box"><span className="meta-label">Modalidad</span><strong className="meta-val">{selectedJob.work_mode === "hybrid" ? "Híbrido" : selectedJob.work_mode === "remote" ? "Remoto" : selectedJob.work_mode === "onsite" ? "Presencial" : "No indicada"}</strong></div>
             <div className="meta-box"><span className="meta-label">Salario</span><strong className="meta-val">{formatSalary(selectedJob)}</strong></div>
             <div className="meta-box"><span className="meta-label">Jornada</span><strong className="meta-val">{selectedJob.hours_per_week ? `${selectedJob.hours_per_week}h/sem` : selectedJob.schedule_text || "Completa"}</strong></div>
@@ -85,31 +85,33 @@ export const JobReadingView = memo(function JobReadingView({
 
 export const MapJobPopover = memo(function MapJobPopover({
   selectedJob,
-  expandedDescriptionId,
   statusBusy = false,
   onClose,
-  onToggleDescription,
   onToggleFavorite,
   onQuickHide,
   onMarkApplied,
   onRestore,
 }: {
   selectedJob: Job;
-  expandedDescriptionId: string | null;
   statusBusy?: boolean;
   onClose: () => void;
-  onToggleDescription: (jobId: string) => void;
   onToggleFavorite?: (job: Job) => void;
   onQuickHide?: (job: Job) => void;
   onMarkApplied?: (job: Job) => void;
   onRestore?: (job: Job) => void;
 }) {
+  const [panel, setPanel] = useState("Encaje");
+  const fit = selectedJob.fit_breakdown;
+  const alerts = fit?.alerts ?? [];
+  const conditions = fit?.items?.find((item) => item.label === "Condiciones");
+  const evidence = fit?.items?.filter((item) => item !== conditions) ?? [];
+  const hasEvidence = selectedJob.worksite_evidence || selectedJob.labor_evidence || selectedJob.company_registry?.ruc || selectedJob.company_registry?.match === "review";
   const trackingStatus = selectedJob.user_application || "";
   const registered = APPLIED_STATES.includes(trackingStatus);
   const appliedLabel = trackingStatus === "applied" ? "Postulación registrada" : registered ? "Seguimiento registrado" : "Postulé";
   return (
     <>
-      <article aria-label="Detalle de la oferta" className={`job-popover ${expandedDescriptionId === selectedJob.id ? "is-description-expanded" : ""}`}>
+      <article aria-label="Detalle de la oferta" className="job-popover">
         {onToggleFavorite && (
           <button className="popover-applied-button popover-favorite-button" type="button" aria-label="Favorito" aria-pressed={selectedJob.is_favorite}
             title={registered ? "Los favoritos son para ofertas pendientes" : selectedJob.is_favorite ? "Quitar de favoritos" : "Añadir a favoritos"}
@@ -136,47 +138,46 @@ export const MapJobPopover = memo(function MapJobPopover({
           <CompanyMapsLink job={selectedJob} />
         </p>
         <div className="popover-divider" />
-        <JobFacts job={selectedJob} />
-        {selectedJob.fit_breakdown && (
-          <details className="popover-fit">
-            <summary className="popover-fit-summary">
-              <span className="popover-fit-badge">
-                {selectedJob.fit_breakdown.score != null ? `Match ${Math.round(selectedJob.fit_breakdown.score)}%` : "Evaluación"}
-              </span>
-              <span className="popover-fit-text">{selectedJob.fit_breakdown.summary}</span>
-            </summary>
-            {selectedJob.fit_breakdown.items && selectedJob.fit_breakdown.items.length > 0 && (
-              <ul className="popover-fit-list">
-                {selectedJob.fit_breakdown.items.map((item) => (
-                  <li key={item.label} className={`fit-tone-${item.tone}`}>
-                    <strong>{item.label}:</strong> {item.value}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </details>
-        )}
-        {selectedJob.description && (
-          <div className="popover-description-wrap">
-            <div
-              className="description-toggle"
-              role="button"
-              tabIndex={0}
-              aria-label="Ver descripción completa"
-              title="Ver descripción completa"
-              aria-expanded={expandedDescriptionId === selectedJob.id}
-              onClick={() => onToggleDescription(selectedJob.id)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  onToggleDescription(selectedJob.id);
-                }
-              }}
-            >
-              <div className="popover-description">{renderMarkdown(selectedJob.description)}</div>
-            </div>
-          </div>
-        )}
+        <JobFacts job={selectedJob} includeEvidence={false} />
+        <div className="popover-sections view-tabs" role="group" aria-label="Secciones del detalle">
+          {["Encaje", "Descripción", "Avisos"].map((name) => <button key={name} type="button" aria-pressed={panel === name} className={`view-tab ${panel === name ? "active" : ""}`} onClick={() => setPanel(name)}>{name}</button>)}
+        </div>
+        <section key={panel} className="popover-panel" aria-label={panel} tabIndex={0}>
+          {panel === "Encaje" && (fit ? <>
+            {fit.lower_bound != null && fit.upper_bound != null ? <div className="popover-fit-range">
+              <div><strong>{fit.lower_bound}{fit.lower_bound !== fit.upper_bound && `–${fit.upper_bound}`} pts</strong>{fit.coverage != null && <span>{fit.coverage}% de cobertura</span>}</div>
+              <div className="popover-fit-bar" aria-hidden="true"><span style={{ width: `${fit.upper_bound}%` }} /><span style={{ width: `${fit.lower_bound}%` }} /></div>
+              <small>Claro: respaldado · rayado: por verificar</small>
+            </div> : <p className="popover-company">{fit.summary}</p>}
+            {evidence.length > 0 && <ul className="popover-criteria">
+              {evidence.map((item) => {
+                const match = item.label.match(/^(.+?)\s*\((\d+)\/(\d+)\)$/);
+                const name = match ? match[1] : item.label;
+                const earned = match ? Number(match[2]) : null;
+                const total = match ? Number(match[3]) : null;
+                const pct = earned != null && total ? Math.min(100, Math.round((earned / total) * 100)) : 0;
+                const showNote = earned != null && total != null ? earned < total : item.tone !== "ok";
+                return <li key={item.label} className={`popover-criterion fit-tone-${item.tone}`} title={item.value}>
+                  <div className="popover-criterion-row">
+                    <span>{name}</span>
+                    {earned != null && total != null && <>
+                      <div className="popover-criterion-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></div>
+                      <strong>{earned}/{total}</strong>
+                    </>}
+                  </div>
+                  {showNote && <small className="popover-criterion-note">{item.value}</small>}
+                </li>;
+              })}
+            </ul>}
+          </> : <p className="popover-company">No hay una evaluación disponible para esta oferta. Revisa la descripción y los avisos.</p>)}
+          {panel === "Descripción" && <div className="popover-description">{renderMarkdown(selectedJob.description || "Sin descripción disponible.")}</div>}
+          {panel === "Avisos" && <div className="popover-kv">
+            {alerts.length > 0 && <div className="popover-kv-row is-alert"><span>Alertas</span><div>{alerts.join(" · ")}</div></div>}
+            {conditions && <div className="popover-kv-row"><span>Condiciones</span><div>{conditions.value}</div></div>}
+            <JobEvidence job={selectedJob} />
+            {!alerts.length && !conditions && !hasEvidence && <p className="popover-company">No hay avisos disponibles. Confirma las condiciones en el portal.</p>}
+          </div>}
+        </section>
         {selectedJob.user_status === "hidden" && onRestore && (
           <div className="popover-actions">
             <button className="restore-button icon-only" type="button" aria-label="Restaurar oferta (r)" title="Restaurar oferta (r)" disabled={statusBusy} onClick={() => onRestore(selectedJob)}>

@@ -48,14 +48,16 @@
 .radar-minimal .job-card { height: 80px; margin-bottom: 4px; overflow: hidden; }
 .radar-minimal .job-list { overflow-anchor: none; }
 .radar-minimal .job-list-header span:first-child::before, .radar-minimal .job-list-header span:first-child::after { content: none; }
-.radar-minimal .job-popover { max-height: calc(100% - 115px); overflow-y: auto; }
+.radar-minimal .job-popover { max-height: min(540px, calc(100% - 168px)); border-color: #3c3c3c; }
+.radar-minimal .sidebar.is-open + .map-panel .map-wrap .job-popover { top: 96px; right: 18px; bottom: auto; }
+.radar-minimal .offer-scroll-list { overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-color: #626262 transparent; color-scheme: dark; }
 .radar-stage { container-type: inline-size; }
 @container (max-width: 820px) {
   .radar-minimal .map-view-toggle { margin-top: 0; }
   .radar-minimal .sidebar.tool-filters { top: auto; bottom: 65px; max-height: calc(100% - 128px); }
   .radar-minimal .map-header { right: 18px; }
   .radar-minimal .offer-scroll { width: min(330px, calc(100% - 94px)); }
-  .radar-minimal .job-popover { top: 110px; right: 18px; }
+  .radar-minimal .job-popover, .radar-minimal .sidebar.is-open + .map-panel .map-wrap .job-popover { top: 110px; bottom: auto; right: 18px; max-height: calc(100% - 180px); }
 }
 @container (max-width: 550px) {
   .radar-minimal .map-context select { width: 190px; }

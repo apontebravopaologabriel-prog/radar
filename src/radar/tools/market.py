@@ -59,7 +59,7 @@ def search_saved_jobs(
     limit: int = 8,
     seniority: str | None = None,
     area: str | None = None,
-    max_age_days: int = DEFAULT_MAX_AGE_DAYS,
+    max_age_days: int = 7,
     search: str | None = None,
     work_mode: str | None = None,
     work_days: Literal["Lunes a viernes", "Lunes a sábado", "Otros", "No indicado"] | None = None,
@@ -168,13 +168,13 @@ def list_recommended_jobs(
     max_age_days: int = DEFAULT_MAX_AGE_DAYS,
     include_applied: bool = False,
     include_hidden: bool = False,
-    min_salary: float = 2000.0,
+    min_salary: float | None = None,
 ) -> dict:
-    """Devuelve recomendaciones recientes priorizadas (A/B/C) con régimen laboral, días, km y sueldo equivalente."""
+    """Prioriza según tu perfil de búsqueda. min_salary sustituye tu piso mensual PEN solo en esta consulta."""
     from radar.feed import prioritize_recommendations
 
     cap = min(max(limit, 1), 20)
-    rec = recommendations(50, max_age_days, include_applied=include_applied, include_hidden=include_hidden)
+    rec = recommendations(None, max_age_days, include_applied=include_applied, include_hidden=include_hidden)
     if rec.get("profile_configured") and rec.get("jobs"):
         rec["jobs"] = prioritize_recommendations(rec["jobs"], min_salary=min_salary)[:cap]
     else:
@@ -183,8 +183,8 @@ def list_recommended_jobs(
 
 
 @tool()
-def get_today_feed(limit: int = 5, min_salary: float = 2000.0) -> dict:
-    """Ofertas frescas priorizadas (A/B/C) con régimen laboral, días, distancia y sueldo equivalente.
+def get_today_feed(limit: int = 5, min_salary: float | None = None) -> dict:
+    """Ofertas recientes según tus preferencias. min_salary sustituye el mínimo mensual PEN solo en esta consulta.
     Excluye las ocultas o ya gestionadas."""
     return today_feed(limit, min_salary=min_salary)
 

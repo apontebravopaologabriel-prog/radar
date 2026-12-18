@@ -16,7 +16,11 @@ const percent = (count: number, total: number) => {
   const value = count / total * 100;
   return value > 0 && value < 0.1 ? "<0,1 %" : `${value.toLocaleString("es-PE", { maximumFractionDigits: 1 })} %`;
 };
-const LABELS: Record<string, string> = { intern: "Practicante", trainee: "Practicante", junior: "Junior", mid: "Intermedio", senior: "Senior", senior_or_lead: "Senior / líder", lead: "Líder", manager: "Gerencia", unknown: "No indicado", onsite: "Presencial", hybrid: "Híbrido", remote: "Remoto", English: "Inglés", "Inventory Management": "Gestión de inventarios", Optimization: "Optimización", linkedin: "Linkedin", indeed: "Indeed", LinkedIn: "Linkedin", "JobSpy/LinkedIn": "Linkedin", "JobSpy/Indeed": "Indeed" };
+const LABELS: Record<string, string> = { intern: "Practicante", trainee: "Practicante", junior: "Junior", mid: "Intermedio", senior: "Senior", senior_or_lead: "Senior / líder", lead: "Líder", manager: "Gerencia", unknown: "No indicado", onsite: "Presencial", hybrid: "Híbrido", remote: "Remoto", English: "Inglés", "Inventory Management": "Gestión de inventarios", Optimization: "Optimización", linkedin: "Linkedin", indeed: "Indeed", LinkedIn: "Linkedin", "JobSpy/LinkedIn": "Linkedin", "JobSpy/Indeed": "Indeed",
+  "Estudiante / en curso": "Univ. — Estudiante / en curso",
+  "Egresado o bachiller": "Univ. — Egresado o bachiller",
+  "Titulado o superior": "Univ. — Titulado o superior",
+};
 const PERIODS: Record<string, string> = { month: "mes", monthly: "mes", year: "año", yearly: "año", annual: "año", hour: "hora", hourly: "hora", week: "semana", weekly: "semana", day: "día", daily: "día", fortnight: "quincena", unknown: "periodo no indicado" };
 type Question = { key: AnalysisSelection["dimension"]; title: string; definition: string; rows: Breakdown[] };
 const SKILL_GROUPS = { technical: "Herramientas y tecnologías", knowledge: "Conocimientos y métodos", language: "Idiomas", soft: "Habilidades blandas", other: "Otras" } as const;
@@ -24,11 +28,13 @@ const UNKNOWN_DISTRICT = "Sin distrito";
 const RANKING_PREVIEW_ROWS = 8;
 type ChartGroup = { key: string; label: string; rows: Breakdown[] };
 const YEARS_ORDER = new Map(["0–1 años", "2 años", "3–4 años", "5+ años", "No indicada"].map((key, index) => [key, index]));
-const EDUCATION_ORDER = new Map(["Estudiante / en curso", "Egresado", "Bachiller", "Titulado o superior", "No indicada"].map((key, index) => [key, index]));
+const UNIVERSITY_LEVELS = ["Estudiante / en curso", "Egresado o bachiller", "Titulado o superior"];
+const EDUCATION_ORDER = new Map(["Técnico", ...UNIVERSITY_LEVELS, "No indicada"].map((key, index) => [key, index]));
+
 const CONDITION_ORDER: Partial<Record<NonNullable<Dimension>, string[]>> = {
   work_mode: ["onsite", "hybrid", "remote"],
   work_days: ["Lunes a viernes", "Lunes a sábado", "Otros"],
-  labor_regime: ["Régimen General explícito", "MYPE/REMYPE explícito", "Honorarios explícitos"],
+  labor_regime: ["Régimen General explícito", "MYPE/REMYPE explícito", "Honorarios explícitos", "Sin planilla explícito"],
 };
 const UNKNOWN_LABELS = new Set(["unknown", "No indicada", "No indicado", UNKNOWN_DISTRICT]);
 type SavedView = { name: string; scope: AnalysisScope };
@@ -159,7 +165,6 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
   const [openedJob, setOpenedJob] = useState<{ id: string; preview?: Job } | null>(null);
   const [jobDetail, setJobDetail] = useState<Job | null>(null);
   const [jobError, setJobError] = useState("");
-  const [expandedDescriptionId, setExpandedDescriptionId] = useState<string | null>(null);
   const jobLayer = useRef<HTMLDivElement>(null);
   const jobTrigger = useRef<HTMLElement | null>(null);
   const [offersError, setOffersError] = useState("");
@@ -255,7 +260,7 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
   useEffect(() => {
     if (!openedJob) return;
     const request = new AbortController();
-    Promise.all([fetchJob(openedJob.id, request.signal), fetchJobContent(openedJob.id, request.signal)]).then(([job, content]) => {
+    Promise.all([fetchJob(openedJob.id, request.signal), fetchJobContent(openedJob.id, request.signal, scope.market_id ?? undefined)]).then(([job, content]) => {
       if (request.signal.aborted) return;
       if (!job) throw Error("No se encontró la oferta.");
       setJobDetail({ ...job, ...content });
@@ -263,7 +268,7 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
       if (!request.signal.aborted) setJobError(reason instanceof Error ? reason.message : "No se pudo cargar la oferta.");
     });
     return () => request.abort();
-  }, [openedJob]);
+  }, [openedJob, scope.market_id]);
   useEffect(() => {
     if (openedJob) jobLayer.current?.focus({ preventScroll: true });
   }, [openedJob]);
@@ -285,7 +290,6 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
     if (document.activeElement instanceof HTMLElement) jobTrigger.current = document.activeElement;
     setJobError("");
     setJobDetail(null);
-    setExpandedDescriptionId(null);
     setOpenedJob({ id, preview });
   }
 
@@ -347,7 +351,7 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
     { key: "company", title: "Empresas que publican", definition: "Solo empresas identificadas. Las ofertas confidenciales siguen en el total de ofertas.", rows: currentData.companies },
     { key: "district", title: "Dónde se concentran", definition: "Ofertas por distrito inferido. Las ubicaciones son aproximadas; no representan una dirección exacta.", rows: currentData.districts },
     { key: "experience_years", title: "Años de experiencia exigidos", definition: "Mínimo explícito en el texto de la oferta; si no lo dice, queda como «No indicada». El seniority se deriva de estos años.", rows: [...(currentData.experience_years ?? [])].sort((a, b) => (YEARS_ORDER.get(a.value) ?? YEARS_ORDER.size) - (YEARS_ORDER.get(b.value) ?? YEARS_ORDER.size)) },
-    { key: "education", title: "Formación exigida", definition: "Grado mínimo explícito en el texto (estudiante, egresado, bachiller o titulado); con alternativas se toma la menor.", rows: [...(currentData.educations ?? [])].sort((a, b) => (EDUCATION_ORDER.get(a.value) ?? EDUCATION_ORDER.size) - (EDUCATION_ORDER.get(b.value) ?? EDUCATION_ORDER.size)) },
+    { key: "education", title: "Formación exigida", definition: "Cada aviso cuenta una vez. Si admite formación técnica o universitaria, se cuenta en Técnico. Los estudios en curso sin tipo claro quedan en No indicada.", rows: [...(currentData.educations ?? [])].sort((a, b) => (EDUCATION_ORDER.get(a.value) ?? EDUCATION_ORDER.size) - (EDUCATION_ORDER.get(b.value) ?? EDUCATION_ORDER.size)) },
     { key: "work_mode", title: "Modalidad de trabajo", definition: "Modalidad publicada o detectada; no se infiere una modalidad cuando falta evidencia.", rows: currentData.work_modes },
     { key: "work_days", title: "Días de trabajo", definition: "Días anunciados, no días en oficina. «Lunes a sábado» agrupa sábado fijo, alterno, domingo, fin de semana y fin de semana opcional; la cita conserva el detalle.", rows: currentData.work_days ?? [] },
     { key: "labor_regime", title: "Régimen anunciado", definition: "Condición de esta oferta, no tamaño de la empresa. Planilla o beneficios parciales no confirman un régimen por sí solos.", rows: currentData.labor_regimes ?? [] },
@@ -466,11 +470,10 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
   </div>
   {openedJob && <div className={`analysis-job-layer${question ? " has-offer-tray" : ""}`} ref={jobLayer} tabIndex={-1}
     onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); closeJob(); } }}>
-    {displayedJob && <MapJobPopover selectedJob={displayedJob} expandedDescriptionId={expandedDescriptionId} statusBusy={!jobDetail || actionBusy}
+    {displayedJob && <MapJobPopover key={displayedJob.id} selectedJob={displayedJob} statusBusy={!jobDetail || actionBusy}
       onToggleFavorite={(job) => void actOnJob(job, "favorite")}
       onMarkApplied={(job) => void actOnJob(job, "applied")}
       onQuickHide={(job) => void actOnJob(job, "hide")}
-      onToggleDescription={(id) => setExpandedDescriptionId((current) => current === id ? null : id)}
       onClose={() => closeJob()} />}
     {(!jobDetail || jobError) && <div className="analysis-job-feedback" role={jobError ? "alert" : "status"}>
       <span>{jobError || "Cargando descripción…"}</span>

@@ -156,6 +156,10 @@ def save_search_profile(market_id: str, preferences: dict) -> dict:
     from radar.db.database import connection
 
     load_pack(market_id)
+    from radar.preferences import Priorities
+
+    preferences = dict(preferences)
+    priority = preferences.pop('priority', None)
     allowed = {"areas", "roles", "locations", "work_modes", "seniority", "excluded_titles"}
     if set(preferences) - allowed:
         raise ValueError("Preferencias desconocidas")
@@ -164,6 +168,8 @@ def save_search_profile(market_id: str, preferences: dict) -> dict:
             raise ValueError("Cada preferencia debe ser una lista de hasta 30 textos de 120 caracteres")
     preferences = {key: list(dict.fromkeys(item.strip() for item in values if item.strip()))
                    for key, values in preferences.items()}
+    if priority is not None:
+        preferences['priority'] = Priorities.model_validate(priority).model_dump(exclude_defaults=True)
     for key, allowed_values in (("work_modes", {"onsite", "hybrid", "remote"}),
                                 ("seniority", {"intern", "junior", "mid", "senior"})):
         if set(preferences.get(key, [])) - allowed_values:

@@ -131,7 +131,7 @@ Names follow Claude Code, with Spanish aliases. `local` commands use the API and
 
 ### Screen context
 
-The agent receives view (`map`, `analysis`, `cvs`), map mode, district and radius (with the district's own
+The agent receives view (`map`, `analysis`, `applications`), map mode, district and radius (with the district's own
 count `districtJobs`), filters, open offer and result counters; Analysis adds a summary of its windows.
 `Ctrl+K` chooses how much is sent: **off**, **selection** (default; no SQL or analysis rows) or **full**. It is
 treated as navigation data, used silently and never quoted. `@` mentions always travel and take priority.
@@ -178,7 +178,9 @@ deletes offers and leaves a reversible copy when applicable.
 
 ### Evidence-aware fit
 
-The `fit` field in `get_job_details` includes the `v2.0-evidence` assessment: supported point range,
+`get_today_feed` and `list_recommended_jobs` use market-specific search preferences. An explicit `min_salary` overrides the ranking floor for that call, not the saved profile. The local `/skills` command reads the typed skill impact response at basic level. The skill-impact API also supports intermediate and advanced levels.
+
+The `fit` field in `get_job_details` includes the `v2.1-evidence` assessment: supported point range,
 coverage, description quotes, academic/experience status and declared skill-level gaps. These do not
 establish hiring probability, verified proficiency or employer acceptance. Ignore stale scores for
 current comparisons. Personal scores remain scoped to the reference career even when querying another

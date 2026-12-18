@@ -72,9 +72,9 @@ export const COMMANDS: Command[] = [
       ["**Comandos** (escribe `/` para verlos):", "", ...COMMANDS.map((c) => `- \`/${c.name}${c.args ? ` ${c.args}` : ""}\` — ${c.hint}`),
         "", "Sin `/`, escribe con normalidad y el agente responde."].join("\n") },
   { name: "today", aliases: ["hoy"], hint: "Ofertas frescas que encajan contigo", kind: "local", run: async () => {
-      const { jobs, profile_configured } = await api.today();
+      const { jobs, profile_configured } = await api.recommendations();
       if (!jobs.length) return "Nada nuevo por ahora. Prueba `/refresh`.";
-      const rows = jobs.slice(0, 8).map((j) => `| ${esc(cut(j.title))} | ${esc(cut(j.company, 22))} | ${j.score === null ? "—" : `${Math.round(j.score)}%`} | ${esc(cut(j.why, 46))} |`);
+      const rows = jobs.map((j) => `| ${esc(cut(j.title))} | ${esc(cut(j.company, 22))} | ${j.score === null ? "—" : `${Math.round(j.score)} pts`} | ${esc(cut(j.why, 46))} |`);
       return [profile_configured ? "" : "_Sin perfil: configura `/status`._", "| Oferta | Empresa | Encaje | Por qué |", "|---|---|---|---|", ...rows].join("\n");
     } },
   { name: "map", aliases: ["mapa", "near"], args: "<lugar> [km]", hint: "Ofertas cerca de un distrito o ciudad", kind: "local", run: async (args) => {

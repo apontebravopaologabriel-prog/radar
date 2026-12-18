@@ -1,6 +1,14 @@
 .market-controls { display: grid; gap: 10px; padding: 12px 0; border-bottom: 1px solid #444; margin-bottom: 12px; }
 .market-controls label { display: grid; gap: 5px; min-width: 0; }
-.market-profile-fields { display: grid; gap: 14px; }
+.market-profile-fields { display: grid; gap: 14px; min-width: 0; }
+.priority-fields { display: grid; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid #444; }
+.priority-fields h3 { margin: 0; font-size: 15px; }
+.priority-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.priority-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.priority-grid :is(input,select) { min-width: 0; width: 100%; }
+.market-profile-fields label.priority-check { display: flex; align-items: center; gap: 10px; }
+.priority-check input[type=checkbox] { width: auto; accent-color: #ccc; }
+.priority-fields summary { cursor: pointer; }
 .market-profile-fields label { display: grid; gap: 6px; }
 .market-profile-fields textarea { min-height: 76px; }
 .market-profile-fields select[multiple] { min-height: 130px; }

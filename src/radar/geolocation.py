@@ -160,11 +160,6 @@ def mentioned_district_spans(text: str) -> list[tuple[int, int, str]]:
     return sorted(matches)
 
 
-def mentioned_lima_districts(text: str) -> set[str]:
-    """Recognize catalog aliases without counting a shorter district inside a longer name."""
-    return {label for _, _, label in mentioned_district_spans(text)}
-
-
 def place_catalog() -> dict[str, list[dict[str, object]]]:
     """Lugares elegibles como referencia: distritos de Lima/Callao y ciudades del resto del Perú."""
     districts = sorted({label for label, _, _ in LIMA_DISTRICTS.values()})

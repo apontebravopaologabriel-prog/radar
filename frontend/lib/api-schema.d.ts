@@ -235,6 +235,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Places */
+        get: operations["places_api_places_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/processes": {
         parameters: {
             query?: never;
@@ -338,6 +355,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/skills/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Impact */
+        get: operations["impact_api_skills_impact_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Today */
+        get: operations["today_api_today_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -350,6 +401,7 @@ export interface components {
             application_status: string;
             /** Company */
             company: string | null;
+            company_registry?: components["schemas"]["CompanyEvidence"] | null;
             /** Condition Evidence */
             condition_evidence?: string | null;
             /** District */
@@ -392,6 +444,8 @@ export interface components {
             salary_max: number | null;
             /** Salary Min */
             salary_min: number | null;
+            /** Salary Period */
+            salary_period?: string | null;
             /** Schedule Text */
             schedule_text: string | null;
             /** Score */
@@ -426,8 +480,12 @@ export interface components {
         AnalysisScope: {
             /** Area */
             area?: string | null;
+            /** Contract Type */
+            contract_type?: ("sin_temporal" | "temporal" | "renovable" | "indeterminado") | null;
             /** District */
             district?: string | null;
+            /** Education Path */
+            education_path?: ("technical" | "in_progress" | "either") | null;
             /**
              * Empty
              * @default false
@@ -435,6 +493,13 @@ export interface components {
             empty?: boolean;
             /** Geo Scope */
             geo_scope?: "lima_callao" | null;
+            /**
+             * Include Unlisted Salary
+             * @default false
+             */
+            include_unlisted_salary?: boolean;
+            /** Labor Regime */
+            labor_regime?: ("sin_mype" | "general" | "general_sin_mype" | "mype" | "honorarios") | null;
             /** Latitude */
             latitude?: number | null;
             /** Longitude */
@@ -593,6 +658,113 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** CompanyCandidate */
+        CompanyCandidate: {
+            /** Legal Name */
+            legal_name: string;
+            /** Ruc */
+            ruc: string;
+        };
+        /** CompanyEvidence */
+        CompanyEvidence: {
+            /** Candidates */
+            candidates?: components["schemas"]["CompanyCandidate"][];
+            /** Fiscal Address */
+            fiscal_address: string;
+            /** Large */
+            large: boolean;
+            /** Legal Name */
+            legal_name: string;
+            /**
+             * Match
+             * @default exact
+             * @enum {string}
+             */
+            match?: "exact" | "legal_suffix" | "confirmed" | "review";
+            /** Remype */
+            remype: boolean;
+            /** Ruc */
+            ruc: string;
+            /** Ubigeo */
+            ubigeo: string;
+        };
+        /** DailyOffer */
+        DailyOffer: {
+            /** Company */
+            company: string | null;
+            /** Contract Type */
+            contract_type: string;
+            /** Distance Km */
+            distance_km: number | null;
+            /** Effective Salary */
+            effective_salary: number | null;
+            /** Fit Assessment */
+            fit_assessment?: {
+                [key: string]: unknown;
+            } | null;
+            /** Id */
+            id: string;
+            /** Is Favorite */
+            is_favorite: boolean;
+            /** Labor Regime */
+            labor_regime: string;
+            /** Location */
+            location: string | null;
+            /** Missing Skills */
+            missing_skills: string[];
+            /**
+             * Preference Status
+             * @enum {string}
+             */
+            preference_status: "conflict" | "verify" | "compatible";
+            /** Priority Flags */
+            priority_flags: string[];
+            /**
+             * Priority Tier
+             * @enum {string}
+             */
+            priority_tier: "A" | "B" | "C";
+            /** Published At */
+            published_at: string | null;
+            salary_context?: components["schemas"]["SalaryContext"] | null;
+            /** Salary Currency */
+            salary_currency: string | null;
+            /** Salary Max */
+            salary_max: number | null;
+            /** Salary Min */
+            salary_min: number | null;
+            /** Salary Period */
+            salary_period: string | null;
+            /** Score */
+            score: number | null;
+            /** Strong Matches */
+            strong_matches: string[];
+            /** Title */
+            title: string;
+            /** Url */
+            url: string | null;
+            /** Why */
+            why: string;
+            /** Work Days */
+            work_days: string;
+            /** Work Mode */
+            work_mode: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DailySelection */
+        DailySelection: {
+            /** Considered */
+            considered: number;
+            /** Jobs */
+            jobs: components["schemas"]["DailyOffer"][];
+            /** Market Id */
+            market_id: string;
+            /** Market Name */
+            market_name: string;
+            /** Profile Configured */
+            profile_configured: boolean;
+        };
         /** FitBreakdown */
         FitBreakdown: {
             /**
@@ -600,15 +772,21 @@ export interface components {
              * @default []
              */
             alerts?: string[];
+            /** Coverage */
+            coverage?: number | null;
             /**
              * Items
              * @default []
              */
             items?: components["schemas"]["FitBreakdownItem"][];
+            /** Lower Bound */
+            lower_bound?: number | null;
             /** Score */
             score?: number | null;
             /** Summary */
             summary: string;
+            /** Upper Bound */
+            upper_bound?: number | null;
         };
         /** FitBreakdownItem */
         FitBreakdownItem: {
@@ -627,6 +805,7 @@ export interface components {
             application_status: string;
             /** Company */
             company: string | null;
+            company_registry?: components["schemas"]["CompanyEvidence"] | null;
             /** Description */
             description: string | null;
             /** District */
@@ -667,6 +846,8 @@ export interface components {
             salary_max: number | null;
             /** Salary Min */
             salary_min: number | null;
+            /** Salary Period */
+            salary_period?: string | null;
             /** Schedule Text */
             schedule_text: string | null;
             /** Score */
@@ -711,6 +892,8 @@ export interface components {
             fit_breakdown?: components["schemas"]["FitBreakdown"] | null;
             /** Id */
             id: string;
+            /** Labor Evidence */
+            labor_evidence?: string | null;
             /** Worksite Evidence */
             worksite_evidence?: string | null;
         };
@@ -808,6 +991,20 @@ export interface components {
             work_days: components["schemas"]["Breakdown"][];
             /** Work Modes */
             work_modes: components["schemas"]["Breakdown"][];
+        };
+        /** PlaceGroup */
+        PlaceGroup: {
+            /** Label */
+            label: string;
+            /** Places */
+            places: string[];
+        };
+        /** Places */
+        Places: {
+            /** Default */
+            default: string | null;
+            /** Groups */
+            groups: components["schemas"]["PlaceGroup"][];
         };
         /** ProcessArchive */
         ProcessArchive: {
@@ -938,6 +1135,13 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** SalaryContext */
+        SalaryContext: {
+            /** Count */
+            count: number;
+            /** Median */
+            median: number;
+        };
         /** SalaryGroup */
         SalaryGroup: {
             /** Bins */
@@ -951,6 +1155,32 @@ export interface components {
             /** Period */
             period: string;
         };
+        /** SkillGain */
+        SkillGain: {
+            /** Avg Gain */
+            avg_gain: number;
+            /** Crossing */
+            crossing: number;
+            /** Jobs */
+            jobs: number;
+            /** Skill */
+            skill: string;
+            /** Total Gain */
+            total_gain: number;
+        };
+        /** SkillImpact */
+        SkillImpact: {
+            /** Jobs Considered */
+            jobs_considered?: number | null;
+            /** Level */
+            level?: string | null;
+            /** Profile Configured */
+            profile_configured: boolean;
+            /** Skills */
+            skills: components["schemas"]["SkillGain"][];
+            /** Threshold */
+            threshold?: number | null;
+        };
         /** SlimJob */
         SlimJob: {
             /** Application Checked At */
@@ -959,6 +1189,7 @@ export interface components {
             application_status: string;
             /** Company */
             company: string | null;
+            company_registry?: components["schemas"]["CompanyEvidence"] | null;
             /** District */
             district: string | null;
             /** Geocoding Source */
@@ -999,6 +1230,8 @@ export interface components {
             salary_max: number | null;
             /** Salary Min */
             salary_min: number | null;
+            /** Salary Period */
+            salary_period?: string | null;
             /** Schedule Text */
             schedule_text: string | null;
             /** Score */
@@ -1096,10 +1329,14 @@ export interface operations {
         parameters: {
             query?: {
                 area?: string | null;
+                contract_type?: ("sin_temporal" | "temporal" | "renovable" | "indeterminado") | null;
                 dimension?: ("area" | "skill" | "seniority" | "work_mode" | "district" | "company" | "source" | "publication" | "salary" | "education" | "experience_years" | "work_days" | "shift" | "labor_regime") | null;
                 district?: string | null;
+                education_path?: ("technical" | "in_progress" | "either") | null;
                 empty?: boolean;
                 geo_scope?: "lima_callao" | null;
+                include_unlisted_salary?: boolean;
+                labor_regime?: ("sin_mype" | "general" | "general_sin_mype" | "mype" | "honorarios") | null;
                 latitude?: number | null;
                 limit?: number;
                 longitude?: number | null;
@@ -1149,9 +1386,13 @@ export interface operations {
         parameters: {
             query?: {
                 area?: string | null;
+                contract_type?: ("sin_temporal" | "temporal" | "renovable" | "indeterminado") | null;
                 district?: string | null;
+                education_path?: ("technical" | "in_progress" | "either") | null;
                 empty?: boolean;
                 geo_scope?: "lima_callao" | null;
+                include_unlisted_salary?: boolean;
+                labor_regime?: ("sin_mype" | "general" | "general_sin_mype" | "mype" | "honorarios") | null;
                 latitude?: number | null;
                 longitude?: number | null;
                 market_id?: string;
@@ -1340,6 +1581,7 @@ export interface operations {
             query?: {
                 area?: string | null;
                 contract_type?: string | null;
+                education_path?: string | null;
                 geo_scope?: string | null;
                 include_applied?: boolean;
                 include_hidden?: boolean;
@@ -1420,7 +1662,9 @@ export interface operations {
     };
     job_description_api_jobs__job_id__description_get: {
         parameters: {
-            query?: never;
+            query?: {
+                market_id?: string | null;
+            };
             header?: never;
             path: {
                 job_id: string;
@@ -1471,7 +1715,9 @@ export interface operations {
     };
     favorite_jobs_api_jobs_favorites_get: {
         parameters: {
-            query?: never;
+            query?: {
+                preferred?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1485,6 +1731,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FullJobList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1546,6 +1801,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    places_api_places_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Places"];
                 };
             };
         };
@@ -1758,6 +2033,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RefreshStatus"];
+                };
+            };
+        };
+    };
+    impact_api_skills_impact_get: {
+        parameters: {
+            query?: {
+                level?: "basic" | "intermediate" | "advanced";
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillImpact"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    today_api_today_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailySelection"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

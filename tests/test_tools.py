@@ -729,8 +729,11 @@ def test_list_favorites_pages_the_desktop_inbox_without_freshness_filters():
         tools.favorite_job(job["id"])
 
     desktop = TestClient(app).get("/api/jobs/favorites").json()["jobs"]
-    first = tools.list_favorites(limit=1)
-    second = tools.list_favorites(limit=1, offset=first["next_offset"])
+    default_rows = tools.list_favorites()["jobs"]
+    assert [r["id"] for r in default_rows] == [recent["id"]]
+
+    first = tools.list_favorites(limit=1, max_age_days=None)
+    second = tools.list_favorites(limit=1, offset=first["next_offset"], max_age_days=None)
     rows = first["jobs"] + second["jobs"]
     assert [r["id"] for r in rows] == [r["id"] for r in desktop]
     assert next(r for r in rows if r["id"] == old["id"])["application_status"] == "closed"
@@ -906,16 +909,16 @@ def test_get_interview_dossier_finds_applied_offers_in_one_call(tmp_path, monkey
     (tmp_path / "cv_master.json").write_text(
         json.dumps(
             {
-                "name": "Paolo",
-                "summary": "Ingeniero industrial con base operativa.",
-                "experience": [{"role": "Asistente de Operaciones", "company": "JAS", "from": "2024-01", "to": "2024-12", "bullets": ["Control de almacén con Excel y SAP"]}],
+                "name": "Persona de prueba",
+                "summary": "Perfil ficticio de análisis.",
+                "experience": [{"role": "Analista", "company": "Ejemplo SAC", "from": "2021-01", "to": "2021-12", "bullets": ["Reportes en Excel"]}],
             }
         ),
         encoding="utf-8",
     )
     jobs = _seed_market()
     p_id = next(j["id"] for j in jobs if j["title"] == "Practicante de Procesos")
-    tools.update_profile("Paolo", ["Procesos"], ["Lima"], {"Excel": "advanced"})
+    tools.update_profile("Persona de prueba", ["Procesos"], ["Lima"], {"Excel": "advanced"})
     tools.track_job_application(p_id, status="applied", notes="CV enviado el lunes")
 
     # A company name does not implicitly pick one of several saved offers.
@@ -925,13 +928,13 @@ def test_get_interview_dossier_finds_applied_offers_in_one_call(tmp_path, monkey
     assert dossier["found"] is True
     assert dossier["job"]["id"] == p_id
     assert dossier["job"]["your_tracking"]["status"] == "applied"
-    assert "real_cv" not in dossier and "notes" not in dossier["job"]["your_tracking"]
+    assert "real_cv" not in dossier and dossier["job"]["your_tracking"]["notes"] == "CV enviado el lunes"
     assert dossier["baseline"] is not None
 
     # También funciona pasando el job_id exacto
     by_id = tools.get_interview_dossier(p_id, include_full_cv=True)
     assert by_id["found"] is True and by_id["job"]["id"] == p_id
-    assert by_id["real_cv"]["summary"] == "Ingeniero industrial con base operativa."
+    assert by_id["real_cv"]["summary"] == "Perfil ficticio de análisis."
 
 
 def test_work_days_filter_uses_the_dashboard_groups():
@@ -982,6 +985,37 @@ def test_labor_regime_and_exclude_terms_filters():
     assert 'Analista de Operaciones General' in clean
     assert 'Analista de Operaciones Mype' not in clean
     assert 'Supervisor de Operaciones Contact Center' not in clean
+
+
+def test_general_without_mype_prioritizes_large_companies(monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from radar.company_registry import company_key
+    from radar.db.queries import list_jobs
+    from radar.db.repository import ingest_jobs
+    from radar.domain.models import RawJob
+
+    now = datetime.now(UTC)
+    ingest_jobs([
+        RawJob('fixture', f'Analista de Operaciones {company}', company, f'https://e.com/{company}',
+               location='San Isidro, Lima', description=description, published_at=now - timedelta(days=age))
+        for company, age, description in [
+            ('Grande', 2, 'Primero 3 meses sin planilla, luego ingreso a planilla en Régimen General.'),
+            ('Desconocida', 0, 'Ingreso a planilla bajo Régimen General.'),
+            ('Acreditada', 0, 'Ingreso a planilla bajo Régimen General.'),
+            ('Negada', 0, 'No ofrecemos planilla en Régimen General.'),
+            ('Contradictoria', 0, 'Planilla MYPE. Planilla en Régimen General.'),
+            ('Autodeclarada', 0, 'Somos una PYME. Ofrecemos Régimen General.'),
+        ]
+    ])
+    monkeypatch.setattr('radar.company_registry.company_records', lambda: {
+        company_key('Grande'): {'large': True, 'remype': False},
+        company_key('Acreditada'): {'large': False, 'remype': True},
+    })
+    result = list_jobs(limit=None, labor_regime='general_sin_mype', max_age_days=14)
+    assert [job['company'] for job in result if job['url'].startswith('https://e.com/')] == ['Grande', 'Desconocida']
+    result = list_jobs(limit=None, labor_regime='sin_mype', max_age_days=14)
+    assert {'Acreditada', 'Contradictoria', 'Autodeclarada'}.isdisjoint({job['company'] for job in result})
 
 
 def test_soft_salary_floor_keeps_unlisted_salaries():
@@ -1096,31 +1130,37 @@ def test_recommendations_prioritize_regime_salary_and_nearby_district():
                work_mode="onsite",
                description="Excel avanzado y Power BI avanzado. Planilla régimen general. Horario lunes a viernes.",
                published_at=now, salary_min=2200, salary_currency="PEN"),
-        RawJob("t", "Analista de Procesos Sin Sueldo", "CorpB", "https://e.com/ns", location="La Victoria, Lima",
+        RawJob("t", "Analista de Procesos Sin Sueldo", "CorpB", "https://e.com/ns", location="San Luis, Lima",
                work_mode="onsite",
                description="Excel avanzado y Power BI avanzado. Planilla completa. Horario lunes a viernes.",
                published_at=now),
-        RawJob("t", "Analista de Procesos MYPE Alta", "PymeA", "https://e.com/ma", location="La Victoria, Lima",
+        RawJob("t", "Analista de Procesos MYPE Alta", "PymeA", "https://e.com/ma", location="San Luis, Lima",
                work_mode="onsite",
                description="Excel avanzado y Power BI avanzado. Planilla régimen MYPE. Horario lunes a viernes.",
                published_at=now, salary_min=2500, salary_currency="PEN"),
-        RawJob("t", "Analista de Procesos MYPE Baja", "PymeB", "https://e.com/mb", location="La Victoria, Lima",
+        RawJob("t", "Analista de Procesos MYPE Baja", "PymeB", "https://e.com/mb", location="San Luis, Lima",
                work_mode="onsite",
                description="Excel avanzado y Power BI avanzado. Planilla régimen MYPE. Horario lunes a viernes.",
                published_at=now, salary_min=2000, salary_currency="PEN"),
     ])
-    tools.update_profile("Paolo", ["Procesos"], ["La Victoria"], {"Excel": "advanced", "Power BI": "advanced"})
-    feed = tools.get_today_feed(limit=10)["jobs"]
+    from radar.db.database import connection
+    from radar.markets import save_search_profile
+
+    with connection() as conn:
+        conn.execute("UPDATE jobs SET salary_period='month' WHERE salary_min IS NOT NULL")
+    save_search_profile('industrial_engineering', {'priority': {'mype_percent': 90}})
+    tools.update_profile("Demo", ["Procesos"], ["San Luis"], {"Excel": "advanced", "Power BI": "advanced"})
+    feed = tools.get_today_feed(limit=10, min_salary=2100)["jobs"]
     by_title = {j["title"]: j for j in feed}
 
     assert by_title["Analista de Procesos General"]["priority_tier"] == "A"
     assert by_title["Analista de Procesos General"]["distance_km"] is not None
     assert by_title["Analista de Procesos General"]["distance_km"] < 5.0
-    assert by_title["Analista de Procesos Sin Sueldo"]["priority_tier"] == "A"
+    assert by_title["Analista de Procesos Sin Sueldo"]["priority_tier"] == "B"
     assert "Sin sueldo publicado" in by_title["Analista de Procesos Sin Sueldo"]["priority_flags"]
     assert by_title["Analista de Procesos MYPE Alta"]["priority_tier"] == "B"
-    assert by_title["Analista de Procesos MYPE Alta"]["effective_salary"] == 2125
+    assert by_title["Analista de Procesos MYPE Alta"]["effective_salary"] == 2250
     assert by_title["Analista de Procesos MYPE Baja"]["priority_tier"] == "C"
-    assert by_title["Analista de Procesos MYPE Baja"]["effective_salary"] == 1700
+    assert by_title["Analista de Procesos MYPE Baja"]["effective_salary"] == 1800
     titles = [j["title"] for j in feed]
     assert titles.index("Analista de Procesos General") < titles.index("Analista de Procesos MYPE Alta") < titles.index("Analista de Procesos MYPE Baja")

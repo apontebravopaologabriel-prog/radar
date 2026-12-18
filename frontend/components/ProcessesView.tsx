@@ -18,8 +18,6 @@ function formatDate(value: string | null | undefined) {
   return `${day}/${month}/${year}`;
 }
 
-const TRACKING_REFRESH_MS = 1000;
-
 function trackingChanged() {
   window.dispatchEvent(new CustomEvent("radar:jobs-changed"));
 }
@@ -41,10 +39,7 @@ export default function ProcessesView({ onContextChange }: { onContextChange?: (
   const [importNotice, setImportNotice] = useState("");
   useEffect(() => {
     let request: AbortController | undefined;
-    let timer: ReturnType<typeof setTimeout>;
-    let previous = "";
     const refresh = async () => {
-      clearTimeout(timer);
       request?.abort();
       if (document.hidden) return;
       setToday(trackingDay());
@@ -53,29 +48,24 @@ export default function ProcessesView({ onContextChange }: { onContextChange?: (
       try {
         const snapshot = await Promise.all([fetchProcesses(controller.signal), fetchTrackingApplications(controller.signal)]);
         if (controller.signal.aborted) return;
-        const serialized = JSON.stringify(snapshot);
-        if (serialized !== previous) {
-          previous = serialized;
-          setItems(snapshot[0]);
-          setApplications(snapshot[1].applications);
-        }
+        setItems(snapshot[0]);
+        setApplications(snapshot[1].applications);
         setLoadError("");
       } catch (reason) {
         if (!controller.signal.aborted) {
           setLoadError(reason instanceof Error ? reason.message : "No se pudieron cargar los procesos.");
         }
-      } finally {
-        if (!controller.signal.aborted) timer = setTimeout(refresh, TRACKING_REFRESH_MS);
       }
     };
     void refresh();
     window.addEventListener("radar:jobs-changed", refresh);
     document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
     return () => {
       request?.abort();
-      clearTimeout(timer);
       window.removeEventListener("radar:jobs-changed", refresh);
       document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
     };
   }, []);
   // A discarded application also archives its linked process.
@@ -195,7 +185,7 @@ export default function ProcessesView({ onContextChange }: { onContextChange?: (
   </li>;
 
   return <div className="processes-view" aria-label="Mi búsqueda">
-    <header className="processes-heading"><div><p>MI BÚSQUEDA</p><h1>Procesos</h1></div><div className="processes-heading-actions"><button type="button" aria-expanded={importOpen} aria-controls="processes-import" disabled={importBusy} onClick={() => { setImportOpen(!importOpen); setImportError(""); setImportNotice(""); }}>Pegar enlace</button><button type="button" onClick={() => { setSelected(null); setEditing({ company: "", title: "", stage: "contact" }); }}>Agregar proceso</button></div></header>
+    <header className="processes-heading"><div><p>MI BÚSQUEDA</p><h1>Procesos</h1></div><div className="processes-heading-actions"><button type="button" onClick={trackingChanged}>Actualizar</button><button type="button" aria-expanded={importOpen} aria-controls="processes-import" disabled={importBusy} onClick={() => { setImportOpen(!importOpen); setImportError(""); setImportNotice(""); }}>Pegar enlace</button><button type="button" onClick={() => { setSelected(null); setEditing({ company: "", title: "", stage: "contact" }); }}>Agregar proceso</button></div></header>
     <div id="processes-import" hidden={!importOpen}>
       {importOpen && <form className="processes-editor process-form" onSubmit={importOffer}>
         <fieldset disabled={importBusy}>

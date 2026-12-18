@@ -30,7 +30,7 @@ No external service is needed. SQLite is created on first use.
 | `RADAR_PDF_FONT` | unset | Folder with `regular.ttf`, `bold.ttf`, `italic.ttf` for the CV PDF |
 | `RADAR_ACCESS_TOKEN` | unset | Enables the access key for `/api/*` (see Remote access) |
 | `RADAR_CAREER` | `industrial_engineering` | Default career pack when none is stored |
-| `RADAR_JOBSPY_SITES` | `indeed,linkedin` | JobSpy portals |
+| `RADAR_JOBSPY_SITES` | `indeed,linkedin` | Scheduled, exhaustive and in-app searches use only the listed supported sites when JobSpy is installed. An empty list disables both. |
 | `RADAR_LINKEDIN_COOLDOWN_HOURS` / `RADAR_LINKEDIN_DETAIL_LIMIT` | `1` / `10` | LinkedIn 429 cooldown; LinkedIn detail pages fetched per search (second phase) |
 | `RADAR_COMPUTRABAJO_COMMAND` / `_ARGS` | unset | Optional legacy MCP command/arguments; default capture uses native Python HTTP |
 | `RADAR_COMPUTRABAJO_ENABLED` | `1` | `0` pauses Computrabajo in the refresh |
@@ -82,7 +82,7 @@ ingest-radar --source computrabajo --query "practicante de procesos" --location 
   results without a date, in the future or out of range are discarded before ingestion and counted.
   Stored historical offers remain; direct file imports use their separate admission path.
 
-### Assisted import (portals without a permitted connector)
+### Assisted import (authorized files, independent of connector availability)
 
 For LinkedIn, Bumeran, Laborum, Empleos Perú, Hiring Room or a corporate page, prepare a CSV/JSON:
 
@@ -98,6 +98,22 @@ Optional extra columns: `published_at`, `hours_per_week`, `schedule_text`.
 
 Radar normalizes, classifies, deduplicates, extracts salary from text and keeps the original URL. No password,
 cookie or account automation. Re-import a row to update it; history is kept.
+
+### Company lookup for recent offers
+
+Download the [SUNAT reduced RUC ZIP](https://www.sunat.gob.pe/descargaPRR/mrc137_padron_reducido.html), then run:
+
+```bash
+python -m radar.company_registry path/to/padron_reducido_ruc.zip
+```
+
+The command reads active, canonical offers from Radar's 14-day publication window, scans the ZIP without extracting it, and refreshes `<database>.companies.json` beside SQLite. Add `--all-history` to check every canonical offer, including closed and expired ones. Use it for a one-time backfill or after installing a new ZIP to refresh historical records. A default 14-day refresh keeps previously checked names outside that window. Anonymous labels are left alone. It links a unique exact corporate name first, then a unique match after normalizing a legal suffix if the types do not conflict. If SUNAT explicitly lists two legal names on the same row, both can match that RUC. Country variants, word matches, spelling similarity and ambiguous names can produce up to three candidates, but never assign an address, size or REMYPE status by themselves. The download is not needed by the running app. Refresh the snapshot after a new capture if you want coverage for new employers.
+
+To keep a verified alias, add the exact posted company name and confirmed corporate RUC to `<database>.company-aliases.csv` beside SQLite (or pass `--aliases path/to/aliases.csv`). Use `name,ruc` columns (and optionally `source`), and confirm with a primary source before adding a row. The next import checks that the RUC is active in SUNAT, keeps the alias even when no offer with that name is visible, and reuses it for future offers.
+
+To check new names automatically after focused and scheduled captures, keep the official ZIP beside the SQLite file as `<database>.sunat.zip`. Radar scans only when there are names not yet checked, records negative results too, and makes no network requests for this step. It adds matches and review candidates without loading the ZIP on search or in the frontend. Changing the ZIP or verified alias CSV requires rerunning the full command to recheck previously seen names. New large-company or REMYPE evidence comes from that full run, not the offline lookup.
+
+Large-company evidence uses 2025 annual individual SMV income reported in PEN, above 2,300 UIT. Companies absent from the SMV data (or reporting in a different currency) remain unknown, not small. If the SMV endpoint is unavailable, `--skip-smv` builds a SUNAT-only snapshot. For current REMYPE accreditations verified in the [MTPE public checker](https://apps.trabajo.gob.pe/consultas-remype/app/), pass `--remype path/to/checked.csv` with a `ruc` header, one accredited RUC per row. No automated REMYPE lookup or inference from missing records. Pass the same reviewed file on refresh to retain those signals. A fiscal address is never used as the worksite or as map geometry.
 
 ## Profile and events
 
@@ -159,7 +175,7 @@ Who triggers it depends on the platform:
 The rest of this section describes the capture and the systemd flow.
 
 `scripts/radar-refresh.sh` runs as the user service `radar-refresh.service`, fired by `radar-refresh.timer`
-at the configured interval (`OnUnitActiveSec=2d` on Paolo's system), five minutes after boot,
+at the configured interval, five minutes after boot,
 and hourly (`OnCalendar=hourly`, `Persistent=true`). These are lightweight due checks. An actual
 capture starts only after the persisted interval has elapsed. The user service uses `Nice=10`,
 `CPUWeight=20`, and `SuccessExitStatus=2`. CLI exit codes are 0 for success or a scheduled skip,
@@ -233,6 +249,8 @@ nohup .venv/bin/radar-api >>~/.local/state/radar/api.log 2>&1 &
 ```
 
 ## Saving application status and hiding offers
+
+The offer tray has a local title and company search. The map's «Formación admitida» filter reads saved descriptions at query time, so existing offers use the current parser without a backfill. The strict shortlist is still available through the favorites API or MCP with `preferred=true`; it checks the chosen reference-market conditions and required education. The tray shows all saved favorites. Configure ranking from Settings → Search, choose the reference market and save. Fields are neutral until configured. Weekday and Saturday closing times are separate optional limits in the non-rotating schedule. Empty times impose no cut-off. AI and application tracking are optional and do not block setup. Reset conditions with «Sin condiciones» and save; role, area, location, level and modality fields remain independent.
 
 Use the star for offers of interest that are not yet submitted. In **Mi búsqueda → Pegar enlace**, paste a public job URL to save it as a favorite or record an application you already sent. If the portal does not provide a title, add it manually. Recording a submission through import preserves any existing application progress and never applies on your behalf. The chat agent is not required.
 
