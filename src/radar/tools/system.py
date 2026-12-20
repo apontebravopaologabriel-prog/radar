@@ -91,11 +91,15 @@ def set_score_weights(weights: dict[str, float]) -> dict:
     """Ajusta los pesos del puntaje de encaje (claves: area, skills, seniority, education, location, preference; cada
     valor 0-1; se normalizan) y recalcula los puntajes. Cambia lo que ves como recomendado."""
     from radar.careers import WEIGHT_KEYS
-    from radar.db.repository import recompute_scores
+    from radar.db.repository import recompute_other_market_scores, recompute_scores
     from radar.settings import set_json_setting
 
     if set(weights) - set(WEIGHT_KEYS) or any(v < 0 or v > 1 for v in weights.values()):
         raise ValueError(f"Pesos inválidos; claves permitidas: {', '.join(WEIGHT_KEYS)}, valores entre 0 y 1")
     set_json_setting("score_weights", weights)
     profile = get_profile()
-    return {"weights": weights, "recomputed": recompute_scores(profile["id"]) if profile else 0}
+    if not profile:
+        return {"weights": weights, "recomputed": 0}
+    recomputed = recompute_scores(profile["id"])
+    recompute_other_market_scores(profile["id"])
+    return {"weights": weights, "recomputed": recomputed}

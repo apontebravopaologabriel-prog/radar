@@ -112,6 +112,9 @@ _CATALOG_SKILLS = [
 _CATALOG_SOURCES = [
     ("Computrabajo", "mcp", "https://www.computrabajo.com.pe"),
     ("JobSpy/Indeed", "library", "https://www.indeed.com"),
+    ("Remotive", "api", "https://remotive.com"),
+    ("GetOnBoard", "api", "https://www.getonbrd.com"),
+    ("Himalayas", "api", "https://himalayas.app"),
 ]
 
 
@@ -138,7 +141,7 @@ def _schema_section(start_marker: str, end_marker: str) -> str:
     return text[start : text.index(end_marker, start)]
 
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 14
 
 
 def _relax_hidden_reason_check(conn: sqlite3.Connection) -> None:
@@ -179,6 +182,7 @@ def _ensure_runtime_schema(conn: sqlite3.Connection) -> None:
         conn.executescript(_schema_section("-- Independent market projections", "-- End independent market projections"))
         conn.executescript(_schema_section("-- Search provenance", "-- End search provenance"))
         conn.executescript(_schema_section("-- Agent pending write proposals", "-- End agent pending proposals"))
+        conn.executescript(_schema_section("-- Apply automation attempts", "-- End apply automation attempts"))
         run_columns = {row[1] for row in conn.execute("PRAGMA table_info(ingestion_runs)").fetchall()}
         if run_columns and "context" not in run_columns:
             conn.execute("ALTER TABLE ingestion_runs ADD COLUMN context TEXT NOT NULL DEFAULT '{}'")
@@ -198,6 +202,8 @@ def _ensure_runtime_schema(conn: sqlite3.Connection) -> None:
             conn.execute("ALTER TABLE jobs ADD COLUMN required_years_min INTEGER")
         if "analysis_facts" not in columns:
             conn.execute("ALTER TABLE jobs ADD COLUMN analysis_facts TEXT")
+        if "apply_type" not in columns:
+            conn.execute("ALTER TABLE jobs ADD COLUMN apply_type TEXT NOT NULL DEFAULT 'unknown'")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS jobs_fingerprint_unique_idx ON jobs (canonical_fingerprint)")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS job_areas_one_primary_idx ON job_areas (job_id) WHERE is_primary = 1")
         # Sin este índice cada oferta escaneaba toda la tabla job_sources (4 s por consulta con ~2 000 ofertas).

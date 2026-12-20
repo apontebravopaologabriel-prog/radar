@@ -337,7 +337,7 @@ def original() -> tuple[Path, str] | None:
 
 
 def apply(draft: dict) -> dict:
-    from radar.db.repository import recompute_scores
+    from radar.db.repository import recompute_other_market_scores, recompute_scores
 
     draft = clean_draft(draft)
     if not draft["name"]:
@@ -387,6 +387,7 @@ def apply(draft: dict) -> dict:
     warnings = []
     try:
         recompute_scores(str(profile_id))
+        recompute_other_market_scores(str(profile_id))
     except Exception:
         logging.getLogger(__name__).exception("Profile saved; score refresh failed")
         warnings.append("Perfil guardado; el recálculo quedó pendiente.")

@@ -11,7 +11,10 @@ from radar.sources.base import JobSource, http_status
 from radar.sources.bumeran import BumeranSource
 from radar.sources.computrabajo import ComputrabajoSource
 from radar.sources.empleos_peru import EmpleosPeruSource
+from radar.sources.getonboard import GetOnBoardSource
+from radar.sources.himalayas import HimalayasSource
 from radar.sources.jobspy import JobSpySource
+from radar.sources.remotive import RemotiveSource
 
 
 def resolve_source(source_name: str) -> JobSource:
@@ -22,6 +25,16 @@ def resolve_source(source_name: str) -> JobSource:
         return BumeranSource()
     if key in {"empleos", "empleos_peru", "empleosperu"}:
         return EmpleosPeruSource()
+    if key == "remotive":
+        return RemotiveSource()
+    if key == "getonboard":
+        return GetOnBoardSource()
+    if key == "himalayas":
+        return HimalayasSource()
+    if key.startswith("indeed:"):
+        parts = key.split(":")
+        if len(parts) in {2, 3} and len(parts[1]) == 2:
+            return JobSpySource(sites=["indeed"], country=parts[1].upper(), remote_only=len(parts) == 3 and parts[2] == "remote")
     if key in {"indeed", "linkedin", "google", "glassdoor"}:
         return JobSpySource(sites=[key])
     return JobSpySource()

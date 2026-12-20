@@ -493,6 +493,17 @@ export interface components {
             company_registry?: components["schemas"]["CompanyEvidence"] | null;
             /** Condition Evidence */
             condition_evidence?: string | null;
+            /**
+             * Country Code
+             * @default PE
+             */
+            country_code?: string;
+            /** Country Name */
+            country_name?: string | null;
+            /** Department */
+            department?: string | null;
+            /** Department Key */
+            department_key?: string | null;
             /** District */
             district: string | null;
             /** Geocoding Source */
@@ -519,6 +530,10 @@ export interface components {
             place_id: string | null;
             /** Primary Area */
             primary_area: string | null;
+            /** Province */
+            province?: string | null;
+            /** Province Key */
+            province_key?: string | null;
             /** Published At */
             published_at: string | null;
             /** Relevance Evidence */
@@ -571,6 +586,8 @@ export interface components {
             area?: string | null;
             /** Contract Type */
             contract_type?: ("sin_temporal" | "temporal" | "renovable" | "indeterminado") | null;
+            /** Country */
+            country?: string | null;
             /** Department */
             department?: string | null;
             /** District */
@@ -583,7 +600,7 @@ export interface components {
              */
             empty?: boolean;
             /** Geo Scope */
-            geo_scope?: "lima_callao" | null;
+            geo_scope?: ("lima_callao" | "peru" | "world") | null;
             /**
              * Include Inactive
              * @default false
@@ -620,6 +637,8 @@ export interface components {
              * @enum {string}
              */
             profile_mode?: "market" | "saved";
+            /** Province */
+            province?: string | null;
             /** Radius Km */
             radius_km?: number | null;
             /**
@@ -974,6 +993,17 @@ export interface components {
             /** Company */
             company: string | null;
             company_registry?: components["schemas"]["CompanyEvidence"] | null;
+            /**
+             * Country Code
+             * @default PE
+             */
+            country_code?: string;
+            /** Country Name */
+            country_name?: string | null;
+            /** Department */
+            department?: string | null;
+            /** Department Key */
+            department_key?: string | null;
             /** Description */
             description: string | null;
             /** District */
@@ -1000,6 +1030,10 @@ export interface components {
             place_id: string | null;
             /** Primary Area */
             primary_area: string | null;
+            /** Province */
+            province?: string | null;
+            /** Province Key */
+            province_key?: string | null;
             /** Published At */
             published_at: string | null;
             /** Relevance Evidence */
@@ -1322,7 +1356,7 @@ export interface components {
              * @default regular
              * @enum {string}
              */
-            mode?: "regular" | "incremental" | "districts" | "deep";
+            mode?: "regular" | "incremental" | "districts" | "regions" | "global" | "deep";
             /** Places */
             places?: string[];
         };
@@ -1455,6 +1489,17 @@ export interface components {
             /** Company */
             company: string | null;
             company_registry?: components["schemas"]["CompanyEvidence"] | null;
+            /**
+             * Country Code
+             * @default PE
+             */
+            country_code?: string;
+            /** Country Name */
+            country_name?: string | null;
+            /** Department */
+            department?: string | null;
+            /** Department Key */
+            department_key?: string | null;
             /** District */
             district: string | null;
             /** Geocoding Source */
@@ -1481,6 +1526,10 @@ export interface components {
             place_id: string | null;
             /** Primary Area */
             primary_area: string | null;
+            /** Province */
+            province?: string | null;
+            /** Province Key */
+            province_key?: string | null;
             /** Published At */
             published_at: string | null;
             /** Relevance Evidence */
@@ -1635,12 +1684,13 @@ export interface operations {
             query?: {
                 area?: string | null;
                 contract_type?: ("sin_temporal" | "temporal" | "renovable" | "indeterminado") | null;
+                country?: string | null;
                 department?: string | null;
                 dimension?: ("area" | "skill" | "seniority" | "work_mode" | "district" | "company" | "source" | "publication" | "salary" | "education" | "experience_years" | "work_days" | "shift" | "labor_regime" | "role" | "department" | "month") | null;
                 district?: string | null;
                 education_path?: ("technical" | "in_progress" | "either") | null;
                 empty?: boolean;
-                geo_scope?: "lima_callao" | null;
+                geo_scope?: ("lima_callao" | "peru" | "world") | null;
                 include_inactive?: boolean;
                 include_unlisted_salary?: boolean;
                 labor_regime?: ("sin_mype" | "general" | "general_sin_mype" | "mype" | "honorarios") | null;
@@ -1653,6 +1703,7 @@ export interface operations {
                 min_salary?: number | null;
                 offset?: number;
                 profile_mode?: "market" | "saved";
+                province?: string | null;
                 radius_km?: number | null;
                 relevance_tier?: string | null;
                 role?: string | null;
@@ -1696,11 +1747,12 @@ export interface operations {
             query?: {
                 area?: string | null;
                 contract_type?: ("sin_temporal" | "temporal" | "renovable" | "indeterminado") | null;
+                country?: string | null;
                 department?: string | null;
                 district?: string | null;
                 education_path?: ("technical" | "in_progress" | "either") | null;
                 empty?: boolean;
-                geo_scope?: "lima_callao" | null;
+                geo_scope?: ("lima_callao" | "peru" | "world") | null;
                 include_inactive?: boolean;
                 include_unlisted_salary?: boolean;
                 labor_regime?: ("sin_mype" | "general" | "general_sin_mype" | "mype" | "honorarios") | null;
@@ -1711,6 +1763,7 @@ export interface operations {
                 max_salary?: number | null;
                 min_salary?: number | null;
                 profile_mode?: "market" | "saved";
+                province?: string | null;
                 radius_km?: number | null;
                 relevance_tier?: string | null;
                 role?: string | null;
@@ -1753,11 +1806,12 @@ export interface operations {
             query?: {
                 area?: string | null;
                 contract_type?: ("sin_temporal" | "temporal" | "renovable" | "indeterminado") | null;
+                country?: string | null;
                 department?: string | null;
                 district?: string | null;
                 education_path?: ("technical" | "in_progress" | "either") | null;
                 empty?: boolean;
-                geo_scope?: "lima_callao" | null;
+                geo_scope?: ("lima_callao" | "peru" | "world") | null;
                 include_inactive?: boolean;
                 include_unlisted_salary?: boolean;
                 labor_regime?: ("sin_mype" | "general" | "general_sin_mype" | "mype" | "honorarios") | null;
@@ -1768,6 +1822,7 @@ export interface operations {
                 max_salary?: number | null;
                 min_salary?: number | null;
                 profile_mode?: "market" | "saved";
+                province?: string | null;
                 radius_km?: number | null;
                 relevance_tier?: string | null;
                 role?: string | null;
@@ -1951,6 +2006,7 @@ export interface operations {
             query?: {
                 area?: string | null;
                 contract_type?: string | null;
+                country?: string | null;
                 education_path?: string | null;
                 geo_scope?: string | null;
                 include_applied?: boolean;
@@ -2086,6 +2142,7 @@ export interface operations {
     favorite_jobs_api_jobs_favorites_get: {
         parameters: {
             query?: {
+                market_id?: string | null;
                 preferred?: boolean;
             };
             header?: never;
@@ -2116,7 +2173,9 @@ export interface operations {
     };
     hidden_jobs_api_jobs_hidden_get: {
         parameters: {
-            query?: never;
+            query?: {
+                market_id?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2130,6 +2189,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FullJobList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

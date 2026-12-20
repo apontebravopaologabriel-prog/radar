@@ -54,6 +54,8 @@ class CareerPack:
     queries: tuple[str, ...] = field(default_factory=tuple)
     market_queries: tuple[str, ...] = field(default_factory=tuple)
     national_queries: tuple[str, ...] = field(default_factory=tuple)
+    regional_queries: tuple[str, ...] = field(default_factory=tuple)
+    global_queries: tuple[str, ...] = field(default_factory=tuple)
     district_queries: tuple[str, ...] = field(default_factory=tuple)
     weak_terms: frozenset[str] = frozenset()  # genéricas: solo puntúan fuertes en el título
     target_titles: tuple[str, ...] = ()  # cargos objetivo: el título los vuelve núcleo sin depender del área
@@ -77,7 +79,7 @@ def _validate(raw: dict, source: str) -> None:
     for key in ("id", "name", "areas", "area_rules", "skills", "scoring"):
         if key not in raw:
             raise CareerPackError(f"{source}: falta '{key}'")
-    for key in ("queries", "market_queries", "national_queries", "district_queries"):
+    for key in ("queries", "market_queries", "national_queries", "regional_queries", "global_queries", "district_queries"):
         if key in raw and (not isinstance(raw[key], list) or any(not isinstance(q, str) or not q.strip() for q in raw[key])):
             raise CareerPackError(f"{source}: {key} debe contener frases")
     weights = raw["scoring"]
@@ -142,6 +144,8 @@ def parse_pack(raw: dict, source: str = "pack") -> CareerPack:
         queries=tuple(raw.get("queries", [])),
         market_queries=tuple(raw.get("market_queries") or raw.get("queries", [])),
         national_queries=tuple(raw.get("national_queries", [])),
+        regional_queries=tuple(raw.get("regional_queries", [])),
+        global_queries=tuple(raw.get("global_queries", [])),
         district_queries=tuple(raw.get("district_queries", [])),
         weak_terms=frozenset(normalize_text(t) for t in raw.get("weak_terms", [])),
         target_titles=tuple(normalize_text(t) for t in raw.get("target_titles", [])),

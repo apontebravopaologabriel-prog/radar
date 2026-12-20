@@ -8,10 +8,17 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from radar.db.database import connection
-from radar.geolocation import CALLAO_DISTRICTS, LIMA_PLACES
+from radar.geolocation import CALLAO_DISTRICTS, LIMA_PLACES, REGIONAL_SEARCHES
 from radar.settings import get_json_setting, set_json_setting, set_setting
 
-CaptureMode = Literal['regular', 'incremental', 'districts', 'deep']
+CaptureMode = Literal['regular', 'incremental', 'districts', 'regions', 'global', 'deep']
+PRIORITY_DEPARTMENTS = frozenset({
+    'Arequipa', 'La Libertad', 'Piura', 'Cusco', 'Junín', 'Áncash', 'Ica', 'Lambayeque', 'Cajamarca', 'Moquegua',
+})
+GLOBAL_INDEED_COUNTRIES: tuple[tuple[str, bool], ...] = (
+    ('US', False), ('CA', False), ('GB', False),
+    ('MX', True), ('CO', True), ('CL', True), ('AR', True), ('ES', True),
+)
 
 
 def district_location(name: str) -> str:
@@ -37,25 +44,101 @@ def _history():
             capped.add(key)
         else:
             capped.discard(key)
-        if district:
+        place = district or (context.get('location') if context['source'] == 'computrabajo' else None)
+        if place:
             for market in context.get('requested_market_ids', []):
-                visits[market, district][query] = started
+                visits[market, place][query] = started
     return visits, capped
+
+
+def regional_steps(packs, sources, visits, *, full, limit):
+    """One bounded rotation per market, not a cross product of every town and portal."""
+    rows = {}
+    week = datetime.now(UTC).date().toordinal() // 7
+    for pack in packs:
+        queries = pack.regional_queries
+        if not queries:
+            continue
+
+        def add(source, location, query, market=pack.id):
+            row = rows.setdefault((source, location, query), {
+                'source': source, 'location': location, 'query': query,
+                'limit': min(limit, 20), 'offset': 0, 'requested_limit': limit, 'regional': True, 'market_ids': [],
+            })
+            row['market_ids'].append(market)
+
+        # Only Computrabajo has a dedicated department path. JobSpy defaults to Lima on None.
+        for i in range(min(len(queries), 6 if full else 1)):
+            query = queries[i if full else week % len(queries)]
+            for source in sources:
+                if source in {'bumeran', 'indeed', 'linkedin', 'empleos'}:
+                    add(source, None if source == 'bumeran' else 'Perú', query)
+        if 'computrabajo' in sources:
+            places = sorted(REGIONAL_SEARCHES, key=lambda p: max(visits[pack.id, p].values(), default=''))
+            for place in places if full else places[:4]:
+                history = visits[pack.id, place]
+                depth = (4 if place in PRIORITY_DEPARTMENTS else 2) if full else 1
+                for query in sorted(queries, key=lambda q: history.get(q, ''))[:depth]:
+                    add('computrabajo', place, query)
+    return list(rows.values())
+
+
+def global_steps(packs, sources, *, limit):
+    """Exhaustive international remote capture: Remotive + GetOnBoard + Himalayas + Indeed is_remote."""
+    rows = {}
+    has_indeed = 'indeed' in sources
+    for pack in packs:
+        queries = pack.global_queries
+        if not queries:
+            continue
+
+        def add(source, location, query, market=pack.id):
+            row = rows.setdefault((source, location, query), {
+                'source': source, 'location': location, 'query': query,
+                'limit': min(limit, 25), 'offset': 0, 'requested_limit': limit, 'global': True, 'market_ids': [],
+            })
+            if market not in row['market_ids']:
+                row['market_ids'].append(market)
+
+        for query in queries[:4]:
+            add('remotive', 'Worldwide', query)
+            add('himalayas', 'Worldwide', query)
+        for query in queries:
+            add('getonboard', 'LATAM', query)
+        if has_indeed:
+            for cc, spanish in GLOBAL_INDEED_COUNTRIES:
+                picked = [q for q in queries if ('analista' in q or 'desarrollador' in q) == spanish] or list(queries)
+                for query in picked[:3]:
+                    add(f'indeed:{cc}:remote', '', query)
+    return list(rows.values())
 
 
 def prepare_steps(steps, packs, sources, mode: CaptureMode, *, manual=False, limit=50):
     """Prioritize unvisited districts and rotate families within each district and market."""
+    if mode == 'global':
+        rows = global_steps(packs, sources, limit=limit)
+        if not rows:
+            raise ValueError('El mercado elegido no tiene búsquedas internacionales remotas.')
+        return rows
     visits, capped = _history()
+    regional = []
+    if mode == 'regions' or (mode in {'regular', 'deep'} and steps):
+        regional = regional_steps(packs, sources, visits, full=mode != 'regular', limit=limit)
+    if mode == 'regions':
+        if not regional:
+            raise ValueError('El mercado o los portales elegidos no tienen búsquedas regionales.')
+        return regional
     local = []
-    if mode != 'districts':
-        for original in steps:
-            step = dict(original, requested_limit=original['limit'])
-            if mode == 'incremental':
-                step.update(limit=min(20, step['limit']), offset=0)
-            elif (step['source'], step['location'], step['query']) in capped and step['source'] in {'computrabajo', 'bumeran'}:
-                ceiling = limit if manual else 400 if mode == 'deep' else 200
-                step['limit'] = min(ceiling, step['limit'] * 2)
-            local.append(step)
+    for original in steps:
+        if mode == 'districts' and original.get('location') != 'Lima':
+            continue
+        step = dict(original, requested_limit=original['limit'])
+        if mode == 'incremental':
+            step.update(limit=min(20, step['limit']), offset=0)
+        elif (step['source'], step['location'], step['query']) in capped and step['source'] in {'computrabajo', 'bumeran'}:
+            ceiling = limit if manual else 400 if mode == 'deep' else 200
+            step['limit'] = min(ceiling, step['limit'] * 2)
+        local.append(step)
     districts = {}
     if 'computrabajo' in sources:
         for pack in packs:
@@ -79,12 +162,23 @@ def prepare_steps(steps, packs, sources, mode: CaptureMode, *, manual=False, lim
         raise ValueError('El barrido requiere Computrabajo y un mercado con búsquedas distritales.')
     # Start all three scopes early so an interruption does not starve the last scope.
     district_rows = list(districts.values())
+    planned = {(s['source'], s['location'], s['query']): s for s in local}
+    extra = []
+    for row in regional:
+        existing = planned.get((row['source'], row['location'], row['query']))
+        if existing is None:
+            extra.append(row)
+        else:
+            existing['market_ids'] = list(dict.fromkeys([*existing['market_ids'], *row['market_ids']]))
     combined = []
-    for i in range(max(len(local), len(district_rows))):
-        if i < len(local):
-            combined.append(local[i])
+    stride = max(1, len(packs))
+    rounds = max((len(local) + stride - 1) // stride, len(district_rows), len(extra))
+    for i in range(rounds):
+        combined.extend(local[i * stride:(i + 1) * stride])
         if i < len(district_rows):
             combined.append(district_rows[i])
+        if i < len(extra):
+            combined.append(extra[i])
     return combined
 
 
@@ -97,9 +191,11 @@ class Checkpoint:
         from radar.careers import load_pack
 
         signature = [market_ids, max_age_days, sorted({s['source'] for s in steps}),
-                     [load_pack(key).district_queries for key in market_ids],
+                     [(load_pack(key).district_queries, load_pack(key).regional_queries, load_pack(key).global_queries) for key in market_ids],
                      sorted((s['source'], s['location'] or '', s['query'], s.get('requested_limit', s['limit']))
-                            for s in steps if not s.get('district')),
+                            for s in steps if not s.get('district') and not s.get('regional') and not s.get('global')),
+                     sorted({s['limit'] for s in steps if s.get('regional')}),
+                     sorted({s['limit'] for s in steps if s.get('global')}),
                      sorted({s.get('requested_limit', s['limit']) for s in steps if s.get('district')})]
         digest = hashlib.sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
         stored = get_json_setting(self.key, {})

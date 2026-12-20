@@ -59,7 +59,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     analysis_facts TEXT,
     application_status TEXT NOT NULL DEFAULT 'unknown' CHECK (application_status IN ('unknown', 'open', 'closed', 'expired')),
     application_checked_at TEXT,
-    application_status_source TEXT NOT NULL DEFAULT 'unknown' CHECK (application_status_source IN ('unknown', 'source_page', 'source_payload', 'manual'))
+    application_status_source TEXT NOT NULL DEFAULT 'unknown' CHECK (application_status_source IN ('unknown', 'source_page', 'source_payload', 'manual')),
+    apply_type TEXT NOT NULL DEFAULT 'unknown' CHECK (apply_type IN ('native', 'easy_apply', 'external_ats', 'unknown'))
 );
 
 CREATE INDEX IF NOT EXISTS jobs_market_idx ON jobs (country, city, seniority, is_active);
@@ -399,6 +400,26 @@ CREATE TABLE IF NOT EXISTS job_market_classifications (
  PRIMARY KEY(job_id, market_id)
 );
 CREATE INDEX IF NOT EXISTS job_market_scope_idx ON job_market_classifications(market_id, relevance_tier, job_id);
+CREATE TABLE IF NOT EXISTS job_market_scores (
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    profile_id TEXT NOT NULL REFERENCES user_profile(id) ON DELETE CASCADE,
+    market_id TEXT NOT NULL,
+    algorithm_version TEXT NOT NULL,
+    total_score REAL NOT NULL,
+    area_score REAL NOT NULL,
+    skills_score REAL NOT NULL,
+    seniority_score REAL NOT NULL,
+    education_score REAL NOT NULL,
+    location_score REAL NOT NULL,
+    preference_score REAL NOT NULL,
+    strong_matches TEXT NOT NULL DEFAULT '[]',
+    missing_skills TEXT NOT NULL DEFAULT '[]',
+    reason TEXT,
+    assessment TEXT NOT NULL DEFAULT '{}',
+    computed_at TEXT NOT NULL DEFAULT (now()),
+    PRIMARY KEY (job_id, profile_id, market_id)
+);
+CREATE INDEX IF NOT EXISTS job_market_scores_lookup_idx ON job_market_scores (profile_id, market_id, total_score DESC);
 CREATE INDEX IF NOT EXISTS jobs_active_canonical_pub_idx ON jobs(is_active, duplicate_status, published_at DESC);
 CREATE TABLE IF NOT EXISTS market_search_profiles (
  market_id TEXT PRIMARY KEY, preferences TEXT NOT NULL DEFAULT '{}',
@@ -434,3 +455,21 @@ CREATE TABLE IF NOT EXISTS processes (
 );
 CREATE INDEX IF NOT EXISTS processes_stage_due_idx ON processes(stage, due_date);
 -- End response-driven processes
+
+-- Apply automation attempts
+CREATE TABLE IF NOT EXISTS apply_attempts (
+    id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    portal TEXT,
+    apply_type TEXT NOT NULL DEFAULT 'unknown' CHECK (apply_type IN ('native', 'easy_apply', 'external_ats', 'unknown')),
+    status TEXT NOT NULL,
+    detail TEXT,
+    filled_json TEXT NOT NULL DEFAULT '[]',
+    pending_json TEXT NOT NULL DEFAULT '[]',
+    screenshot_path TEXT,
+    target_url TEXT,
+    created_at TEXT NOT NULL DEFAULT (now())
+);
+CREATE INDEX IF NOT EXISTS apply_attempts_job_idx ON apply_attempts (job_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS apply_attempts_created_idx ON apply_attempts (created_at DESC);
+-- End apply automation attempts

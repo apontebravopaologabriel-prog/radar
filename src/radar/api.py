@@ -38,6 +38,7 @@ from radar.inbox import router as inbox_router
 from radar.paths import frontend_dir
 from radar.processes import router as processes_router
 from radar.routers.agent import router as agent_router
+from radar.routers.apply import router as apply_router
 from radar.routers.cv import router as cv_router
 from radar.routers.market import router as market_router
 from radar.routers.mcp import router as mcp_router
@@ -82,6 +83,7 @@ app.include_router(cv_router)
 app.include_router(me_router)
 app.include_router(mcp_router)
 app.include_router(agent_router)
+app.include_router(apply_router)
 app.include_router(market_router)
 app.include_router(tracking_router)
 app.include_router(processes_router)
@@ -192,6 +194,12 @@ class JobFields(BaseModel):
     latitude: float | None
     longitude: float | None
     district: str | None
+    province: str | None = None
+    province_key: str | None = None
+    department: str | None = None
+    department_key: str | None = None
+    country_code: str = "PE"
+    country_name: str | None = None
     place_id: str | None
     location_precision: str
     location_confidence: float
@@ -303,7 +311,8 @@ def analysis_offers(
 
 @app.get("/api/jobs", response_model=JobPage)
 def jobs(
-    geo_scope: str | None = Query(default=None, pattern="^lima_callao$"),
+    geo_scope: str | None = Query(default=None, pattern="^(lima_callao|peru|world)$"),
+    country: str | None = None,
     market_id: str | None = None,
     profile_mode: str = Query(default="market", pattern="^(market|saved)$"),
     search: str | None = None,
@@ -343,6 +352,7 @@ def jobs(
         limit=None,
         market_id=market_id,
         geo_scope=geo_scope,
+        country=country,
         profile_mode=profile_mode,
         seniority=seniority,
         area=area,
@@ -456,7 +466,7 @@ def profile() -> dict[str, Any]:
 
 @app.get("/api/skills/overview")
 def skills_overview(
-    geo_scope: str | None = Query(default=None, pattern="^lima_callao$"),
+    geo_scope: str | None = Query(default=None, pattern="^(lima_callao|peru|world)$"),
     market_id: str | None = None,
     profile_mode: str = Query(default="market", pattern="^(market|saved)$"),
     relevance_tier: str | None = None,
@@ -499,15 +509,38 @@ class JobStatusUpdate(BaseModel):
     note: str | None = Field(default=None, max_length=1000)
 
 
+def _validate_market(market_id: str | None) -> None:
+    if not market_id:
+        return
+    from radar.careers import CareerPackError, load_pack
+
+    try:
+        load_pack(market_id)
+    except CareerPackError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _attach_and_sort_scores(rows: list[dict[str, Any]], market_id: str | None) -> None:
+    from radar.db.queries import attach_job_scores
+
+    attach_job_scores(rows, market_id)
+    rows.sort(key=lambda row: (row.get("score") is None, -(row.get("score") or 0)))
+
+
 @app.get("/api/jobs/hidden", response_model=FullJobList)
-def hidden_jobs() -> dict[str, Any]:
+def hidden_jobs(market_id: str | None = None) -> dict[str, Any]:
+    _validate_market(market_id)
     rows = list_hidden_jobs()
+    _attach_and_sort_scores(rows, market_id)
     return {"jobs": [_with_location(row) for row in rows], "total": len(rows)}
 
 
 @app.get("/api/jobs/favorites", response_model=FullJobList)
-def favorite_jobs(preferred: bool = False) -> dict[str, Any]:
+def favorite_jobs(preferred: bool = False, market_id: str | None = None) -> dict[str, Any]:
+    _validate_market(market_id)
     rows = list_favorite_jobs(preferred=preferred)
+    if not preferred:
+        _attach_and_sort_scores(rows, market_id)
     return {"jobs": [_with_location(row) for row in rows], "total": len(rows)}
 
 

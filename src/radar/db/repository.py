@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from difflib import SequenceMatcher
 from typing import Any
 
+from radar.apply_runner import classify_apply_type
 from radar.careers import CareerPack, active_pack, effective_weights, list_packs
 from radar.classify import classify, infer_seniority
 from radar.db.database import connection, database_path
@@ -202,6 +203,7 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                 )
                 application_status = raw.application_status if raw.application_status in {"unknown", "open", "closed", "expired"} else "unknown"
                 application_source = raw.application_status_source if application_status != "unknown" else "unknown"
+                country = (raw.country or "PE").strip().upper() or "PE"
                 if existing:
                     job_id = existing[0]
                     stats["duplicates"] += 1
@@ -210,7 +212,9 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                         is_active=CASE WHEN COALESCE(NULLIF(%s, 'unknown'), application_status) IN ('closed', 'expired') THEN 0 ELSE 1 END,
                         content_hash=%s,
                         title=%s,title_normalized=%s,location=COALESCE(%s,location),
-                        location_normalized=COALESCE(%s,location_normalized),company_id=COALESCE(%s,company_id),
+                        location_normalized=COALESCE(%s,location_normalized),
+                        country=CASE WHEN country='PE' AND %s<>'PE' THEN %s ELSE country END,
+                        company_id=COALESCE(%s,company_id),
                         description_raw=%s, description_clean=%s, salary_min=%s, salary_max=%s,
                         salary_currency=%s, salary_period=%s, salary_source=%s,
                         seniority=%s, required_degree_min=%s, required_years_min=%s, work_mode=%s, sector=%s, sector_confidence=%s,
@@ -221,7 +225,7 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                         application_status_source=COALESCE(NULLIF(%s, 'unknown'), application_status_source),
                         published_at=COALESCE(%s, published_at) WHERE id=%s""",
                         (application_status, content_hash(raw), raw.title, normalize_text(raw.title), raw.location or None,
-                         normalize_text(raw.location) if raw.location else None, company_id, raw.description, clean_description(raw.description), salary_min,
+                         normalize_text(raw.location) if raw.location else None, country, country, company_id, raw.description, clean_description(raw.description), salary_min,
                          salary_max, salary_currency, salary_period, salary_source, seniority, required_degree_min, required_years_min, work_mode,
                          sector, 0.75 if sector else None, relevance.tier, relevance.score, relevance.evidence,
                          hours_per_week, schedule_text, facts_json,
@@ -247,14 +251,15 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                     dup_status = "merged" if dup_parent else "canonical"
                     row = conn.execute(
                         """INSERT INTO jobs(company_id,title,title_normalized,location,location_normalized,country,description_raw,description_clean,
-                        salary_min,salary_max,salary_currency,salary_period,salary_source,published_at,seniority,required_degree_min,required_years_min,work_mode,employment_type,sector,sector_confidence,relevance_tier,relevance_score,relevance_evidence,hours_per_week,schedule_text,analysis_facts,application_status,application_checked_at,application_status_source,canonical_fingerprint,content_hash,duplicate_group_id,duplicate_status)
-                        VALUES (%s,%s,%s,%s,%s,'PE',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                        salary_min,salary_max,salary_currency,salary_period,salary_source,published_at,seniority,required_degree_min,required_years_min,work_mode,employment_type,sector,sector_confidence,relevance_tier,relevance_score,relevance_evidence,hours_per_week,schedule_text,analysis_facts,application_status,application_checked_at,application_status_source,apply_type,canonical_fingerprint,content_hash,duplicate_group_id,duplicate_status)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
                         (
                             company_id,
                             raw.title,
                             title_norm,
                             raw.location,
                             normalize_text(raw.location),
+                            country,
                             raw.description,
                             clean_desc,
                             salary_min,
@@ -279,6 +284,7 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                             application_status,
                             raw.application_checked_at,
                             application_source,
+                            classify_apply_type(raw.url),
                             fp,
                             c_hash,
                             dup_parent,
@@ -362,6 +368,8 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
         ).fetchone()
     if profile and jobs:
         recompute_scores(str(profile[0]), run_id=run_id)
+        if run_id:
+            recompute_other_market_scores(str(profile[0]), run_id=run_id)
     return stats
 
 
@@ -848,16 +856,19 @@ def save_profile(
     return str(profile_id)
 
 
-def recompute_scores(profile_id: str, *, run_id: str | None = None) -> int:
+def recompute_scores(profile_id: str, *, run_id: str | None = None, market_id: str | None = None) -> int:
     """Compute evidence outside transactions and replace only unchanged input revisions."""
     from collections import defaultdict
 
+    from radar.careers import load_pack
     from radar.cv import store as cv_store
     from radar.db.queries import get_profile
     from radar.markets import backfill_market
     from radar.scoring import SCORING_VERSION, profile_fingerprint, scoring_profile
 
-    pack = active_pack()
+    active_id = active_pack().id
+    pack = load_pack(market_id) if market_id else active_pack()
+    is_active_market = pack.id == active_id
     # Pipeline batches already projected every touched job. Do not rescore the entire database per query.
     if not run_id:
         backfill_market(pack.id)
@@ -868,14 +879,22 @@ def recompute_scores(profile_id: str, *, run_id: str | None = None) -> int:
     profile = scoring_profile(account, cv_store.load_profile())
     profile["skill_aliases"] = pack.skill_aliases
     revision = profile_fingerprint(profile, weights, pack.id)
+    scope_filter = (
+        ""
+        if is_active_market or run_id
+        else """AND (m.relevance_tier IN ('core','adjacent')
+            OR EXISTS (SELECT 1 FROM job_user_favorites f WHERE f.job_id=j.id)
+            OR EXISTS (SELECT 1 FROM job_user_status s WHERE s.job_id=j.id AND s.status='hidden'))"""
+    )
     with connection() as conn:
         updated_at = conn.execute("SELECT updated_at FROM user_profile WHERE id=%s", (profile_id,)).fetchone()[0]
         jobs = conn.execute(
-            """SELECT j.id,j.title,j.location,j.work_mode,j.description_raw,j.content_hash,
+            f"""SELECT j.id,j.title,j.location,j.work_mode,j.description_raw,j.content_hash,
             json_extract(m.areas,'$[0].name'),m.skills
             FROM jobs j JOIN job_market_classifications m ON m.job_id=j.id AND m.market_id=%s
             WHERE j.is_active=1 AND j.duplicate_status='canonical'
-            AND (%s IS NULL OR j.id IN (SELECT job_id FROM job_discoveries WHERE run_id=%s))""", (pack.id, run_id, run_id)
+            AND (%s IS NULL OR j.id IN (SELECT job_id FROM job_discoveries WHERE run_id=%s))
+            {scope_filter}""", (pack.id, run_id, run_id)
         ).fetchall()
         skills = defaultdict(set)
         requirements = defaultdict(dict)
@@ -894,30 +913,59 @@ def recompute_scores(profile_id: str, *, run_id: str | None = None) -> int:
             result.assessment.update(profile_hash=revision, content_hash=old_hash, market_id=pack.id, weights=weights)
             prepared.append((job_id, old_hash, result))
         # A factual CV or preference edit during computation must not overwrite its newer scores.
-        if profile_fingerprint(scoring_profile(get_profile() or {}, cv_store.load_profile()), effective_weights(), active_pack().id) != revision:
+        if profile_fingerprint(scoring_profile(get_profile() or {}, cv_store.load_profile()), effective_weights(pack), pack.id) != revision:
             return count
         with connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             for job_id, old_hash, result in prepared:
-                changed = conn.execute(
-                    """INSERT INTO job_scores(job_id,profile_id,algorithm_version,total_score,area_score,skills_score,
-                    seniority_score,education_score,location_score,preference_score,strong_matches,missing_skills,reason,assessment)
-                    SELECT %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
-                    WHERE EXISTS (SELECT 1 FROM jobs WHERE id=%s AND content_hash IS %s)
-                    AND EXISTS (SELECT 1 FROM user_profile WHERE id=%s AND updated_at IS %s)
-                    ON CONFLICT(job_id,profile_id) DO UPDATE SET algorithm_version=excluded.algorithm_version,
-                    total_score=excluded.total_score,area_score=excluded.area_score,skills_score=excluded.skills_score,
-                    seniority_score=excluded.seniority_score,education_score=excluded.education_score,
-                    location_score=excluded.location_score,preference_score=excluded.preference_score,
-                    strong_matches=excluded.strong_matches,missing_skills=excluded.missing_skills,
-                    reason=excluded.reason,assessment=excluded.assessment,computed_at=now()""",
-                    (job_id,profile_id,SCORING_VERSION,result.total,result.area,result.skills,result.seniority,
-                     result.education,result.location,result.preference,json.dumps(result.strong_matches),
-                     json.dumps(result.missing_skills),result.reason,json.dumps(result.assessment,ensure_ascii=False),
-                     job_id,old_hash,profile_id,updated_at),
-                ).rowcount
+                if is_active_market:
+                    changed = conn.execute(
+                        """INSERT INTO job_scores(job_id,profile_id,algorithm_version,total_score,area_score,skills_score,
+                        seniority_score,education_score,location_score,preference_score,strong_matches,missing_skills,reason,assessment)
+                        SELECT %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
+                        WHERE EXISTS (SELECT 1 FROM jobs WHERE id=%s AND content_hash IS %s)
+                        AND EXISTS (SELECT 1 FROM user_profile WHERE id=%s AND updated_at IS %s)
+                        ON CONFLICT(job_id,profile_id) DO UPDATE SET algorithm_version=excluded.algorithm_version,
+                        total_score=excluded.total_score,area_score=excluded.area_score,skills_score=excluded.skills_score,
+                        seniority_score=excluded.seniority_score,education_score=excluded.education_score,
+                        location_score=excluded.location_score,preference_score=excluded.preference_score,
+                        strong_matches=excluded.strong_matches,missing_skills=excluded.missing_skills,
+                        reason=excluded.reason,assessment=excluded.assessment,computed_at=now()""",
+                        (job_id,profile_id,SCORING_VERSION,result.total,result.area,result.skills,result.seniority,
+                         result.education,result.location,result.preference,json.dumps(result.strong_matches),
+                         json.dumps(result.missing_skills),result.reason,json.dumps(result.assessment,ensure_ascii=False),
+                         job_id,old_hash,profile_id,updated_at),
+                    ).rowcount
+                else:
+                    changed = conn.execute(
+                        """INSERT INTO job_market_scores(job_id,profile_id,market_id,algorithm_version,total_score,area_score,skills_score,
+                        seniority_score,education_score,location_score,preference_score,strong_matches,missing_skills,reason,assessment)
+                        SELECT %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
+                        WHERE EXISTS (SELECT 1 FROM jobs WHERE id=%s AND content_hash IS %s)
+                        AND EXISTS (SELECT 1 FROM user_profile WHERE id=%s AND updated_at IS %s)
+                        ON CONFLICT(job_id,profile_id,market_id) DO UPDATE SET algorithm_version=excluded.algorithm_version,
+                        total_score=excluded.total_score,area_score=excluded.area_score,skills_score=excluded.skills_score,
+                        seniority_score=excluded.seniority_score,education_score=excluded.education_score,
+                        location_score=excluded.location_score,preference_score=excluded.preference_score,
+                        strong_matches=excluded.strong_matches,missing_skills=excluded.missing_skills,
+                        reason=excluded.reason,assessment=excluded.assessment,computed_at=now()""",
+                        (job_id,profile_id,pack.id,SCORING_VERSION,result.total,result.area,result.skills,result.seniority,
+                         result.education,result.location,result.preference,json.dumps(result.strong_matches),
+                         json.dumps(result.missing_skills),result.reason,json.dumps(result.assessment,ensure_ascii=False),
+                         job_id,old_hash,profile_id,updated_at),
+                    ).rowcount
                 count += changed
     return count
+
+
+def recompute_other_market_scores(profile_id: str, *, run_id: str | None = None) -> int:
+    """Keep secondary career markets scored with their own pack rules and weights."""
+    active_id = active_pack().id
+    return sum(
+        recompute_scores(profile_id, run_id=run_id, market_id=pack.id)
+        for pack in list_packs()
+        if pack.id != active_id
+    )
 
 
 def add_career_event(

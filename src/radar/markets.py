@@ -26,6 +26,8 @@ def pack_hash(pack) -> str:
     from dataclasses import asdict
 
     data = asdict(pack)
+    for key in ("queries", "market_queries", "national_queries", "regional_queries", "district_queries", "global_queries"):
+        data.pop(key, None)
     for skill in data["skills"].values():
         skill.pop("analysis_group")
     digest = hashlib.sha256(json.dumps([CLASSIFIER_VERSION, data], sort_keys=True,

@@ -36,12 +36,13 @@ def read() -> dict[str, Any]:
 
 def refresh_scores() -> list[str]:
     from radar.db.queries import get_profile
-    from radar.db.repository import recompute_scores
+    from radar.db.repository import recompute_other_market_scores, recompute_scores
 
     try:
         account = get_profile()
         if account:
             recompute_scores(account["id"])
+            recompute_other_market_scores(account["id"])
     except Exception:
         logging.getLogger(__name__).exception("CV saved; score refresh is pending")
         return ["Tu CV está guardado; el recálculo de las ofertas quedó pendiente."]

@@ -48,7 +48,7 @@ Frontend (`frontend/`):
 - Auto-refresh queries Computrabajo (native HTTP adapter), Bumeran, Empleos Perú, and Indeed/LinkedIn (through JobSpy) by default. Each portal runs isolated so one failure does not stop the refresh.
 - Districts shows compact labels `District · count` with collision handling and a selector listing every district/count; avoid overlapping circles and a permanent ranking panel.
 - Radar requires a selected district and offers 2, 5 and 10 km radii. Its district selector may open upward; the radius uses a compact select and the panel floats bottom-right. Salary uses optional From/To inputs without preset buttons.
-- Mi búsqueda (`ProcessesView.tsx`, ✓ in the rail) puts response-driven processes above a compact 20-row submission history from `ApplicationsView.tsx`. Company and role suffice for processes; job linkage is optional. “Me contactaron” opens a confirmation form. Row details hold the actions; a single page scroll adapts to the agent panel. Legacy endpoints keep their meaning. Never automate applying.
+- Mi búsqueda (`ProcessesView.tsx`, ✓ in the rail) puts response-driven processes above a compact 20-row submission history from `ApplicationsView.tsx`. Company and role suffice for processes; job linkage is optional. “Me contactaron” opens a confirmation form. Row details hold the actions; a single page scroll adapts to the agent panel. Legacy endpoints keep their meaning. Application automation is allowed when explicitly triggered, marking `applied` only after real portal confirmation.
 - Analysis replaces the map with a full-screen view, leaving room for the toolbar. It starts with the shared map scope; national, department, sector and title-rank filters affect Analysis only. Personal inbox actions do not change market counts. SQL is explicitly global. Análisis has no offer comparison tab; keep matching evidence available through the agent tools. Saved views store relative filters. Mi CV is reached from Settings (`/ajustes#perfil`), without a primary rail button, and edits factual trajectory data (`cv_master.json`). Historical target CVs remain hypothetical and must never be exported as real CVs. Do not create another target-selection mechanism.
 - Offers appear in a floating tray, resizable from the top handle, with internal scroll. Cards keep a compact height even with few offers. The tray also exposes compact icons to toggle favorites and hidden offers. Cards expose only favorite and archive actions; no application checkbox or p shortcut.
 - In the map and Analysis details, Nivel and Portal appear in the facts grid, not next to the area. The map card title remains a direct link to the original offer.
@@ -62,7 +62,7 @@ Frontend (`frontend/`):
 
 - Register new tools in their domain module with the decorator from `tools/registry.py`; if it writes, `write=True` (it appears as a confirmation card). Add it to the table in `docs/agent.md`, regenerate the skill (`radar skill export --out docs/skills`) and cover it in `tests/test_tools.py`.
 - Each chat tool costs tokens on every message: set `chat=False` for MCP-only tools, keep descriptions short, and put heavy rarely-used tools in a `TOOL_GROUPS` group.
-- Do not expose to the chat any tool that sends messages, applies to jobs or runs free-form SQL against writable data.
+- Do not expose free-form SQL against writable data to the chat; any tool that triggers job applications or external portal actions must declare `write=True` (explicit user confirmation).
 
 ## Change workflow
 
@@ -90,7 +90,7 @@ CI (`.github/workflows/ci.yml`) runs Python 3.11, 3.12 and 3.14 on Linux, the fr
 
 ## Limits and safety
 
-- Do not automate applications, messages or personal portal sessions.
+- Application automation is allowed when triggered by the user, subject to safety boundaries: never bypass CAPTCHAs or anti-bot challenges, never auto-submit unconfirmed sensitive fields (e.g. DNI) or credentials, never store portal secrets in the repo, and only mark `applied` after real portal confirmation.
 - Never delete historical offers or modify `jobs` to hide personal state; use the status/favorites tables and endpoints.
 - Keep coordinate inference approximate and never present it as an exact location.
 - Target CVs are hypothetical: never present or export them as a real CV. The real profile, target CVs and photo live outside the repo (`~/.local/share/radar/`); never version them.

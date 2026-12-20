@@ -1605,6 +1605,15 @@
   "planeamiento", "compras", "jefe de logistica", "mejora continua",
   "supervisor de operaciones", "mantenimiento industrial", "practicante industrial", "produccion industrial"
  ],
+ "regional_queries": [
+  "analista", "ingeniero industrial", "analista de costos", "control de gestion",
+  "analista de operaciones", "analista de datos", "analista de compras", "planeamiento",
+  "operaciones mineras", "mejora continua", "logistica", "supervisor de operaciones"
+ ],
+ "global_queries": [
+  "supply chain analyst", "operations analyst", "procurement analyst", "financial analyst",
+  "data analyst", "analista de operaciones", "analista de costos", "analista de compras"
+ ],
  "national_queries": [
   "supervisor de operaciones",
   "jefe de planta",

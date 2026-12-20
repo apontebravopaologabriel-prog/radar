@@ -16,7 +16,7 @@ from typing import Any
 from radar.capture_plan import CaptureMode, Checkpoint, district_location, prepare_steps
 from radar.careers import active_pack, load_pack
 from radar.db.queries import get_profile
-from radar.db.repository import recompute_scores
+from radar.db.repository import recompute_other_market_scores, recompute_scores
 from radar.geolocation import infer_location
 from radar.scheduled_capture import capture_lock
 from radar.sources.base import http_status
@@ -139,6 +139,7 @@ def _work(steps: list[dict[str, Any]]) -> None:
     if profile:
         try:
             recompute_scores(profile["id"])
+            recompute_other_market_scores(profile["id"])
         except Exception as exc:  # noqa: BLE001 - se informa, no se interrumpe
             with _lock:
                 _state["errors"].append(f"puntaje: {exc}"[:160])
@@ -190,7 +191,7 @@ def start_refresh(
                 entry = national.setdefault(key, {**step, "max_age_days": max_age_days, "market_ids": []})
                 entry["market_ids"].append(pack.id)
         steps = [*national.values(), *steps]
-        if not places or mode == 'districts':
+        if not places or mode in {'districts', 'regions', 'global'}:
             steps = prepare_steps(steps, packs, sources, mode, manual=True, limit=limit)
             for step in steps:
                 step.update(mode=mode, max_age_days=max_age_days)

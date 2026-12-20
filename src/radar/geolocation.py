@@ -25,6 +25,16 @@ class LocationPoint:
 LIMA_PLACES = json.loads((Path(__file__).parent / "places_lima.json").read_text(encoding="utf-8"))
 LIMA_DISTRICTS = {alias: (place["name"], place["latitude"], place["longitude"])
                   for place in LIMA_PLACES for alias in place["aliases"]}
+PERU_PROVINCES = json.loads((Path(__file__).parent / "places_peru.json").read_text(encoding="utf-8"))
+PERU_DEPARTMENTS = json.loads((Path(__file__).parent / "places_peru_departments.json").read_text(encoding="utf-8"))
+WORLD_COUNTRIES = json.loads((Path(__file__).parent / "places_countries.json").read_text(encoding="utf-8"))
+_COUNTRIES_BY_CODE = {item["code"]: item for item in WORLD_COUNTRIES}
+_PROVINCE_BY_KEY = {place["key"]: place for place in PERU_PROVINCES}
+_PROVINCE_BY_NAME = {place["name"]: place for place in PERU_PROVINCES}
+_PROVINCES_BY_DEPARTMENT: dict[str, list[dict]] = {}
+for _prov in PERU_PROVINCES:
+    _PROVINCES_BY_DEPARTMENT.setdefault(_prov["department"], []).append(_prov)
+_DEPARTMENT_CAPITAL = {place["department"]: place for place in PERU_PROVINCES if place.get("is_capital")}
 
 LIMA_CENTER = LocationPoint(-12.046, -77.043, "Lima", "city", 0.55, "city-centroid")
 
@@ -112,19 +122,105 @@ _DEPARTMENTS: tuple[tuple[str, float, float], ...] = (
 )
 
 
+# Outside the metro area, Lima shares the portal's Lima department slug. Use coastal hubs there.
+REGIONAL_SEARCHES = tuple(name for name, _, _ in _DEPARTMENTS) + (
+    'Lima-en-Huacho', 'Lima-en-Huaral', 'Lima-en-Canete', 'Lima-en-Barranca', 'Lima-en-Chancay',
+)
+
+
+_CITY_PROVINCE_OVERRIDES = {
+    "Chilca, Cañete": "canete",
+    "Puerto Maldonado": "tambopata",
+    "Tingo María": "leoncio prado",
+    "Quillabamba": "la convencion",
+}
+
+# Province names that collide with Lima districts or common Spanish words require department context.
+_AMBIGUOUS_PROVINCES = {
+    "asuncion", "bolivar", "callao", "castilla", "concepcion", "grau",
+    "la mar", "la union", "lima", "san marcos", "san martin", "san miguel",
+    "san pablo", "santa", "santa cruz", "sucre",
+}
+
+
+def _resolve_city_provinces() -> dict[str, dict]:
+    mapping: dict[str, dict] = {}
+    for label, _lat, _lon, department, aliases in _CITIES:
+        if label in _CITY_PROVINCE_OVERRIDES:
+            mapping[label] = _PROVINCE_BY_KEY[_CITY_PROVINCE_OVERRIDES[label]]
+            continue
+        candidates = _PROVINCES_BY_DEPARTMENT.get(department, ())
+        norm_label = normalize_text(label)
+        hit = next((p for p in candidates if p["key"] == norm_label), None)
+        if hit is None:
+            hit = next((p for p in candidates if norm_label in p["districts"]), None)
+        if hit is None:
+            for alias in aliases:
+                norm_alias = normalize_text(alias)
+                hit = next((p for p in candidates if p["key"] == norm_alias or norm_alias in p["districts"]), None)
+                if hit is not None:
+                    break
+        if hit is not None:
+            mapping[label] = hit
+    return mapping
+
+
+_CITY_PROVINCES = _resolve_city_provinces()
+_CITY_DEPARTMENTS = {label: department for label, _, _, department, _ in _CITIES}
+CALLAO_DISTRICTS = {"Callao", "Bellavista", "Carmen De La Legua Reynoso", "La Perla", "La Punta", "Mi Perú", "Ventanilla"}
+
+
+class _LookupIndex:
+    """Single-pass compiled alternation regex for fast longest-alias lookup."""
+
+    __slots__ = ("_points", "_regex", "patterns")
+
+    def __init__(self, entries: list[tuple[str, LocationPoint]]):
+        # Deduplicate longest-first; longest match wins across the string.
+        ordered: dict[str, LocationPoint] = {}
+        for key, point in sorted(entries, key=lambda item: -len(item[0])):
+            ordered.setdefault(key, point)
+        self._points = ordered
+        self._regex = (
+            re.compile(r"(?<!\w)(?:" + "|".join(re.escape(k) for k in ordered) + r")(?!\w)")
+            if ordered
+            else None
+        )
+        self.patterns = ordered
+
+    def search(self, normalized: str, *, skip_key: str | None = None) -> LocationPoint | None:
+        if self._regex is None:
+            return None
+        best_key: str | None = None
+        for match in self._regex.finditer(normalized):
+            key = match.group(0)
+            if skip_key is not None and key == skip_key:
+                continue
+            if best_key is None or len(key) > len(best_key):
+                best_key = key
+        return self._points[best_key] if best_key is not None else None
+
+
 def _build_index() -> tuple[
-    list[tuple[re.Pattern[str], LocationPoint]],
-    list[tuple[re.Pattern[str], LocationPoint]],
+    _LookupIndex,
+    _LookupIndex,
+    _LookupIndex,
+    _LookupIndex,
+    dict[str, _LookupIndex],
+    dict[str, tuple[_LookupIndex, _LookupIndex]],
     list[tuple[re.Pattern[str], LocationPoint]],
 ]:
     def pattern(key: str) -> re.Pattern[str]:
         return re.compile(rf"(?<!\w){re.escape(normalize_text(key))}(?!\w)")
 
     cities: list[tuple[str, LocationPoint]] = []
-    for label, lat, lon, _department, aliases in _CITIES:
+    cities_by_dep: dict[str, list[tuple[str, LocationPoint]]] = {}
+    for label, lat, lon, department, aliases in _CITIES:
         point = LocationPoint(lat, lon, label, "city", 0.6, "city-centroid")
         for key in (label, *aliases):
-            cities.append((normalize_text(key), point))
+            norm_key = normalize_text(key)
+            cities.append((norm_key, point))
+            cities_by_dep.setdefault(department, []).append((norm_key, point))
     districts = [
         (normalize_text(district), LocationPoint(lat, lon, label, "district", 0.72, "district-centroid",
                                next(p["id"] for p in LIMA_PLACES if p["name"] == label)))
@@ -134,17 +230,41 @@ def _build_index() -> tuple[
         (normalize_text(name), LocationPoint(lat, lon, name, "department", 0.35, "department-capital"))
         for name, lat, lon in _DEPARTMENTS
     ]
+    provinces: list[tuple[str, LocationPoint]] = []
+    by_dep_provs: dict[str, list[tuple[str, LocationPoint]]] = {}
+    by_dep_dists: dict[str, list[tuple[str, LocationPoint]]] = {}
+    for place in PERU_PROVINCES:
+        point = LocationPoint(place["latitude"], place["longitude"], place["name"], "province", 0.55, "province-centroid")
+        key = place["key"]
+        if key not in _AMBIGUOUS_PROVINCES:
+            provinces.append((key, point))
+        by_dep_provs.setdefault(place["department"], []).append((key, point))
+        if place["key"] not in {"lima", "callao"}:
+            dep_dists = by_dep_dists.setdefault(place["department"], [])
+            for dist in place["districts"]:
+                if dist != key and len(dist) >= 4:
+                    dep_dists.append((dist, point))
     by_length = lambda item: -len(item[0])
+    # Put provinces before districts in the per-department index so e.g. "Yauli, Junín"
+    # maps to province Yauli rather than Jauja's district named Yauli.
+    dep_combined = {
+        dep: (_LookupIndex(by_dep_provs.get(dep, [])), _LookupIndex(by_dep_dists.get(dep, [])))
+        for dep in set(by_dep_provs) | set(by_dep_dists)
+    }
     return (
-        [(pattern(k), p) for k, p in sorted(cities, key=by_length)],
+        _LookupIndex(cities),
+        _LookupIndex(districts),
+        _LookupIndex(departments),
+        _LookupIndex(provinces),
+        {dep: _LookupIndex(entries) for dep, entries in cities_by_dep.items()},
+        dep_combined,
         [(pattern(k), p) for k, p in sorted(districts, key=by_length)],
-        [(pattern(k), p) for k, p in sorted(departments, key=by_length)],
     )
 
 
-_CITY_INDEX, _DISTRICT_INDEX, _DEPARTMENT_INDEX = _build_index()
+_CITY_INDEX, _DISTRICT_INDEX, _DEPARTMENT_INDEX, _PROVINCE_INDEX, _DEP_CITY_INDEX, _DEP_SUBPLACE_INDEX, _DISTRICT_PATTERNS = _build_index()
 _DESC_LOCATION_CLAUSE = re.compile(
-    r"(?:lugar\s+de\s+trabajo|sede(?:\s+de\s+trabajo)?|ubicaci[oó]n|distrito|planta\s+en|almac[eé]n\s+en|oficinas?\s+en|laborar\s+en)\s*[:\-*]?\s*([^\n.;]{3,55})",
+    r"(?:lugar\s+de\s+trabajo|sede(?:\s+de\s+trabajo)?|ubicaci[oó]n|distrito|provincia|planta\s+en|almac[eé]n\s+en|oficinas?\s+en|laborar\s+en)\s*[:\-*]?\s*([^\n.;]{3,55})",
     re.IGNORECASE,
 )
 
@@ -153,7 +273,7 @@ def mentioned_district_spans(text: str) -> list[tuple[int, int, str]]:
     """Catalog district mentions as spans in normalized text, longest aliases first."""
     normalized = normalize_text(text)
     matches: list[tuple[int, int, str]] = []
-    for pattern, point in _DISTRICT_INDEX:
+    for pattern, point in _DISTRICT_PATTERNS:
         for match in pattern.finditer(normalized):
             start, end = match.span()
             if any(start < right and end > left for left, right, _ in matches):
@@ -174,31 +294,96 @@ def place_catalog() -> dict[str, list[dict[str, object]]]:
     }
 
 
+def _point_department(point: LocationPoint | None) -> str | None:
+    if point is None:
+        return None
+    if point.precision == "district":
+        return "Callao" if point.label in CALLAO_DISTRICTS else "Lima"
+    if point.precision == "province":
+        prov = _PROVINCE_BY_NAME.get(point.label)
+        return prov["department"] if prov else None
+    return _CITY_DEPARTMENTS.get(point.label, point.label)
+
+
+def _point_province(point: LocationPoint | None) -> dict | None:
+    if point is None:
+        return None
+    if point.precision == "district":
+        return _PROVINCE_BY_KEY["callao" if point.label in CALLAO_DISTRICTS else "lima"]
+    if point.precision == "province":
+        return _PROVINCE_BY_NAME.get(point.label)
+    if point.precision == "city":
+        return _PROVINCE_BY_KEY["lima"] if point.label == "Lima" else _CITY_PROVINCES.get(point.label)
+    if point.precision == "department":
+        return _DEPARTMENT_CAPITAL.get(point.label)
+    return None
+
+
+def _resolve_in_department(normalized: str, department: str) -> LocationPoint | None:
+    dep_norm = normalize_text(department)
+    # Prefer specific sub-cities/aliases/provinces/districts over the homonymous department name
+    # (e.g. "Ilo, Moquegua" -> Ilo, "Yanahuara, Arequipa" -> Arequipa city, "Espinar, Cusco" -> Espinar).
+    dep_cities = _DEP_CITY_INDEX.get(department)
+    if dep_cities is not None:
+        hit = dep_cities.search(normalized, skip_key=dep_norm)
+        if hit is not None:
+            return hit
+    dep_subplaces = _DEP_SUBPLACE_INDEX.get(department)
+    if dep_subplaces is not None:
+        prov_idx, dist_idx = dep_subplaces
+        hit = prov_idx.search(normalized, skip_key=dep_norm)
+        if hit is not None:
+            return hit
+        hit = dist_idx.search(normalized, skip_key=dep_norm)
+        if hit is not None:
+            return hit
+    if dep_cities is not None:
+        return dep_cities.search(normalized)
+    return None
+
+
+def _mentioned_department(normalized: str) -> LocationPoint | None:
+    cleaned = re.sub(r"\bsan martin de porres\b", "", normalized)
+    return _DEPARTMENT_INDEX.search(cleaned)
+
+
 @lru_cache(maxsize=8192)
 def _resolve(normalized: str) -> LocationPoint | None:
     if re.search(r"\bchilca\b", normalized):
-        if re.search(r"\b(?:lima|canete)\b", normalized):
+        if re.search(r"\b(?:lima|lim|canete)\b", normalized):
             return LocationPoint(-12.519, -76.737, "Chilca, Cañete", "city", 0.6, "city-centroid")
         if re.search(r"\b(?:junin|huancayo)\b", normalized):
             return _resolve('huancayo')
         return None
-    # 1) Ciudades fuera de Lima Metropolitana, por palabra completa: "Miraflores, Arequipa" es
-    #    Arequipa, no el distrito limeño.
-    for regex, point in _CITY_INDEX:
-        if regex.search(normalized):
-            return point
-    if re.fullmatch(r"(?:lima cercado|distrito de lima)(?:,? (?:lima|peru))?", normalized):
-        return _resolve('cercado de lima')
     if re.fullmatch(r"san martin(?:,? peru)?", normalized):
         return LocationPoint(-6.034, -76.972, "San Martín", "department", 0.35, "department-capital")
+    # If an explicit non-Lima department is present, resolve cities/provinces/districts in that
+    # department before Lima districts so e.g. "Independencia, Áncash" stays in Huaraz, not Lima.
+    dep_point = _mentioned_department(normalized)
+    if dep_point is not None:
+        in_dep = _resolve_in_department(normalized, dep_point.label)
+        if in_dep is not None:
+            return in_dep
+        return dep_point
+    # 1) Ciudades fuera de Lima Metropolitana, por palabra completa: "Miraflores, Arequipa" es
+    #    Arequipa, no el distrito limeño.
+    hit = _CITY_INDEX.search(normalized)
+    if hit is not None:
+        return hit
+    if re.fullmatch(r"(?:lima cercado|distrito de lima)(?:,? (?:lima|peru))?", normalized):
+        return _resolve('cercado de lima')
     # 2) Distritos de Lima y Callao, también por palabra completa ("estrategica" no es "Ate").
-    for regex, point in _DISTRICT_INDEX:
-        if regex.search(normalized):
-            return point
-    # 3) Solo el departamento: se ubica en su capital con precisión "department".
-    for regex, point in _DEPARTMENT_INDEX:
-        if regex.search(normalized):
-            return point
+    hit = _DISTRICT_INDEX.search(normalized)
+    if hit is not None:
+        return hit
+    # 3) Provincias del Perú sin colisión con distritos limeños ni palabras comunes.
+    hit = _PROVINCE_INDEX.search(normalized)
+    if hit is not None:
+        return hit
+    # 4) Solo el departamento: se ubica en su capital con precisión "department".
+    hit = _DEPARTMENT_INDEX.search(normalized)
+    if hit is not None:
+        return hit
     if re.search(r"(?<!\w)lima(?!\w)", normalized):
         return LIMA_CENTER
     return None  # "Perú" a secas no ubica la oferta en ningún punto
@@ -206,7 +391,7 @@ def _resolve(normalized: str) -> LocationPoint | None:
 
 @lru_cache(maxsize=4096)
 def infer_location(location: str | None) -> LocationPoint | None:
-    """Resuelve una ubicación del Perú a distrito (Lima/Callao), ciudad o departamento."""
+    """Resuelve una ubicación del Perú a distrito (Lima/Callao), ciudad, provincia o departamento."""
     normalized = normalize_text(location)
     return _resolve(normalized) if normalized else None
 
@@ -217,8 +402,17 @@ def infer_job_location(
     title: str | None = None,
     description: str | None = None,
 ) -> LocationPoint | None:
-    """Resuelve la ubicación de una oferta; si el campo `location` es genérico ('Lima'), busca el distrito en título/descripción."""
+    """Resuelve la ubicación de una oferta; si el campo `location` es genérico ('Lima' o solo departamento), busca detalle en título/descripción."""
     base = infer_location(location)
+    if base is not None and base.precision == "department":
+        for text in (title, *(m.group(1) for m in _DESC_LOCATION_CLAUSE.finditer(description or ""))):
+            norm = normalize_text(text)
+            if not norm:
+                continue
+            refined = _resolve_in_department(norm, base.label)
+            if refined is not None:
+                return refined
+        return base
     if base is not None and (base.precision == "district" or base.label != "Lima"):
         return base
     if title:
@@ -236,30 +430,110 @@ def infer_job_location(
 @lru_cache(maxsize=4096)
 def in_lima_metro(location, title=None, description=None):
     point = infer_job_location(location, title, description)
-    return bool(point and (point.place_id or point.label == "Lima"))
-
-
-_CITY_DEPARTMENTS = {label: department for label, _, _, department, _ in _CITIES}
-CALLAO_DISTRICTS = {"Callao", "Bellavista", "Carmen De La Legua Reynoso", "La Perla", "La Punta", "Mi Perú", "Ventanilla"}
+    return bool(point and (point.precision == "district" or point.label == "Lima"))
 
 
 @lru_cache(maxsize=4096)
 def job_department(location: str | None, title: str | None, description: str | None) -> str | None:
-    point = infer_job_location(location, title, description)
-    if point is None:
+    return _point_department(infer_job_location(location, title, description))
+
+
+@lru_cache(maxsize=4096)
+def infer_job_province(location: str | None, title: str | None = None, description: str | None = None) -> dict | None:
+    return _point_province(infer_job_location(location, title, description))
+
+
+def province_key(value: str | None) -> str | None:
+    norm = normalize_text(value)
+    if not norm:
         return None
-    if point.precision == "district":
-        return "Callao" if point.label in CALLAO_DISTRICTS else "Lima"
-    return _CITY_DEPARTMENTS.get(point.label, point.label)
+    if norm in _PROVINCE_BY_KEY:
+        return norm
+    point = _resolve(norm)
+    prov = _point_province(point)
+    return prov["key"] if prov else None
+
+
+def _build_country_index() -> _LookupIndex:
+    entries: list[tuple[str, LocationPoint]] = []
+    # Skip 2-letter tokens that collide with common Spanish/English words ("in", "de", "la", "es", "no", "do", "us", etc.)
+    skip_short = {"in", "de", "la", "es", "no", "do", "al", "am", "as", "at", "be", "by", "en", "et", "id", "ir", "is", "it", "me", "my", "na", "ni", "om", "pa", "pe", "re", "se", "si", "so", "to", "us", "ve"}
+    for item in WORLD_COUNTRIES:
+        point = LocationPoint(item["latitude"], item["longitude"], item["code"], "country", 0.4, "country-centroid")
+        for alias in item.get("aliases", []):
+            if len(alias) <= 2 and alias in skip_short:
+                continue
+            entries.append((alias, point))
+    return _LookupIndex(entries)
+
+
+_COUNTRY_INDEX = _build_country_index()
+_GLOBAL_LOCATION_RE = re.compile(
+    r"\b(?:worldwide|anywhere|global|remote only|latam|latin america|latinoamerica|americas|europe|emea|apac|international)\b"
+)
+
+
+def country_name(code: str | None) -> str | None:
+    if not code:
+        return None
+    upper = code.strip().upper()
+    if upper == "WW":
+        return "Global (sin país)"
+    item = _COUNTRIES_BY_CODE.get(upper)
+    return item["name"] if item else upper
+
+
+@lru_cache(maxsize=4096)
+def infer_country_code(location: str | None, fallback: str = "PE") -> str:
+    """Resolve an ISO-2 country code (or 'WW' for multi-region/worldwide remote listings)."""
+    norm = normalize_text(location)
+    if not norm:
+        return fallback
+    # Multi-country strings like "USA, Canada, Europe, LATAM" map to Global ('WW').
+    if _GLOBAL_LOCATION_RE.search(norm) and ("," in (location or "") or "/" in (location or "") or not _COUNTRY_INDEX.search(norm)):
+        return "WW"
+    hit = _COUNTRY_INDEX.search(norm)
+    if hit is not None:
+        return hit.label
+    if _GLOBAL_LOCATION_RE.search(norm):
+        return "WW"
+    if fallback == "PE" or _resolve(norm) is not None:
+        return "PE" if _resolve(norm) is not None else fallback
+    return fallback
 
 
 def with_location(job: dict) -> dict:
     """Decorate a listing with the same approximate point used by map and analysis."""
+    cc = (job.get("country") or "PE").strip().upper() or "PE"
+    if cc != "PE":
+        meta = _COUNTRIES_BY_CODE.get(cc)
+        return {**job,
+                "country_code": cc,
+                "country_name": country_name(cc),
+                "latitude": meta["latitude"] if meta else None,
+                "longitude": meta["longitude"] if meta else None,
+                "district": None,
+                "province": None,
+                "province_key": None,
+                "department": None,
+                "department_key": None,
+                "place_id": None,
+                "location_precision": "country" if meta else "unknown",
+                "location_confidence": 0.4 if meta else 0,
+                "geocoding_source": "country-centroid" if meta else None}
     point = infer_job_location(job.get("location"), job.get("title"), job.get("description"))
+    prov = _point_province(point)
+    dep = _point_department(point)
     return {**job,
+            "country_code": "PE",
+            "country_name": "Perú",
             "latitude": point.latitude if point else None,
             "longitude": point.longitude if point else None,
             "district": point.label if point and point.precision == "district" else None,
+            "province": prov["name"] if prov else None,
+            "province_key": prov["key"] if prov else None,
+            "department": dep,
+            "department_key": normalize_text(dep) if dep else None,
             "place_id": point.place_id if point else None,
             "location_precision": point.precision if point else "unknown",
             "location_confidence": point.confidence if point else 0,

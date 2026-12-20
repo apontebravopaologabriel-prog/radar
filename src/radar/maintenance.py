@@ -9,7 +9,7 @@ from typing import Any
 from radar.careers import active_pack, list_packs
 from radar.classify import classify
 from radar.db.database import connection
-from radar.db.repository import _write_areas, recompute_scores
+from radar.db.repository import _write_areas, recompute_other_market_scores, recompute_scores
 from radar.domain.models import RawJob
 from radar.settings import get_setting, set_setting
 from radar.taxonomy import infer_relevance
@@ -120,5 +120,6 @@ def reclassify_jobs() -> dict[str, Any]:
     set_setting(RULES_KEY, rules_fingerprint(pack))
     if profile:
         recompute_scores(str(profile[0]))
+        recompute_other_market_scores(str(profile[0]))
     return {"reclassified": changed, "unchanged": len(rows) - changed - skipped,
             "skipped_changed_content": skipped, "market_projections": projections, "backup": backup["backup"]}

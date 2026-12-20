@@ -19,7 +19,7 @@ from radar.careers import (
     load_pack,
 )
 from radar.db.queries import get_profile
-from radar.db.repository import recompute_scores
+from radar.db.repository import recompute_other_market_scores, recompute_scores
 from radar.feed import (
     default_place,
     nearby,
@@ -214,7 +214,7 @@ def create_custom_career(payload: CustomCareer) -> dict[str, Any]:
 
 
 class RefreshRequest(BaseModel):
-    mode: Literal['regular', 'incremental', 'districts', 'deep'] = 'regular'
+    mode: Literal['regular', 'incremental', 'districts', 'regions', 'global', 'deep'] = 'regular'
     market_ids: list[str] = Field(default_factory=list, max_length=4)
     places: list[str] = Field(default_factory=list, max_length=3)
     limit: int = Field(default=50, ge=1, le=50)
@@ -314,6 +314,7 @@ def set_weights(payload: WeightsUpdate) -> dict[str, Any]:
     profile = get_profile()
     if profile:
         recompute_scores(profile["id"])
+        recompute_other_market_scores(profile["id"])
     return _career_payload()
 
 

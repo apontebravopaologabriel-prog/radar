@@ -196,12 +196,13 @@ def _update_cv(section: str, action: str, item: dict[str, Any] | None, match: st
                 "backup": backup, "next": hint}
     if section in {"education", "experience"}:
         from radar.db.queries import get_profile
-        from radar.db.repository import recompute_scores
+        from radar.db.repository import recompute_other_market_scores, recompute_scores
 
         try:
             account = get_profile()
             if account:
                 response["scores_refreshed"] = recompute_scores(account["id"])
+                recompute_other_market_scores(account["id"])
         except Exception:
             logging.getLogger(__name__).exception("CV saved but score refresh failed")
             response["score_refresh_warning"] = "El CV se guardó; no se pudieron recalcular los puntajes. Los anteriores quedan desactualizados."

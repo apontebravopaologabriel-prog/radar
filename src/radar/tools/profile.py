@@ -442,3 +442,28 @@ def import_job_url(
         favorite=favorite,
         application_status=application_status or None,
     )
+
+
+@tool(chat=False)
+def list_apply_attempts(job_id: str | None = None, limit: int = 20) -> dict:
+    """Lista los últimos intentos de auto-postulación (enviados, en revisión, ATS externo o cerrados)."""
+    from radar.apply_runner import apply_manager
+    from radar.apply_runner import list_apply_attempts as _list_attempts
+
+    return {
+        "status": apply_manager.get_status(),
+        "attempts": _list_attempts(job_id=job_id, limit=limit),
+    }
+
+
+@tool(write=True, chat=False)
+def start_auto_apply(
+    job_ids: list[str] | None = None,
+    portal: str | None = None,
+    limit: int = 5,
+    submit: bool = True,
+) -> dict:
+    """Lanza una corrida secuencial de auto-postulación vía worker-assistant sobre ofertas o favoritos listos."""
+    from radar.apply_runner import apply_manager
+
+    return apply_manager.start_run(job_ids=job_ids, portal=portal, limit=limit, submit=submit)

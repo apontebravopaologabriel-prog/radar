@@ -28,7 +28,7 @@ export type Filters = {
   relevance_tier?: string;
 };
 
-export type MapMode = "jobs" | "heatmap" | "radar" | "analysis" | "applications";
+export type MapMode = "jobs" | "heatmap" | "departments" | "world" | "radar" | "analysis" | "applications";
 
 export type DistrictSummary = {
   key: string;
@@ -36,6 +36,22 @@ export type DistrictSummary = {
   count: number;
   latitude: number;
   longitude: number;
+};
+
+export type DepartmentSummary = {
+  key: string;
+  department: string;
+  count: number;
+  latitude: number;
+  longitude: number;
+};
+
+export type CountrySummary = {
+  code: string;
+  country: string;
+  count: number;
+  latitude: number | null;
+  longitude: number | null;
 };
 
 export type AnalyticsQueryResult = {

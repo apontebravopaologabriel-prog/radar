@@ -42,6 +42,7 @@ def list_jobs(
     relevance_tier: str | None = None,
     market_id: str | None = None,
     geo_scope: str | None = None,
+    country: str | None = None,
     profile_mode: str = "market",
     sector: str | None = None,
     exclude_sectors: list[str] | None = None,
@@ -96,7 +97,7 @@ def list_jobs(
         limit = None
         if contract_type not in {"sin_temporal", "temporal", "renovable", "indeterminado"}:
             raise ValueError("Tipo de contrato inválido")
-    if geo_scope not in {None, "", "lima_callao"}:
+    if geo_scope not in {None, "", "lima_callao", "peru", "world"}:
         raise ValueError("Ámbito geográfico inválido")
     excluded_companies: list[dict[str, Any]] = []
     if not market_sample:
@@ -105,7 +106,7 @@ def list_jobs(
         excluded_companies = list_excluded_companies()
         if excluded_companies:
             limit = None
-    if geo_scope:
+    if geo_scope == "lima_callao":
         limit = None
     if market_id:
         from radar.markets import backfill_market
@@ -164,6 +165,11 @@ def list_jobs(
         clauses.append("(j.title LIKE %s OR c.name LIKE %s OR j.description_clean LIKE %s OR j.location LIKE %s)")
         search_value = f"%{search}%"
         params.extend([search_value] * 4)
+    if geo_scope in {"lima_callao", "peru"}:
+        clauses.append("j.country = 'PE'")
+    if country:
+        clauses.append("upper(j.country) = %s")
+        params.append(country.strip().upper())
     if work_mode:
         clauses.append("j.work_mode = %s")
         params.append(work_mode)
@@ -231,7 +237,7 @@ def list_jobs(
         j.hours_per_week, j.schedule_text, j.application_status, j.application_checked_at,
         COALESCE(jus.status, 'visible') AS user_status, jus.reason AS user_reason,
         EXISTS (SELECT 1 FROM job_user_favorites juf WHERE juf.job_id=j.id) AS is_favorite,
-        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period, j.employment_type, j.analysis_facts
+        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period, j.country, j.employment_type, j.analysis_facts
         FROM jobs j {market_join} LEFT JOIN companies c ON c.id=j.company_id
         LEFT JOIN job_user_status jus ON jus.job_id=j.id
         WHERE {" AND ".join(clauses)} ORDER BY j.published_at DESC NULLS LAST, j.detected_at DESC{limit_clause}"""
@@ -336,25 +342,36 @@ def list_jobs(
 
 
 def current_scores(ids: list[str], market_id: str | None = None, *, details: bool = True) -> dict:
-    """Read only scores for this reference market, current profile and offer revision."""
+    """Read only scores for this market, current profile and offer revision."""
     from radar.careers import active_pack
     from radar.scoring import current_profile_fingerprint
 
-    if not ids or (market_id and market_id != active_pack().id):
+    if not ids:
         return {}
     profile = get_profile()
     if not profile:
         return {}
+    active_id = active_pack().id
+    target = market_id or active_id
     extra = ', js.strong_matches, js.missing_skills, js.reason, js.assessment' if details else ''
-    revision = current_profile_fingerprint()
+    revision = current_profile_fingerprint(target)
     with connection() as conn:
-        rows = conn.execute(
-            f"""SELECT js.job_id, js.total_score{extra} FROM job_scores js JOIN jobs j ON j.id=js.job_id
-            WHERE js.profile_id=%s AND j.is_active=1 AND js.job_id IN (SELECT value FROM json_each(%s))
-              AND json_extract(js.assessment,'$.profile_hash')=%s
-              AND json_extract(js.assessment,'$.content_hash') IS j.content_hash""",
-            (profile['id'], json.dumps(ids), revision),
-        ).fetchall()
+        if target == active_id:
+            rows = conn.execute(
+                f"""SELECT js.job_id, js.total_score{extra} FROM job_scores js JOIN jobs j ON j.id=js.job_id
+                WHERE js.profile_id=%s AND j.is_active=1 AND js.job_id IN (SELECT value FROM json_each(%s))
+                  AND json_extract(js.assessment,'$.profile_hash')=%s
+                  AND json_extract(js.assessment,'$.content_hash') IS j.content_hash""",
+                (profile['id'], json.dumps(ids), revision),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                f"""SELECT js.job_id, js.total_score{extra} FROM job_market_scores js JOIN jobs j ON j.id=js.job_id
+                WHERE js.profile_id=%s AND js.market_id=%s AND j.is_active=1 AND js.job_id IN (SELECT value FROM json_each(%s))
+                  AND json_extract(js.assessment,'$.profile_hash')=%s
+                  AND json_extract(js.assessment,'$.content_hash') IS j.content_hash""",
+                (profile['id'], target, json.dumps(ids), revision),
+            ).fetchall()
     return {str(row[0]): row[1:] for row in rows if row[1] is not None}
 
 
@@ -378,7 +395,7 @@ def list_hidden_jobs() -> list[dict[str, Any]]:
         j.hours_per_week, j.schedule_text, j.application_status, j.application_checked_at,
         jus.status AS user_status, jus.reason AS user_reason,
         EXISTS (SELECT 1 FROM job_user_favorites f WHERE f.job_id=j.id) AS is_favorite,
-        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period
+        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period, j.country
         FROM jobs j
         LEFT JOIN companies c ON c.id=j.company_id
         LEFT JOIN job_areas ja ON ja.job_id=j.id AND ja.is_primary=1
@@ -415,7 +432,7 @@ _USER_LIST_SQL = """SELECT j.id, j.title, c.name AS company, j.location, j.senio
         j.hours_per_week, j.schedule_text, j.application_status, j.application_checked_at,
         COALESCE(jus.status, 'visible') AS user_status, jus.reason AS user_reason,
         EXISTS (SELECT 1 FROM job_user_favorites f WHERE f.job_id=j.id) AS is_favorite,
-        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period{extra}
+        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period, j.country{extra}
         FROM jobs j
         {join}
         LEFT JOIN companies c ON c.id=j.company_id
@@ -917,6 +934,7 @@ def _row_to_dict(row: tuple[Any, ...]) -> dict[str, Any]:
         "is_favorite",
         "user_application",
         "salary_period",
+        "country",
     )
     result = dict(zip(keys, row, strict=True))
     result["id"] = str(result["id"])

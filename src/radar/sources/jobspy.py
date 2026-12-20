@@ -85,13 +85,23 @@ def _work_mode(value: Any, fallback: str | None = None) -> str | None:
     return fallback
 
 
+_INDEED_COUNTRIES = {
+    "PE": "Peru", "US": "USA", "MX": "Mexico", "CO": "Colombia", "CL": "Chile",
+    "ES": "Spain", "AR": "Argentina", "CA": "Canada", "GB": "UK", "DE": "Germany", "BR": "Brazil",
+}
+
+
 class JobSpySource:
     defer_details = False
     name = "JobSpy/Indeed"
 
-    def __init__(self, sites: list[str] | None = None):
+    def __init__(self, sites: list[str] | None = None, country: str = "PE", *, remote_only: bool = False):
         configured = os.getenv("RADAR_JOBSPY_SITES", "indeed,linkedin")
         self.sites = sites or [item.strip() for item in configured.split(",") if item.strip()]
+        code = (country or "PE").strip().upper()
+        self.country_code = code if code in _INDEED_COUNTRIES else "PE"
+        self.country_indeed = _INDEED_COUNTRIES[self.country_code]
+        self.remote_only = remote_only
 
     def _active_sites(self) -> list[str]:
         if "linkedin" in self.sites and linkedin_blocked():
@@ -109,7 +119,7 @@ class JobSpySource:
             from jobspy import scrape_jobs
         except ImportError as exc:
             raise RuntimeError("Instala python-jobspy para habilitar el adaptador JobSpy") from exc
-        place = location or "Lima"
+        place = (location or "") if self.remote_only else (location or "Lima")
         watcher = _RateLimitWatcher()
         logging.getLogger("jobspy").addHandler(watcher)
         try:
@@ -149,7 +159,7 @@ class JobSpySource:
             "search_term": query,
             "location": place,
             "results_wanted": limit,
-            "country_indeed": "Peru",
+            "country_indeed": self.country_indeed,
             "description_format": "markdown",
             # LinkedIn details are fetched in a second, capped phase below; asking
             # JobSpy for every card is what triggers the 429 burst.
@@ -159,7 +169,9 @@ class JobSpySource:
         # Sin hours_old, Indeed devuelve sobre todo reposteos viejos que el filtro de
         # frescura descarta tras gastar la cuota (medido: 2/10 útiles frente a 10/10).
         # Nunca combinarlo con job_type/is_remote/easy_apply: JobSpy los declara excluyentes.
-        if hours_old:
+        if self.remote_only:
+            kwargs["is_remote"] = True
+        elif hours_old:
             kwargs["hours_old"] = int(hours_old)
         if offset:
             kwargs["offset"] = int(offset)
@@ -274,14 +286,18 @@ class JobSpySource:
             "glassdoor": "JobSpy/Glassdoor",
         }
         source_name = source_map.get(site, self.name)
+        location_text = (
+            self._clean(row.get("location"))
+            or ", ".join(filter(None, (self._clean(row.get("city")), self._clean(row.get("state")))))
+        )
         return RawJob(
             source=source_name,
             title=str(self._clean(row.get("title")) or "Sin título"),
             company=self._clean(row.get("company")),
             url=str(self._clean(row.get("job_url")) or self._clean(row.get("job_url_direct")) or ""),
             external_id=self._clean(row.get("id")) or self._clean(row.get("job_id")),
-            location=self._clean(row.get("location"))
-            or ", ".join(filter(None, (self._clean(row.get("city")), self._clean(row.get("state"))))),
+            location=location_text,
+            country=self.country_code,
             description=self._clean(row.get("description")),
             published_at=published,
             salary_min=self._clean(row.get("min_amount")),
@@ -289,7 +305,7 @@ class JobSpySource:
             salary_currency=self._clean(row.get("currency")),
             salary_period=self._clean(row.get("interval")),
             employment_type=_norm_job_type(self._clean(row.get("job_type"))),
-            work_mode=_work_mode(row.get("work_from_home_type"), "remote" if is_remote else "unknown"),
+            work_mode=_work_mode(row.get("work_from_home_type"), "remote" if (is_remote or self.remote_only) else "unknown"),
             raw_payload={key: self._clean(value) for key, value in row.items()},
         )
 

@@ -18,7 +18,7 @@ from radar.careers import CareerPackError, load_pack
 from radar.db.database import connection
 from radar.db.queries import list_jobs
 from radar.freshness import PERU_UTC_OFFSET_HOURS, visible_date_bounds
-from radar.geolocation import infer_location, job_department, with_location
+from radar.geolocation import infer_location, job_department, province_key, with_location
 from radar.market_study import MarketAudit, Study, audit_sample, compare_paths
 from radar.normalize import normalize_text
 from radar.requirements import education_paths, required_degree
@@ -134,7 +134,8 @@ def _experience_years_label(months) -> str:
 
 class AnalysisScope(BaseModel):
     market_id: str = "industrial_engineering"
-    geo_scope: Literal["lima_callao"] | None = None
+    geo_scope: Literal["lima_callao", "peru", "world"] | None = None
+    country: str | None = None
     profile_mode: Literal["market", "saved"] = "market"
     max_age_days: int = Field(default=7, ge=1, le=365)
     search: str | None = None
@@ -152,6 +153,7 @@ class AnalysisScope(BaseModel):
     min_salary: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     max_salary: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     district: str | None = None
+    province: str | None = None
     latitude: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
     longitude: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
     radius_km: float | None = Field(default=None, gt=0, le=100, allow_inf_nan=False)
@@ -168,8 +170,8 @@ class AnalysisScope(BaseModel):
         geo = (self.latitude, self.longitude, self.radius_km)
         if any(v is not None for v in geo) and not all(v is not None for v in geo):
             raise ValueError("El radio necesita latitud y longitud")
-        if self.district and self.radius_km is not None:
-            raise ValueError("Elige distrito o radio")
+        if sum(bool(v) for v in (self.district, self.province, self.radius_km is not None)) > 1:
+            raise ValueError("Elige distrito, provincia o radio")
         return self
 
 
@@ -249,7 +251,7 @@ def _distance(latitude: float, longitude: float, job: dict) -> float:
 
 
 def scoped_jobs(scope: AnalysisScope) -> list[dict[str, Any]]:
-    filters = scope.model_dump(exclude={"district", "latitude", "longitude", "radius_km", "empty", "department", "role"})
+    filters = scope.model_dump(exclude={"district", "province", "latitude", "longitude", "radius_km", "empty", "department", "role"})
     try:
         rows = list_jobs(limit=None, market_sample=True, strict_salary_period=True, **filters)
     except (CareerPackError, ValueError) as exc:
@@ -259,16 +261,21 @@ def scoped_jobs(scope: AnalysisScope) -> list[dict[str, Any]]:
     target = infer_location(scope.district) if scope.district else None
     if scope.district and (not target or target.precision != "district"):
         return []
+    target_province = province_key(scope.province) if scope.province else None
+    if scope.province and not target_province:
+        return []
     result = []
     for row in rows:
         job = with_location(row)
-        job["department"] = job_department(job["location"], job["title"], job["description"]) or _UNKNOWN_DEPARTMENT
+        job["department"] = job.get("department") or job_department(job["location"], job["title"], job["description"]) or _UNKNOWN_DEPARTMENT
         job["role"] = title_role(job["title"])
         if scope.department and job["department"] != scope.department:
             continue
         if scope.role and job["role"] != scope.role:
             continue
         if target and job["district"] != target.label:
+            continue
+        if target_province and job.get("province_key") != target_province:
             continue
         if scope.radius_km is not None:
             if job["latitude"] is None or job["longitude"] is None:
@@ -523,7 +530,7 @@ def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:
 @router.get('/paths', response_model=Study)
 def career_paths(scope: Annotated[AnalysisScope, Query()]):
     # Local profile/area filters are market-specific and would skew a two-market comparison.
-    shared = scope.model_dump(include={'geo_scope', 'department', 'district', 'latitude', 'longitude',
+    shared = scope.model_dump(include={'geo_scope', 'country', 'department', 'district', 'province', 'latitude', 'longitude',
                                        'radius_km', 'empty', 'max_age_days', 'include_inactive'})
     return compare_paths(AnalysisScope(**shared))
 

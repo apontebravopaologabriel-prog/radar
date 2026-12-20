@@ -54,6 +54,15 @@ def test_backfill_is_idempotent_and_does_not_rewrite_canonical_classification():
         assert conn.execute("SELECT relevance_tier,relevance_evidence FROM jobs").fetchall() == before
 
 
+def test_pack_hash_ignores_capture_query_changes():
+    from radar.careers import load_pack
+    from radar.markets import pack_hash
+
+    pack = load_pack("industrial_engineering")
+    tweaked = replace(pack, queries=("otra",), regional_queries=("arequipa",), district_queries=("surco",))
+    assert pack_hash(pack) == pack_hash(tweaked)
+
+
 def test_market_filters_use_projected_skills():
     ingest_jobs([RawJob("test", "Desarrollador Java", "Example", "https://example.com/java",
                        description="Java Spring Boot", published_at=datetime.now(UTC))])

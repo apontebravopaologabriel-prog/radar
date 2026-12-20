@@ -69,7 +69,7 @@ Search returns up to eight offers by default; the agent can request more with `l
 | Profile, CV, memory | `get_my_profile`, `update_profile_fields`\*, `get_my_cv`, `get_user_memory`, `remember_user`\*, `search_past_conversations`, `get_career_timeline`, `record_career_event`\*, `list_career_tracks`, `set_career_track`\* |
 | Tracking | `change_inbox`\* (on-demand `bandeja` group and opt-in MCP write; exact IDs, never submits), `favorite_job`\* (`job_id` or batch `job_ids`), `track_job_application`\* (`job_id` accepts an ID or unique title/company query, or batch `job_ids`; `responded`, `interview` and `offer` synchronize linked processes, `rejected` archives, `archived`/`unarchived` toggle archive keeping stage), `list_job_applications` (optional `compact=true`, SQL `query` and `status` filters). `list_favorites` (★ inbox; chat group `bandeja`, also MCP). MCP only: `list_active_processes` and opt-in `propose_inbox_action` (desktop approval required) |
 | Capture and system | `refresh_market`\*, `exhaustive_market_capture`\*, `get_refresh_status`, `get_system_status`, `set_refresh_schedule`\*, `run_maintenance`\*, `audit_classification`, `reclassify_jobs`\*, `get_setup_status`, `get_help`. Not exposed to chat or MCP (CLI/onboarding only): `ingest_jobs`, `capture_market_history` |
-| MCP only | `get_interview_dossier`; `update_cv` and `import_job_url` (opt-in writes) |
+| MCP only | `get_interview_dossier`, `list_apply_attempts`; `update_cv`, `import_job_url`, and `start_auto_apply`\* (opt-in writes) |
 
 \* writes: the chat shows a card and runs it only after approval. `update_profile` (full replacement) exists
 only for onboarding and the CLI; neither the chat nor the MCP server exposes it (the app agent uses `update_profile_fields`).

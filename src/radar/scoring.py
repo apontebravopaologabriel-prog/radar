@@ -37,13 +37,14 @@ def profile_fingerprint(profile, weights, market_id):
     return hashlib.sha256(json.dumps([SCORING_VERSION, values, weights, market_id], sort_keys=True, default=str).encode()).hexdigest()
 
 
-def current_profile_fingerprint():
-    from radar.careers import active_pack, effective_weights
+def current_profile_fingerprint(market_id: str | None = None):
+    from radar.careers import active_pack, effective_weights, load_pack
     from radar.cv import store as cv_store
     from radar.db.queries import get_profile
 
+    pack = load_pack(market_id) if market_id else active_pack()
     return profile_fingerprint(scoring_profile(get_profile() or {}, cv_store.load_profile()),
-                               effective_weights(), active_pack().id)
+                               effective_weights(pack), pack.id)
 
 
 def _tokens(text: str) -> set[str]:

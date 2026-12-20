@@ -51,8 +51,17 @@ CLOSED_TEXT_SIGNALS = (
     "ya no se encuentra disponible",
     "ya no está disponible",
     "esta oferta ha finalizado",
+    "este aviso finalizó",
+    "la empresa finalizó este aviso",
+    "no encontramos la página que buscas",
     "oferta cerrada",
     "posición cerrada",
+    "este empleo caducó",
+    "ya no acepta postulaciones",
+    "ya no se aceptan solicitudes",
+    "no se aceptan solicitudes",
+    "ya no se aceptan postulaciones",
+    "this job has expired",
     "job no longer available",
     "no longer accepting applications",
     "this job is no longer available",
@@ -127,7 +136,9 @@ def check_application_status(
                         status = "closed"
                     elif response.status_code >= 400:
                         status = "unknown"
-                    elif "/ofertas-de-trabajo/" in str(url) and "/ofertas-de-trabajo/" not in str(response.url):
+                    elif urlsplit(str(response.url)).path.rstrip("/") == "/404" or (
+                        "/ofertas-de-trabajo/" in str(url) and "/ofertas-de-trabajo/" not in str(response.url)
+                    ):
                         status = "closed"
                     else:
                         body = response.text.lower()

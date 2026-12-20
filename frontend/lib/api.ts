@@ -27,13 +27,14 @@ export async function fetchJobDescription(id: string, signal?: AbortSignal): Pro
   return (await fetchJobContent(id, signal)).description;
 }
 
-async function fetchPersonalJobs(path: PersonalJobsPath, signal?: AbortSignal): Promise<PersonalJobs["jobs"]> {
-  return (await requestJson<PersonalJobs>(path, { signal })).jobs;
+export async function fetchHiddenJobs(signal?: AbortSignal, marketId?: string): Promise<PersonalJobs["jobs"]> {
+  const query = marketId ? `?market_id=${encodeURIComponent(marketId)}` : "";
+  return (await requestJson<PersonalJobs>(`/api/jobs/hidden${query}`, { signal })).jobs;
 }
-
-export const fetchHiddenJobs = (signal?: AbortSignal) => fetchPersonalJobs("/api/jobs/hidden", signal);
-export async function fetchFavoriteJobs(preferred: boolean) {
-  return (await requestJson<PersonalJobs>(`/api/jobs/favorites?preferred=${preferred}`)).jobs;
+export async function fetchFavoriteJobs(preferred: boolean, marketId?: string) {
+  const query = new URLSearchParams({ preferred: String(preferred) });
+  if (marketId) query.set("market_id", marketId);
+  return (await requestJson<PersonalJobs>(`/api/jobs/favorites?${query.toString()}`)).jobs;
 }
 
 export async function fetchJob(id: string, signal?: AbortSignal): Promise<JobById["job"] | null> {

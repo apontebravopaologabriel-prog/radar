@@ -46,7 +46,7 @@ def test_one_failing_or_hanging_step_does_not_stop_the_capture(monkeypatch):
     logs: list[str] = []
     summary = capture.run_capture(log=logs.append, step_timeout=0.3)
     pack = load_pack("industrial_engineering")
-    assert summary["steps"] == 5 * len(set(pack.market_queries + pack.queries)) + 8 + 8
+    assert summary["steps"] == 5 * len(set(pack.market_queries + pack.queries)) + 8 + 8 + 8
     assert any("analista de operaciones" in item for item in summary["failed"])
     assert any("portal caído" in line for line in logs) and any("sin respuesta" in line for line in logs)
     assert summary["created"] > 0 and len(calls) == summary["steps"]
@@ -94,3 +94,44 @@ def test_configured_markets_are_interleaved_and_sent_to_ingestion(monkeypatch):
     assert seen[1][1] == ["sistemas_software"]
     assert result["status"] == "success"
     assert result["source_successes"] == len(seen)
+
+
+def test_regions_mode_plans_departments_and_national_portals(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        "radar.pipeline.run_ingestion",
+        lambda source, query, location, limit, age, **kw: seen.append((source, location, query)) or {"created": 0},
+    )
+    result = capture.run_capture(mode="regions", log=lambda _: None)
+    assert result["status"] == "success"
+    ct_places = {loc for src, loc, _ in seen if src == "computrabajo"}
+    assert {"Arequipa", "Cusco", "Áncash", "Lima-en-Huacho"}.issubset(ct_places)
+    assert sum(1 for src, loc, _ in seen if src == "computrabajo" and loc == "Arequipa") == 4
+    assert sum(1 for src, loc, _ in seen if src == "computrabajo" and loc == "Tumbes") == 2
+    assert any(src == "indeed" and loc == "Perú" for src, loc, _ in seen)
+    assert any(src == "bumeran" and loc is None for src, loc, _ in seen)
+
+
+def test_global_mode_plans_remote_apis_and_pilot_indeed_countries(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        "radar.pipeline.run_ingestion",
+        lambda source, query, location, limit, age, **kw: seen.append((source, location, query)) or {"created": 0},
+    )
+    result = capture.run_capture(mode="global", log=lambda _: None)
+    assert result["status"] == "success"
+    sources = {src for src, _, _ in seen}
+    assert {"remotive", "getonboard", "himalayas", "indeed:US:remote", "indeed:MX:remote", "indeed:AR:remote", "indeed:ES:remote"} <= sources
+
+
+def test_districts_mode_stays_scoped_to_lima_and_callao(monkeypatch):
+    seen = []
+    monkeypatch.setattr(
+        "radar.pipeline.run_ingestion",
+        lambda source, query, location, limit, age, **kw: seen.append((source, location, kw.get("district"))) or {"created": 0},
+    )
+    result = capture.run_capture(mode="districts", log=lambda _: None)
+    assert result["status"] == "success"
+    assert any(district == "San Isidro" for _, _, district in seen)
+    assert any(src == "indeed" and loc == "Lima" for src, loc, _ in seen)
+    assert not any(loc is None or loc == "Perú" for _, loc, _ in seen)

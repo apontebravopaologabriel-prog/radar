@@ -73,3 +73,18 @@
 .archive-history-pages { display: flex; align-items: center; gap: 12px; margin-top: 14px; color: #aaa; font-size: 11px; }
 .archive-history-pages button { padding: 5px 8px; border: 1px solid #555; background: #242424; color: #ddd; }
 .archive-history-pages button:disabled { opacity: .45; cursor: default; }
+.autoapply-panel { max-width: 720px; }
+.autoapply-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.autoapply-head strong { font-size: 13px; color: #eee; }
+.autoapply-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; }
+.autoapply-controls label { display: grid; gap: 4px; color: #aaa; font-size: 11px; }
+.autoapply-controls select, .autoapply-controls input { padding: 7px 9px; border: 1px solid #555; background: #191919; color: #ddd; font: inherit; font-size: 12px; }
+.autoapply-controls input[type="number"] { width: 72px; }
+.autoapply-attempts { margin: 14px 0 0; padding: 0; list-style: none; border-top: 1px solid #383838; }
+.autoapply-attempts li { display: grid; gap: 4px; padding: 8px 0; border-bottom: 1px solid #333; font-size: 11px; }
+.autoapply-attempt-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.autoapply-attempt-row strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e5e5e5; font-size: 12px; }
+.autoapply-attempt-row span:not(.autoapply-badge) { color: #999; white-space: nowrap; }
+.autoapply-attempt-row a { color: #ccc; text-decoration: none; padding: 2px 5px; border: 1px solid #4c4c4c; }
+.autoapply-badge { flex: none; padding: 2px 6px; border: 1px solid #555; background: #2b2b2b; color: #ddd; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; }
+.autoapply-attempts small { color: #999; line-height: 1.4; }

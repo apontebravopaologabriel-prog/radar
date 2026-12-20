@@ -72,7 +72,7 @@ def main() -> None:
     refresh.add_argument("--cities", default=None, help="Ciudades extra separadas por comas (por defecto RADAR_CITIES)")
     refresh.add_argument("--max-age-days", type=int, default=None, help="Ventana de frescura (por defecto RADAR_MAX_AGE_DAYS o 10)")
     refresh.add_argument("--scheduled", action="store_true", help="Ejecuta solo si venció el intervalo guardado")
-    refresh.add_argument('--mode', choices=['regular', 'incremental', 'districts', 'deep'], default='regular',
+    refresh.add_argument('--mode', choices=['regular', 'incremental', 'districts', 'regions', 'global', 'deep'], default='regular',
                          help='Captura normal, novedades, barrido de distritos o captura profunda')
     refresh.add_argument("--no-computrabajo", action="store_true", help="Omite Computrabajo en esta corrida")
     career = sub.add_parser("career", help="Herramientas para paquetes de carrera")

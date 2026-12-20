@@ -22,7 +22,7 @@ export type AgentSettings = { provider: string; base_url: string; model: string;
 export type Mention = { type: "place"; name: string } | { type: "job"; id: string; name: string; company?: string | null };
 export type AgentContext = {
   screen: "map" | "analysis" | "applications";
-  mode?: "jobs" | "districts" | "radar";
+  mode?: "jobs" | "districts" | "departments" | "world" | "radar";
   district?: string;
   radar?: { center: string; radiusKm: number };
   filters?: Record<string, string>;

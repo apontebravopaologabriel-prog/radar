@@ -112,6 +112,42 @@ def test_jobs_endpoint_sorts_by_score_by_default():
     assert jobs[0]['score'] > (jobs[1]['score'] or 0)
 
 
+def test_favorites_hidden_and_secondary_market_scores_and_sorting():
+    from radar.db.queries import set_job_favorite, set_job_user_status
+    from radar.db.repository import recompute_other_market_scores
+
+    api = TestClient(app)
+    now = datetime.now(UTC)
+    ingest_jobs([
+        RawJob('example', 'Auxiliar Administrativo', 'Demo', 'https://example.org/low2',
+               location='San Borja', description='Atención al cliente y archivo general.', published_at=now),
+        RawJob('example', 'Desarrollador Python', 'Demo', 'https://example.org/sw2',
+               location='Ate', description='Python avanzado y SQL. Desarrollo de software.', published_at=now),
+    ])
+    profile_id = save_profile('Prueba', '', ['Procesos'], ['Ate'], ['onsite'], {'Python': 'advanced', 'SQL': 'advanced'})
+    recompute_other_market_scores(profile_id)
+    with connection() as conn:
+        ids = {title: job_id for job_id, title in conn.execute("SELECT id, title FROM jobs").fetchall()}
+    set_job_favorite(ids['Auxiliar Administrativo'])
+    set_job_favorite(ids['Desarrollador Python'])
+    for market in (IND, SW):
+        favs = api.get(f'/api/jobs/favorites?market_id={market}').json()['jobs']
+        assert len(favs) == 2 and favs[0]['title'] == 'Desarrollador Python'
+        assert favs[0]['score'] is not None and favs[0]['score'] > (favs[1]['score'] or -1)
+    sw_jobs = api.get(f'/api/jobs?market_id={SW}&slim=1').json()['jobs']
+    assert sw_jobs[0]['title'] == 'Desarrollador Python' and sw_jobs[0]['score'] is not None
+    ind_favs = api.get(f'/api/jobs/favorites?market_id={IND}').json()['jobs']
+    sw_favs = api.get(f'/api/jobs/favorites?market_id={SW}').json()['jobs']
+    assert ind_favs[0]['score'] != sw_favs[0]['score']
+
+    set_job_user_status(ids['Auxiliar Administrativo'], 'hidden', 'not_interested')
+    set_job_user_status(ids['Desarrollador Python'], 'hidden', 'not_interested')
+    for market in (IND, SW):
+        hidden = api.get(f'/api/jobs/hidden?market_id={market}').json()['jobs']
+        assert len(hidden) == 2 and hidden[0]['title'] == 'Desarrollador Python'
+        assert hidden[0]['score'] is not None and hidden[0]['score'] > (hidden[1]['score'] or -1)
+
+
 def test_reference_change_recalculates_without_copying_preferences():
     api = TestClient(app)
     ingest_jobs([RawJob('example', 'Desarrollador Python', 'Demo', 'https://example.org/sw',

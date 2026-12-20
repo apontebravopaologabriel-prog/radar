@@ -277,8 +277,11 @@ def _patch(fields: dict[str, Any], *, dry_run: bool = False) -> dict[str, Any]:
             skills = new["skills"]
             upserts = {k: v for k, v in skills.items() if cur["skills"].get(k) != v}
             removed = [k for k in cur["skills"] if k not in skills]
-            save_profile(new["name"], new["education"] or None, new["areas"], new["locations"], new["work_modes"],
-                         upserts, remove_skills=removed, reason=f"edición parcial: {', '.join(diff)}")
+            pid = save_profile(new["name"], new["education"] or None, new["areas"], new["locations"], new["work_modes"],
+                               upserts, remove_skills=removed, reason=f"edición parcial: {', '.join(diff)}")
+            from radar.db.repository import recompute_other_market_scores
+
+            recompute_other_market_scores(pid)
     except Exception:
         if cv_changes:  # el archivo vuelve a como estaba: nunca queda el perfil a medias
             if previous is None:

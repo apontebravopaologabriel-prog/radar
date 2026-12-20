@@ -125,6 +125,48 @@ def test_liveness_computrabajo_native_204_and_favorite_priority(monkeypatch):
     assert ct_open in called_urls[1]
 
 
+def test_liveness_bumeran_and_indeed_closed_signals(monkeypatch):
+    import httpx
+
+    from radar.db.database import connection
+    from radar.db.repository import ingest_jobs
+    from radar.domain.models import RawJob
+    from radar.liveness import check_application_status
+
+    ingest_jobs([
+        RawJob("Bumeran", "Aviso Finalizado", "Adecco", "https://www.bumeran.com.pe/empleos/a-1.html",
+               external_id="bum-1", location="Lima", description="x"),
+        RawJob("Bumeran", "Aviso 404", "Buenaventura", "https://www.bumeran.com.pe/empleos/b-2.html",
+               external_id="bum-2", location="Lima", description="x"),
+        RawJob("JobSpy/Indeed", "Caducado Indeed", "BBVA", "https://pe.indeed.com/viewjob?jk=abc123",
+               external_id="ind-1", location="Lima", description="x"),
+    ])
+
+    class FakeTransport(httpx.BaseTransport):
+        def handle_request(self, request):
+            url = str(request.url)
+            if url.endswith("a-1.html"):
+                return httpx.Response(200, text="<html><body><h2>Este aviso finalizó</h2></body></html>", request=request)
+            if url.endswith("b-2.html"):
+                return httpx.Response(
+                    200,
+                    text="<html><body>No encontramos la página que buscas</body></html>",
+                    request=httpx.Request("GET", "https://www.bumeran.com.pe/404"),
+                )
+            return httpx.Response(200, text="<html><body>Este empleo caducó en Indeed</body></html>", request=request)
+
+    real_client = httpx.Client
+    monkeypatch.setattr("radar.liveness.httpx.Client", lambda **kw: real_client(transport=FakeTransport(), **kw))
+
+    stats = check_application_status(limit=10)
+    assert stats["closed"] == 3
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT application_status, is_active FROM jobs WHERE title IN ('Aviso Finalizado', 'Aviso 404', 'Caducado Indeed')"
+        ).fetchall()
+    assert rows == [("closed", 0), ("closed", 0), ("closed", 0)]
+
+
 def test_bumeran_paginates_until_limit(monkeypatch):
     source = BumeranSource()
     pages: list[int] = []

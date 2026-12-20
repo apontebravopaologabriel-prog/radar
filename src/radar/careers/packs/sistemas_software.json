@@ -1438,6 +1438,14 @@
   "analista de datos", "infraestructura TI", "analista QA", "jefe de sistemas",
   "analista funcional", "devops", "ciberseguridad", "ingeniero de datos"
  ],
+ "regional_queries": [
+  "analista de sistemas", "desarrollador", "analista de datos", "soporte TI",
+  "infraestructura TI", "ciberseguridad", "analista funcional", "ingeniero de datos"
+ ],
+ "global_queries": [
+  "software engineer", "backend developer", "data analyst", "data engineer",
+  "qa engineer", "devops", "desarrollador", "analista de datos"
+ ],
  "national_queries": [
   "desarrollador remoto", "ingeniero de datos", "arquitecto de software", "jefe de sistemas",
   "software engineer", "devops", "analista de sistemas", "soporte TI",

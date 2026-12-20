@@ -153,6 +153,60 @@ def test_location_ambiguity_and_unknown_ubigeo():
     assert infer_location('Chilca') is None
     assert infer_location('Lima Cercado').label == 'Cercado de Lima'
     assert job_department('Carmen de la Legua Reynoso, Callao', None, None) == 'Callao'
+
+
+def test_province_resolution_covers_peru_without_breaking_lima():
+    from radar.analysis import AnalysisScope, scoped_jobs
+    from radar.db.repository import ingest_jobs
+    from radar.geolocation import in_lima_metro, infer_job_province, with_location
+
+    assert infer_job_province('Chimbote, Áncash')['name'] == 'Santa'
+    assert infer_job_province('Espinar, Cusco')['name'] == 'Espinar'
+    assert infer_job_province('Yauli, Junín')['name'] == 'Yauli'
+    assert infer_job_province('Ilo, Moquegua')['name'] == 'Ilo'
+    assert infer_job_province('Independencia, Áncash')['name'] == 'Huaraz'
+    assert infer_job_province('San Marcos, Áncash')['name'] == 'Huari'
+    assert infer_job_province('San Marcos, Cajamarca')['name'] == 'San Marcos'
+    assert infer_job_province('Chilca, LIM, Peru')['name'] == 'Cañete'
+    assert infer_job_province('San Martín de Porres, Lima')['name'] == 'Lima'
+    assert in_lima_metro('San Martín de Porres, Lima') is True
+    assert in_lima_metro('Chilca, LIM, Peru') is False
+    assert in_lima_metro('Espinar, Cusco') is False
+    assert with_location({'location': 'Áncash', 'title': 'Analista Planta Chimbote', 'description': ''})['province_key'] == 'santa'
+
+    now = datetime.now(UTC)
+    ingest_jobs([
+        RawJob('t', 'Analista de Operaciones', 'Minera Sur', 'https://example.com/p1', location='Espinar, Cusco', description='Excel y KPIs', published_at=now),
+        RawJob('t', 'Analista de Operaciones', 'Planta Norte', 'https://example.com/p2', location='Chimbote, Áncash', description='Excel y KPIs', published_at=now),
+    ])
+    espinar = scoped_jobs(AnalysisScope(province='espinar', max_age_days=14))
+    assert [job['company'] for job in espinar] == ['Minera Sur']
+    santa = scoped_jobs(AnalysisScope(province='santa', max_age_days=14))
+    assert [job['company'] for job in santa] == ['Planta Norte']
+
+
+def test_international_country_isolation_and_resolution():
+    from radar.db.queries import list_jobs
+    from radar.db.repository import ingest_jobs
+    from radar.geolocation import infer_country_code, with_location
+
+    assert infer_country_code('USA, Canada, Europe, LATAM', fallback='WW') == 'WW'
+    assert infer_country_code('Mexico', fallback='WW') == 'MX'
+    assert infer_country_code('United States', fallback='WW') == 'US'
+    assert infer_country_code('España', fallback='WW') == 'ES'
+    assert infer_country_code('Worldwide', fallback='WW') == 'WW'
+
+    now = datetime.now(UTC)
+    ingest_jobs([
+        RawJob('Remotive', 'Operations Analyst', 'US Corp', 'https://remotive.com/us1', location='USA', country='US', work_mode='remote', description='SQL and KPIs', published_at=now),
+        RawJob('GetOnBoard', 'Analista de Operaciones', 'Peru Corp', 'https://getonbrd.com/pe1', location='Lima, Peru', country='PE', work_mode='remote', description='SQL and KPIs', published_at=now),
+    ])
+    peru = list_jobs(geo_scope='peru', max_age_days=14)
+    assert [j['company'] for j in peru] == ['Peru Corp']
+    us = list_jobs(geo_scope='world', country='US', max_age_days=14)
+    assert [j['company'] for j in us] == ['US Corp']
+    us_loc = with_location(us[0])
+    assert us_loc['country_code'] == 'US' and us_loc['department'] is None and us_loc['district'] is None
     assert EmpleosPeruSource()._to_job({'id': 'missing'}).location is None
     assert EmpleosPeruSource()._to_job({'ubicacion': {'DEPARTMENT': '99'}}).location is None
 

@@ -9,6 +9,7 @@ import ArchiveHistory from "./ArchiveHistory";
 import CompanyVetoButton from "./CompanyVetoButton";
 import ProcessForm from "./ProcessForm";
 import ApplicationsView from "./ApplicationsView";
+import AutoApplyPanel from "./AutoApplyPanel";
 import TrackingOfferDetail from "./TrackingOfferDetail";
 import { IconArchive, IconRestore, IconReturn } from "./ArchiveIcon";
 import "./processes.css";
@@ -35,6 +36,7 @@ export default function ProcessesView({ onContextChange }: { onContextChange?: (
   const [today, setToday] = useState(trackingDay);
   const [loadError, setLoadError] = useState("");
   const [importOpen, setImportOpen] = useState(false);
+  const [applyOpen, setApplyOpen] = useState(false);
   const [importBusy, setImportBusy] = useState(false);
   const [importError, setImportError] = useState("");
   const [importNotice, setImportNotice] = useState("");
@@ -186,7 +188,10 @@ export default function ProcessesView({ onContextChange }: { onContextChange?: (
   </li>;
 
   return <div className="processes-view" aria-label="Mi búsqueda">
-    <header className="processes-heading"><div><p>MI BÚSQUEDA</p><h1>Procesos</h1></div><div className="processes-heading-actions"><button type="button" onClick={trackingChanged}>Actualizar</button><button type="button" aria-expanded={importOpen} aria-controls="processes-import" disabled={importBusy} onClick={() => { setImportOpen(!importOpen); setImportError(""); setImportNotice(""); }}>Pegar enlace</button><button type="button" onClick={() => { setSelected(null); setEditing({ company: "", title: "", stage: "contact" }); }}>Agregar proceso</button></div></header>
+    <header className="processes-heading"><div><p>MI BÚSQUEDA</p><h1>Procesos</h1></div><div className="processes-heading-actions"><button type="button" onClick={trackingChanged}>Actualizar</button><button type="button" aria-expanded={applyOpen} aria-controls="processes-autoapply" onClick={() => setApplyOpen(!applyOpen)}>Auto-postular</button><button type="button" aria-expanded={importOpen} aria-controls="processes-import" disabled={importBusy} onClick={() => { setImportOpen(!importOpen); setImportError(""); setImportNotice(""); }}>Pegar enlace</button><button type="button" onClick={() => { setSelected(null); setEditing({ company: "", title: "", stage: "contact" }); }}>Agregar proceso</button></div></header>
+    <div id="processes-autoapply" hidden={!applyOpen}>
+      {applyOpen && <AutoApplyPanel onCompleted={trackingChanged} />}
+    </div>
     <div id="processes-import" hidden={!importOpen}>
       {importOpen && <form className="processes-editor process-form" onSubmit={importOffer}>
         <fieldset disabled={importBusy}>

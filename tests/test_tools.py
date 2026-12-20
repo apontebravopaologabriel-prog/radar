@@ -196,7 +196,7 @@ def test_setup_status_guides_and_help_is_grounded():
     assert {"career", "profile", "skills"} <= ids_done
     topics = tools.get_help()["available_topics"]
     assert {"inicio", "hoy", "agente", "privacidad"} <= set(topics)
-    assert "Radar nunca postula" in tools.get_help("inicio")["text"]
+    assert "Mi búsqueda" in tools.get_help("inicio")["text"]
     with pytest.raises(ValueError):
         tools.get_help("no-existe")
     assert "get_help" in {t.name for t in tools.chat_tools()}

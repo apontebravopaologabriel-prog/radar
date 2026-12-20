@@ -13,6 +13,7 @@ class RawJob:
     url: str
     external_id: str | None = None
     location: str | None = None
+    country: str = "PE"
     description: str | None = None
     published_at: datetime | None = None
     salary_min: float | None = None

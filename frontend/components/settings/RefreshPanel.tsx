@@ -4,13 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Career } from "../../lib/desktop-api";
 import { fetchRefreshStatus, startRefresh, type RefreshState } from "../../lib/refresh-api";
 
-const SOURCE_LABELS: Record<string, string> = { jobspy: "JobSpy", indeed: "Indeed", linkedin: "LinkedIn", computrabajo: "Computrabajo", bumeran: "Bumeran", empleos: "Empleos Perú" };
+const SOURCE_LABELS: Record<string, string> = { jobspy: "JobSpy", indeed: "Indeed", linkedin: "LinkedIn", computrabajo: "Computrabajo", bumeran: "Bumeran", empleos: "Empleos Perú", remotive: "Remotive", getonboard: "GetOnBoard", himalayas: "Himalayas" };
 
 /** Botón "Actualizar mercado ahora" con progreso; la captura corre en el equipo del usuario. */
 export default function RefreshPanel({ places, onError, autoStart = false, chooseMarkets = false }: { places: string[]; onError: (e: unknown) => void; autoStart?: boolean; chooseMarkets?: boolean }) {
   const [markets, setMarkets] = useState<Career["tracks"]>([]);
   const [target, setTarget] = useState("industrial_engineering");
-  const [mode, setMode] = useState<"regular" | "incremental" | "districts" | "deep">("regular");
+  const [mode, setMode] = useState<"regular" | "incremental" | "districts" | "regions" | "global" | "deep">("regular");
   useEffect(() => {
     if (!chooseMarkets) return;
     api.career().then((career) => { setMarkets(career.tracks); setTarget((old) => career.tracks.some((m) => m.id === old) ? old : career.active); }).catch(onError);
@@ -49,9 +49,9 @@ export default function RefreshPanel({ places, onError, autoStart = false, choos
     <div className="m-refresh">
       {chooseMarkets && <label>Mercado a actualizar<select value={target} disabled={state?.running} onChange={(event) => setTarget(event.target.value)}>{markets.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}<option value="both">Todos los mercados</option></select></label>}
       {chooseMarkets && <><label>Tipo de captura<select value={mode} disabled={state?.running} onChange={event => setMode(event.target.value as typeof mode)}>
-        <option value="regular">Normal · mercado y rotación distrital</option><option value="incremental">Novedades · ventana de 2 días</option>
-        <option value="districts">Solo distritos · Lima y Callao</option><option value="deep">Profunda · mercado, distritos y Perú</option>
-      </select></label><p className="m-sub">{mode === "deep" ? "Puede tardar varias horas. Incluye todos los distritos y las búsquedas nacionales configuradas." : mode === "districts" ? "Una consulta por distrito y mercado compatible en Computrabajo. Las familias rotan en cada barrido." : "Incluye ocho distritos por mercado compatible y rota consultas nacionales."} Si se interrumpe, repite la misma captura en 24 h para continuar. No cambia el horario automático.</p></>}
+        <option value="regular">Normal · Lima diario y rotación ligera</option><option value="incremental">Novedades · ventana de 2 días</option>
+        <option value="districts">Lima · Distritos (exhaustiva Lima y Callao)</option><option value="regions">Perú · Departamentos (exhaustiva provincias)</option><option value="global">Mundo · Remoto (internacional)</option><option value="deep">Profunda · todo Perú</option>
+      </select></label><p className="m-sub">{mode === "deep" ? "Puede tardar varias horas. Incluye todos los distritos y departamentos del Perú." : mode === "districts" ? "Barrido completo de Lima y Callao: 50 distritos en Computrabajo más las búsquedas de Lima en todos los portales." : mode === "regions" ? "Barrido de los 23 departamentos fuera de Lima Metro y Lima Provincias (más profundo en los 10 polos principales) más portales nacionales." : mode === "global" ? "100 % remoto internacional: Remotive, GetOnBoard, Himalayas e Indeed remoto en 8 países (EE. UU., Canadá, Reino Unido, México, Colombia, Chile, Argentina y España)." : "Incluye Lima, ocho distritos y cuatro departamentos en rotación ligera."} Si se interrumpe, repite la misma captura en 24 h para continuar. No cambia el horario automático.</p></>}
       <button className="m-primary" disabled={state?.running} onClick={start}>{state?.running ? `Actualizando… ${pct}%` : "Actualizar mercado ahora"}</button>
       {state?.running && <p className="m-sub">{state.done} de {state.total} búsquedas{state.current ? ` · ${state.current}` : ""}. Puedes seguir usando Radar.</p>}
       {state && !state.running && state.finished_at && <>

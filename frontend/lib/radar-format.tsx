@@ -128,7 +128,7 @@ export function renderMarkdown(value: string): ReactNode[] {
   return blocks;
 }
 
-const PORTALS = [["linkedin", "LinkedIn"], ["indeed", "Indeed"], ["computrabajo", "Computrabajo"], ["bumeran", "Bumeran"], ["laborum", "Laborum"], ["empleosperu", "Empleos Perú"], ["gob.pe", "Empleos Perú"], ["glassdoor", "Glassdoor"], ["google", "Google"]] as const;
+const PORTALS = [["linkedin", "LinkedIn"], ["indeed", "Indeed"], ["computrabajo", "Computrabajo"], ["bumeran", "Bumeran"], ["laborum", "Laborum"], ["empleosperu", "Empleos Perú"], ["gob.pe", "Empleos Perú"], ["remotive", "Remotive"], ["getonbrd", "GetOnBoard"], ["himalayas", "Himalayas"], ["glassdoor", "Glassdoor"], ["google", "Google"]] as const;
 const portalName = (host: string) => PORTALS.find(([part]) => host.includes(part))?.[1];
 
 export function sourceLabel(url: string | null) {
