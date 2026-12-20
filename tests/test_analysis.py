@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from radar.api import app
 from radar.db.database import connection
-from radar.db.queries import list_jobs, set_job_user_status
+from radar.db.queries import list_jobs
 from radar.db.repository import ingest_jobs, track_application
 from radar.domain.models import RawJob
 from radar.freshness import visible_date_bounds
@@ -23,12 +23,7 @@ def offers(monkeypatch):
                        published_at=datetime.now(UTC))
                  for i, location in enumerate(["San Isidro, Lima", "Miraflores, Lima", "Ate, Lima", "Arequipa", "San Isidro, Lima", "San Isidro, Lima", "San Isidro, Lima"])])
     rows = list_jobs(limit=None, market_id="sistemas_software", max_age_days=7)
-    indexed = {int(row["title"].rsplit(" ", 1)[-1]): row["id"] for row in rows}
-    set_job_user_status(indexed[4], "hidden", "not_interested")
-    track_application(indexed[5], "applied")
-    response = client.post("/api/processes", json={"company": "Empresa 6", "title": "Analista", "job_id": indexed[6], "stage": "closed"})
-    assert response.status_code == 201
-    return indexed
+    return {int(row["title"].rsplit(" ", 1)[-1]): row["id"] for row in rows}
 
 
 def overview(params=None):
@@ -40,9 +35,9 @@ def overview(params=None):
 def test_overview_matches_map_and_every_breakdown_drills_into_exact_offers(offers):
     result = overview()
     mapped = client.get("/api/jobs", params={**BASE, "include_applied": "false", "slim": 1}).json()
-    assert result["total"] == mapped["total"] == 3
-    assert result["employers"] == 3
-    dimensions = {"areas": "area", "skills": "skill", "companies": "company", "districts": "district", "sources": "source", "seniorities": "seniority", "work_modes": "work_mode", "publications": "publication"}
+    assert result["total"] == mapped["total"] == 6
+    assert result["employers"] == 6
+    dimensions = {"areas": "area", "skills": "skill", "companies": "company", "districts": "district", "sources": "source", "seniorities": "seniority", "work_modes": "work_mode", "publications": "publication", "departments": "department", "roles": "role", "months": "month"}
     for field, dimension in dimensions.items():
         for bucket in result[field]:
             detail = client.get("/api/analytics/offers", params={**BASE, "dimension": dimension, "value": bucket["value"], "limit": 1}).json()
@@ -51,16 +46,15 @@ def test_overview_matches_map_and_every_breakdown_drills_into_exact_offers(offer
             if detail["jobs"]:
                 assert "has_description" in detail["jobs"][0]
                 assert "description" not in detail["jobs"][0]
-    all_ids = {job["id"] for offset in range(3) for job in client.get("/api/analytics/offers", params={**BASE, "limit": 1, "offset": offset}).json()["jobs"]}
-    assert all_ids == {offers[0], offers[1], offers[2]}
+    all_ids = {job["id"] for offset in range(6) for job in client.get("/api/analytics/offers", params={**BASE, "limit": 1, "offset": offset}).json()["jobs"]}
+    assert all_ids == {job for index, job in offers.items() if index != 3}
 
 
 def test_work_condition_bars_drill_into_the_same_visible_offers_with_quotes(offers):
     description = ("L-S 8am - 4.45pm. Horario rotativo. Modalidad híbrida: 2 días presenciales. "
                    "Ingreso a planilla bajo Régimen General, almuerzo al 50%.")
     with connection() as conn:
-        for index in (0, 4):  # The second listing is hidden and must not contribute.
-            conn.execute("UPDATE jobs SET description_clean=%s WHERE id=%s", (description, offers[index]))
+        conn.execute("UPDATE jobs SET description_clean=%s WHERE id=%s", (description, offers[0]))
     data = overview()
     for field, dimension, label, quote in (
         ("work_days", "work_days", "Lunes a sábado", "4.45pm"),
@@ -73,12 +67,11 @@ def test_work_condition_bars_drill_into_the_same_visible_offers_with_quotes(offe
         assert page["total"] == bucket["count"]
         selected = next(job for job in page["jobs"] if job["id"] == offers[0])
         assert quote in selected["condition_evidence"]
-        assert all(job["id"] != offers[4] for job in page["jobs"])
     detailed = client.get("/api/analytics/offers", params={**BASE, "dimension": "work_days", "value": "Incluye sábado"}).json()
     assert [job["id"] for job in detailed["jobs"]] == [offers[0]]
 
 
-def test_tracking_actions_are_shared_with_the_analysis_breakdown(offers):
+def test_tracking_actions_are_shared_but_do_not_change_the_market_sample(offers):
     job_id = offers[0]
     filters = {**BASE, "dimension": "work_mode", "value": "hybrid"}
     assert client.put(f"/api/jobs/{job_id}/favorite").status_code == 200
@@ -86,15 +79,20 @@ def test_tracking_actions_are_shared_with_the_analysis_breakdown(offers):
     assert next(job for job in breakdown["jobs"] if job["id"] == job_id)["is_favorite"] is True
 
     assert client.patch(f"/api/jobs/{job_id}/status", json={"status": "hidden", "reason": "not_interested"}).status_code == 200
-    assert client.get("/api/analytics/offers", params=filters).json()["total"] == breakdown["total"] - 1
+    assert client.get("/api/analytics/offers", params=filters).json()["total"] == breakdown["total"]
     assert client.patch(f"/api/jobs/{job_id}/status", json={"status": "visible"}).status_code == 200
     assert client.get("/api/analytics/offers", params=filters).json()["total"] == breakdown["total"]
 
     result = client.put(f"/api/applications/{job_id}", json={"status": "applied"})
     assert result.status_code == 200
     assert client.get(f"/api/jobs/{job_id}").json()["job"]["user_application"] == "applied"
-    assert client.get("/api/analytics/offers", params=filters).json()["total"] == breakdown["total"] - 1
-    assert overview()["total"] == 2
+    process = client.post("/api/processes", json={"company": "Empresa 6", "title": "Analista", "job_id": offers[6], "stage": "closed"})
+    assert process.status_code == 201
+    track_application(offers[4], "ignored")
+    assert client.get("/api/analytics/offers", params=filters).json()["total"] == breakdown["total"]
+    assert overview()["total"] == 6
+    mapped = client.get("/api/jobs", params={**BASE, "include_applied": "false"}).json()["jobs"]
+    assert not {job_id, offers[6]} & {job["id"] for job in mapped}
 
 
 def test_education_and_experience_breakdowns_match_explore(offers):
@@ -106,7 +104,7 @@ def test_education_and_experience_breakdowns_match_explore(offers):
         conn.execute("UPDATE jobs SET description_clean=%s WHERE id=%s",
                      ("Requisitos: Técnico o bachiller en Administración.", offers[2]))
     result = overview()
-    assert [(row["value"], row["count"]) for row in result["educations"]] == [("Técnico", 1), ("Egresado o bachiller", 2)]
+    assert [(row["value"], row["count"]) for row in result["educations"]] == [("Técnico", 1), ("Egresado o bachiller", 2), ("No indicada", 3)]
     assert [row["value"] for row in result["experience_years"]] == ["0–1 años", "2 años", "No indicada"]
     for dimension, value, ids in (("education", "Egresado o bachiller", {offers[0], offers[1]}),
                                   ("education", "Técnico", {offers[2]}), ("experience_years", "2 años", {offers[0]})):
@@ -133,14 +131,14 @@ def test_scope_filters_and_projected_skills_match_selected_market(offers):
 
 
 def test_district_radius_and_unselected_radar(offers):
-    assert overview({"district": "san isidro"})["total"] == 1
+    assert overview({"district": "san isidro"})["total"] == 4
     assert overview({"district": "not-a-district"})["total"] == 0
     assert overview({"empty": "true"})["total"] == 0
     map_rows = client.get("/api/jobs", params={**BASE, "include_applied": "false"}).json()["jobs"]
     center = next(j for j in map_rows if j["id"] == offers[0])
     params = {"latitude": center["latitude"], "longitude": center["longitude"], "radius_km": 2}
-    assert overview(params)["total"] == 1
-    assert client.get("/api/analytics/offers", params={**BASE, **params}).json()["jobs"][0]["id"] == offers[0]
+    assert overview(params)["total"] == 4
+    assert {job["id"] for job in client.get("/api/analytics/offers", params={**BASE, **params}).json()["jobs"]} == {offers[i] for i in (0, 4, 5, 6)}
 
 
 def test_salary_groups_separate_currency_and_period_and_drill_down(offers):
@@ -148,7 +146,7 @@ def test_salary_groups_separate_currency_and_period_and_drill_down(offers):
         for i, low, high, currency, period in [(0, 1500, 2500, "PEN", "month"), (1, 2000, None, "USD", "month"), (2, None, 24000, "PEN", "year")]:
             conn.execute("UPDATE jobs SET salary_min=%s,salary_max=%s,salary_currency=%s,salary_period=%s WHERE id=%s", (low, high, currency, period, offers[i]))
     result = overview()
-    assert result["salary_count"] == 3 and result["salary_share"] == 1
+    assert result["salary_count"] == 3 and result["salary_share"] == 0.5
     assert {(g["currency"], g["period"], g["median"]) for g in result["salaries"]} == {("PEN", "month", 2000), ("USD", "month", 2000), ("PEN", "year", 24000)}
     for group in result["salaries"]:
         assert sum(b["count"] for b in group["bins"]) == group["count"]
@@ -168,6 +166,7 @@ def test_local_calendar_and_zero_days_are_not_capture_growth(offers):
         conn.execute("UPDATE jobs SET published_at=%s WHERE id=%s", (f"{start}T04:30:00+00:00", offers[0]))  # Previous day in Lima: excluded.
         conn.execute("UPDATE jobs SET published_at=%s WHERE id=%s", (f"{start}T05:30:00+00:00", offers[1]))
         conn.execute("UPDATE jobs SET published_at=%s WHERE id=%s", (f"{last}T23:59:59.999999-05:00", offers[2]))
+        conn.execute("UPDATE jobs SET is_active=0 WHERE id IN (%s,%s,%s)", [offers[i] for i in (4, 5, 6)])
     result = overview()
     assert result["total"] == 2
     assert len(result["publications"]) == 7
@@ -197,11 +196,11 @@ def test_company_metrics_skip_generic_labels_without_losing_offers(offers):
         conn.execute("UPDATE companies SET name='Importante empresa del sector industrial' WHERE name='Empresa 0'")
         conn.execute("UPDATE companies SET name='CONFIDENCIAL.' WHERE name='Empresa 1'")
     result = overview()
-    assert result["total"] == 3
-    assert result["employers"] == 1
-    assert result["companies"] == [{"value": "Empresa 2", "count": 1}]
+    assert result["total"] == 6
+    assert result["employers"] == 4
+    assert {row["value"] for row in result["companies"]} == {"Empresa 2", "Empresa 4", "Empresa 5", "Empresa 6"}
     response = client.get("/api/analytics/offers", params=BASE)
-    assert response.json()["total"] == 3
+    assert response.json()["total"] == 6
 
 
 def test_company_metrics_group_verified_aliases_by_ruc_but_keep_advertiser_names(offers, monkeypatch):
@@ -213,9 +212,9 @@ def test_company_metrics_group_verified_aliases_by_ruc_but_keep_advertiser_names
     monkeypatch.setattr('radar.company_registry.company_records', lambda: registry)
     result = overview()
     label = 'Razón social común · RUC 20000000001'
-    assert result['employers'] == 2
-    assert result['companies'] == [{'value': label, 'count': 2},
-                                   {'value': 'Razón social común · RUC 20000000002', 'count': 1}]
+    assert result['employers'] == 5
+    companies = {row['value']: row['count'] for row in result['companies']}
+    assert companies[label] == 2 and companies['Razón social común · RUC 20000000002'] == 1
     response = client.get('/api/analytics/offers', params={**BASE, 'dimension': 'company', 'value': label})
     assert response.json()['total'] == 2
     assert {job['company'] for job in response.json()['jobs']} == {'Empresa 0', 'Empresa 1'}

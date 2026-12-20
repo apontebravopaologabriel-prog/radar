@@ -1,4 +1,4 @@
-"""Deterministic market questions over the same active offers as the map."""
+"""Deterministic market questions over captured offers, independent of inbox state."""
 from __future__ import annotations
 
 import json
@@ -6,6 +6,7 @@ import math
 import re
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
+from statistics import median
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
@@ -15,16 +16,43 @@ from radar.careers import CareerPackError, load_pack
 from radar.db.database import connection
 from radar.db.queries import list_jobs
 from radar.freshness import PERU_UTC_OFFSET_HOURS, visible_date_bounds
-from radar.geolocation import infer_location, with_location
+from radar.geolocation import infer_location, job_department, with_location
+from radar.market_study import MarketAudit, Study, audit_sample, compare_paths
 from radar.normalize import normalize_text
 from radar.requirements import education_paths, required_degree
+from radar.salary import monthly_pen
 from radar.salary import salary_period as _salary_period
 from radar.work_conditions import WORK_DAYS_GROUPS
 from radar.work_conditions import work_days_bucket as _work_days_bucket
 
 router = APIRouter(prefix="/api/analytics", tags=["analysis"])
 Dimension = Literal["area", "skill", "seniority", "work_mode", "district", "company", "source", "publication", "salary",
-                     "education", "experience_years", "work_days", "shift", "labor_regime"]
+                     "education", "experience_years", "work_days", "shift", "labor_regime", "role", "department", "month"]
+
+_ROLE_PATTERNS = {
+    "Prácticas": r"practicantes?|intern(?:ship)?|pasantes?",
+    "Asistencia": r"asistentes?|assistants?|auxiliar(?:es)?",
+    "Analista": r"analistas?|analysts?",
+    "Especialista": r"especialistas?|specialists?",
+    "Coordinación": r"coordinador(?:es|as?)?|coordinator",
+    "Liderazgo técnico": r"tech lead|technical lead|lider tecnico|engineering lead",
+    "Supervisión": r"supervisor(?:es|as?)?",
+    "Jefatura": r"jef[ea]s?|head of",
+    "Superintendencia": r"superintendent[ea]s?|superintendent",
+    "Subgerencia": r"sub[ -]?gerent[ea]s?|deputy manager",
+    "Gerencia": r"gerent[ea]s?|managers?",
+    "Dirección": r"director(?:es|as?)?",
+}
+_ROLE_REGEX = {label: re.compile(rf"\b(?:{pattern})\b") for label, pattern in _ROLE_PATTERNS.items()}
+_UNKNOWN_ROLE = "Otra / no indicada"
+_UNKNOWN_DEPARTMENT = "No indicado"
+
+
+def title_role(title: str) -> str:
+    title = normalize_text(title)
+    # Use the first role in the title, not a manager the advertised role assists.
+    hits = [(match.start(), label) for label, pattern in _ROLE_REGEX.items() if (match := pattern.search(title))]
+    return min(hits, key=lambda item: item[0])[1] if hits else _UNKNOWN_ROLE
 
 EDUCATION_LABELS = {0: "Estudiante / en curso", 1: "Egresado o bachiller", 2: "Egresado o bachiller", 3: "Titulado o superior"}
 EDUCATION_ORDER = ["Técnico", *dict.fromkeys(EDUCATION_LABELS.values()), "No indicada"]
@@ -83,6 +111,10 @@ class AnalysisScope(BaseModel):
     longitude: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
     radius_km: float | None = Field(default=None, gt=0, le=100, allow_inf_nan=False)
     empty: bool = False
+    include_inactive: bool = False
+    department: str | None = None
+    sector: str | None = None
+    role: str | None = None
 
     @model_validator(mode="after")
     def validate_scope(self):
@@ -112,6 +144,22 @@ class SalaryGroup(BaseModel):
     bins: list[Breakdown]
 
 
+class RoleSummary(BaseModel):
+    value: str
+    count: int
+    monthly_salary_count: int
+    monthly_median: float | None = None
+    experience_count: int
+    experience_median_months: float | None = None
+    skills: list[Breakdown]
+
+
+class MonthSummary(BaseModel):
+    value: str
+    count: int
+    skills: list[Breakdown]
+
+
 class Overview(BaseModel):
     scope: AnalysisScope
     start_date: str
@@ -135,6 +183,10 @@ class Overview(BaseModel):
     sources: list[Breakdown]
     publications: list[Breakdown]
     salaries: list[SalaryGroup]
+    roles: list[RoleSummary]
+    departments: list[Breakdown]
+    sectors: list[Breakdown]
+    months: list[MonthSummary]
 
 
 def publication_day(value: str) -> str:
@@ -152,9 +204,9 @@ def _distance(latitude: float, longitude: float, job: dict) -> float:
 
 
 def scoped_jobs(scope: AnalysisScope) -> list[dict[str, Any]]:
-    filters = scope.model_dump(exclude={"district", "latitude", "longitude", "radius_km", "empty"})
+    filters = scope.model_dump(exclude={"district", "latitude", "longitude", "radius_km", "empty", "department", "role"})
     try:
-        rows = list_jobs(limit=None, include_applied=False, include_hidden=False, **filters)
+        rows = list_jobs(limit=None, market_sample=True, strict_salary_period=True, **filters)
     except (CareerPackError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
     if scope.empty:
@@ -164,9 +216,13 @@ def scoped_jobs(scope: AnalysisScope) -> list[dict[str, Any]]:
         return []
     result = []
     for row in rows:
-        if row.get("user_application") == "ignored":
-            continue
         job = with_location(row)
+        job["department"] = job_department(job["location"], job["title"], job["description"]) or _UNKNOWN_DEPARTMENT
+        job["role"] = title_role(job["title"])
+        if scope.department and job["department"] != scope.department:
+            continue
+        if scope.role and job["role"] != scope.role:
+            continue
         if target and job["district"] != target.label:
             continue
         if scope.radius_km is not None:
@@ -332,6 +388,26 @@ def offer_conditions(job: dict) -> dict:
     return work_conditions(job.get("description") or job.get("schedule_text") or "")
 
 
+def _top_skills(rows: list[dict]) -> list[Breakdown]:
+    return _breakdown(skill for row in rows for skill in row["skills"])[:3]
+
+
+def role_summary(rows: list[dict]) -> list[RoleSummary]:
+    groups = defaultdict(list)
+    for row in rows:
+        groups[row["role"]].append(row)
+    result = []
+    for name in [*_ROLE_PATTERNS, _UNKNOWN_ROLE]:
+        if not (group := groups.get(name)):
+            continue
+        pay = [value for row in group if (value := monthly_pen(row)) is not None and value > 0]
+        months = [row["required_years_min"] for row in group if row["required_years_min"] is not None]
+        result.append(RoleSummary(value=name, count=len(group), monthly_salary_count=len(pay),
+                                  monthly_median=median(pay) if pay else None, experience_count=len(months),
+                                  experience_median_months=median(months) if months else None, skills=_top_skills(group)))
+    return result
+
+
 def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:
     start, end = visible_date_bounds(scope.max_age_days)
     last = (datetime.fromisoformat(end) - timedelta(days=1)).date().isoformat()
@@ -351,6 +427,9 @@ def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:
     salary_count = sum(g.count for g in groups)
     companies = _breakdown(_company_labels(rows).values())
     conditions = [offer_conditions(job) for job in rows]
+    months: dict[str, list[dict]] = {day.value[:7]: [] for day in publications}
+    for job in rows:
+        months[job["publication"][:7]].append(job)
     return Overview(
         scope=scope, start_date=start, end_date=last, total=len(rows),
         employers=len(companies), salary_count=salary_count,
@@ -373,7 +452,23 @@ def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:
         companies=companies,
         sources=_breakdown(source for job in rows for source in job["sources"]),
         publications=publications, salaries=groups,
+        roles=role_summary(rows), departments=_breakdown(job["department"] for job in rows),
+        sectors=_breakdown(job["sector"] for job in rows),
+        months=[MonthSummary(value=month, count=len(group), skills=_top_skills(group)) for month, group in months.items()],
     )
+
+
+@router.get('/paths', response_model=Study)
+def career_paths(scope: Annotated[AnalysisScope, Query()]):
+    # Local profile/area filters are market-specific and would skew a two-market comparison.
+    shared = scope.model_dump(include={'geo_scope', 'department', 'district', 'latitude', 'longitude',
+                                       'radius_km', 'empty', 'max_age_days', 'include_inactive'})
+    return compare_paths(AnalysisScope(**shared))
+
+
+@router.get('/capture-audit', response_model=MarketAudit)
+def capture_audit(market_id: str = 'industrial_engineering'):
+    return audit_sample(AnalysisScope(market_id=market_id, geo_scope='lima_callao', max_age_days=30, include_inactive=True))
 
 
 @router.get("/overview", response_model=Overview, response_model_exclude_none=True)
@@ -383,23 +478,24 @@ def overview(scope: Annotated[AnalysisScope, Query()]):
 
 def market_report(scope: AnalysisScope, sections: list[str], limit: int) -> dict:
     """Compute requested facets from one visible market sample."""
-    rows = _annotated_jobs(scope) if {"skills", "sources"}.intersection(sections) else scoped_jobs(scope)
+    rows = _annotated_jobs(scope) if {"skills", "sources", "roles"}.intersection(sections) else scoped_jobs(scope)
     start, end = visible_date_bounds(scope.max_age_days)
     limit = min(max(limit, 1), 30)
     report = {"offers_in_scope": len(rows), "published_from": start, "published_before": end,
               "scope_type": "visible_market_sample"}
     columns = {"areas": "primary_area", "districts": "district", "work_modes": "work_mode",
-               "seniorities": "seniority", "sectors": "sector"}
+               "seniorities": "seniority", "sectors": "sector", "departments": "department"}
     for name in sections:
         if name == "salaries":
             salaries, _ = salary_samples(rows)
             declared = sum(map(len, salaries.values()))
-            from statistics import median
-
             report[name] = {"offers_with_usable_pay": declared,
                             "share_pct": round(100 * declared / len(rows), 1) if rows else None,
                             "groups": [{"currency": c, "period": p, "count": len(v), "min": min(v),
                                         "median": median(v), "max": max(v)} for (c, p), v in sorted(salaries.items())]}
+            continue
+        if name == "roles":
+            report[name] = [item.model_dump(exclude_none=True) for item in role_summary(rows)[:limit]]
             continue
         if name == "skills":
             from radar.db.queries import get_profile
@@ -442,7 +538,9 @@ def matching_jobs(scope: AnalysisScope, dimension: Dimension | None, value: str 
         if dimension == "salary":
             midpoint = _salary_midpoint(job)
             return midpoint is not None and value == json.dumps([job["salary_currency"], job["salary_period"], _salary_bin(midpoint)], ensure_ascii=False, separators=(",", ":"))
-        column, fallback = {"area": ("primary_area", "No indicada"),
+        if dimension == "month":
+            return job["publication"][:7] == value
+        column, fallback = {"role": ("role", _UNKNOWN_ROLE), "department": ("department", _UNKNOWN_DEPARTMENT), "area": ("primary_area", "No indicada"),
                             "district": ("district", "Sin distrito"), "publication": ("publication", ""),
                             "seniority": ("seniority", "unknown"), "work_mode": ("work_mode", "unknown"),
                             "education": ("education", "No indicada"), "experience_years": ("experience_years", "No indicada")}[dimension]

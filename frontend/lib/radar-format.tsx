@@ -11,7 +11,7 @@ export const INITIAL_FILTERS: Filters = {
   work_mode: "",
   min_salary: "",
   max_salary: "",
-  include_unlisted_salary: "1",
+  include_unlisted_salary: "",
   max_age_days: "7",
   source: "",
   work_days: "",
@@ -29,27 +29,6 @@ export function matchesOfferSearch(job: { title: string; company: string | null 
   const query = normalize(search.trim());
   return !query || normalize(job.title).includes(query) || normalize(job.company || "").includes(query);
 }
-export type AnalysisFilterColumn = "area" | "skill" | "seniority" | "work_mode" | "district";
-
-export const SENIORITY_VALUES: Record<string, string> = {
-  practicante: "intern",
-  intern: "intern",
-  junior: "junior",
-  intermedio: "mid",
-  mid: "mid",
-  senior: "senior",
-};
-
-export const WORK_MODE_VALUES: Record<string, string> = {
-  presencial: "onsite",
-  onsite: "onsite",
-  híbrido: "hybrid",
-  hibrido: "hybrid",
-  hybrid: "hybrid",
-  remoto: "remote",
-  remote: "remote",
-};
-
 export const APPLIED_STATES = ["applied", "responded", "interview", "offer", "rejected", "ignored"];
 
 export const REASON_LABELS: Record<string, string> = {
@@ -59,15 +38,6 @@ export const REASON_LABELS: Record<string, string> = {
   duplicate: "duplicada",
   other: "otro",
 };
-
-export const ARCHIVE_FILTERS: Array<[string, string]> = [
-  ["", "todas"],
-  ["closed", "cerradas"],
-  ["not_interested", "sin interés"],
-  ["applied", "postuladas"],
-  ["duplicate", "duplicadas"],
-  ["other", "otro"],
-];
 
 export function formatDate(value: string | null) {
   if (!value) return "Fecha no indicada";
@@ -158,37 +128,24 @@ export function renderMarkdown(value: string): ReactNode[] {
   return blocks;
 }
 
+const PORTALS = [["linkedin", "LinkedIn"], ["indeed", "Indeed"], ["computrabajo", "Computrabajo"], ["bumeran", "Bumeran"], ["laborum", "Laborum"], ["empleosperu", "Empleos Perú"], ["gob.pe", "Empleos Perú"], ["glassdoor", "Glassdoor"], ["google", "Google"]] as const;
+const portalName = (host: string) => PORTALS.find(([part]) => host.includes(part))?.[1];
+
 export function sourceLabel(url: string | null) {
   if (!url) return "Abrir oferta original";
   try {
-    const host = new URL(url).hostname.toLowerCase();
-    if (host.includes("linkedin")) return "Ver en Linkedin";
-    if (host.includes("indeed")) return "Ver en Indeed";
-    if (host.includes("computrabajo")) return "Ver en Computrabajo";
-    if (host.includes("bumeran")) return "Ver en Bumeran";
-    if (host.includes("laborum")) return "Ver en Laborum";
-    if (host.includes("empleosperu") || host.includes("gob.pe")) return "Ver en Empleos Perú";
-    if (host.includes("glassdoor")) return "Ver en Glassdoor";
-    if (host.includes("google")) return "Ver en Google Jobs";
+    const name = portalName(new URL(url).hostname.toLowerCase());
+    return name ? `Ver en ${name === "Google" ? "Google Jobs" : name}` : "Ver oferta original";
   } catch {
     return "Abrir oferta original";
   }
-  return "Ver oferta original";
 }
 
 export function sourceName(url: string | null) {
   if (!url) return "Fuente n/i";
   try {
     const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
-    if (host.includes("linkedin")) return "Linkedin";
-    if (host.includes("indeed")) return "Indeed";
-    if (host.includes("computrabajo")) return "Computrabajo";
-    if (host.includes("bumeran")) return "Bumeran";
-    if (host.includes("laborum")) return "Laborum";
-    if (host.includes("empleosperu") || host.includes("gob.pe")) return "Empleos Perú";
-    if (host.includes("glassdoor")) return "Glassdoor";
-    if (host.includes("google")) return "Google";
-    return host.split(".")[0] || "Fuente";
+    return portalName(host) || host.split(".")[0] || "Fuente";
   } catch {
     return "Fuente n/i";
   }

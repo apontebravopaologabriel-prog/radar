@@ -13,3 +13,7 @@ export function startRefresh(body: RefreshRequest): Promise<RefreshAccepted> {
 export function fetchRefreshStatus(): Promise<RefreshState> {
   return requestJson("/api/refresh/status");
 }
+
+export function fetchCaptureCoverage() {
+  return requestJson<paths["/api/refresh/coverage"]["get"]["responses"][200]["content"]["application/json"]>("/api/refresh/coverage");
+}

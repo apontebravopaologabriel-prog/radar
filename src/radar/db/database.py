@@ -138,7 +138,7 @@ def _schema_section(start_marker: str, end_marker: str) -> str:
     return text[start : text.index(end_marker, start)]
 
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 
 def _relax_hidden_reason_check(conn: sqlite3.Connection) -> None:
@@ -177,6 +177,7 @@ def _ensure_runtime_schema(conn: sqlite3.Connection) -> None:
     ).fetchone()
     if current_version < SCHEMA_VERSION or missing_market_table:
         conn.executescript(_schema_section("-- Independent market projections", "-- End independent market projections"))
+        conn.executescript(_schema_section("-- Search provenance", "-- End search provenance"))
         conn.executescript(_schema_section("-- Agent pending write proposals", "-- End agent pending proposals"))
         run_columns = {row[1] for row in conn.execute("PRAGMA table_info(ingestion_runs)").fetchall()}
         if run_columns and "context" not in run_columns:

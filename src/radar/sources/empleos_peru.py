@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from radar.domain.models import RawJob
+from radar.sources.base import SearchBatch, fetch_details, http_status
 
 BASE_URL = "https://mtpe-candidatos.empleosperu.gob.pe"
 REQUEST_TIMEOUT = 20.0
@@ -58,7 +59,7 @@ _LIMA_PROVINCES_UBIGEO = {
 }
 
 
-def _resolve_ubigeo(loc: dict[str, Any]) -> str:
+def _resolve_ubigeo(loc: dict[str, Any]) -> str | None:
     district = str(loc.get("DISTRICT") or "").strip()
     if district in _LIMA_CALLAO_UBIGEO:
         return _LIMA_CALLAO_UBIGEO[district]
@@ -66,7 +67,7 @@ def _resolve_ubigeo(loc: dict[str, Any]) -> str:
     if province in _LIMA_PROVINCES_UBIGEO:
         return _LIMA_PROVINCES_UBIGEO[province]
     dept = str(loc.get("DEPARTMENT") or "").strip()
-    return _UBIGEO_DEPARTMENTS.get(dept, "Lima")
+    return _UBIGEO_DEPARTMENTS.get(dept)
 
 
 def _strip_html(raw: str | None) -> str:
@@ -83,6 +84,7 @@ class EmpleosPeruSource:
     """Adaptador público sin sesión para Empleos Perú (MTPE - mtpe-candidatos.empleosperu.gob.pe)."""
 
     name = "Empleos Perú"
+    defer_details = False
 
     def __init__(self, base_url: str = BASE_URL, timeout: float = REQUEST_TIMEOUT):
         self.base_url = base_url.rstrip("/")
@@ -92,7 +94,9 @@ class EmpleosPeruSource:
                hours_old: int | None = None, offset: int = 0) -> list[RawJob]:
         try:
             items = self._search_api(query, location, limit)
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
+            if http_status(exc) in (403, 429):
+                raise
             items = self._search_html(query, location, limit)
             if not items:
                 raise  # An empty HTML fallback does not establish coverage after an API failure.
@@ -102,7 +106,13 @@ class EmpleosPeruSource:
                     items = self._search_html(query, location, limit)
                 except (OSError, ValueError):
                     pass  # A successful API response can legitimately be empty.
-        return [self._to_job(item) for item in items[:limit]]
+
+        jobs = SearchBatch(deferred=self.defer_details)
+        for item in items[:limit]:
+            job = self._to_job(item)
+            job.discovery_query = item.pop('_radar_query', query)
+            jobs.append(job)
+        return jobs
 
     def _search_api(self, query: str, location: str | None, limit: int) -> list[dict[str, Any]]:
         clean_limit = min(max(limit, 1), 50)
@@ -145,20 +155,18 @@ class EmpleosPeruSource:
                         if key and key in seen:
                             continue
                         seen.add(key)
+                        item['_radar_query'] = urllib.parse.unquote(url.split('=', 1)[1].split('&', 1)[0])
                         collected.append(item)
             except (OSError, ValueError) as exc:
+                if http_status(exc) in (403, 429):
+                    raise
                 last_error = exc
         if not succeeded and last_error is not None:
             raise last_error
         selected = collected[:limit]
-        if len(selected) > 1:
-            # El detalle es 1 HTTP por vacante sin descripcion: secuencial tardaba
-            # minutos por step con limites altos; en paralelo acotado rinde igual.
-            from concurrent.futures import ThreadPoolExecutor
-
-            with ThreadPoolExecutor(max_workers=8) as pool:
-                return list(pool.map(self._enrich_detail, selected))
-        return [self._enrich_detail(item) for item in selected]
+        if self.defer_details:
+            return selected
+        return fetch_details(selected, self._enrich_detail)
 
     def _enrich_detail(self, item: dict[str, Any]) -> dict[str, Any]:
         if item.get("jobDescription") or item.get("descripcion") or item.get("description"):
@@ -175,8 +183,9 @@ class EmpleosPeruSource:
                 detail = json.loads(resp.read().decode("utf-8", errors="replace"))
                 if isinstance(detail, dict):
                     return {**item, **{k: v for k, v in detail.items() if v is not None}}
-        except (urllib.error.URLError, TimeoutError, ValueError, OSError):
-            pass
+        except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
+            if http_status(exc) in (403, 429):
+                raise
         return item
 
     def _search_html(self, query: str, location: str | None, limit: int) -> list[dict[str, Any]]:
@@ -266,7 +275,6 @@ class EmpleosPeruSource:
             item.get("ubicacion")
             or item.get("location")
             or ", ".join(filter(None, (item.get("distrito"), item.get("provincia"), item.get("departamento"))))
-            or "Lima"
         )
         if isinstance(location, dict):
             location = _resolve_ubigeo(location)
@@ -325,7 +333,7 @@ class EmpleosPeruSource:
             company=str(company).strip() if company else None,
             url=url,
             external_id=offer_id,
-            location=str(location).strip() if location else "Lima",
+            location=str(location).strip() if location else None,
             description=description,
             published_at=published,
             salary_min=float(salary_min) if isinstance(salary_min, (int, float)) else None,

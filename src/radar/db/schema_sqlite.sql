@@ -299,6 +299,22 @@ CREATE TABLE IF NOT EXISTS ingestion_runs (
     status TEXT NOT NULL DEFAULT 'running'
 );
 
+-- Search provenance
+CREATE TABLE IF NOT EXISTS job_discoveries (
+    run_id TEXT NOT NULL REFERENCES ingestion_runs(id),
+    job_id TEXT NOT NULL REFERENCES jobs(id),
+    source_id TEXT NOT NULL REFERENCES sources(id),
+    source_url TEXT NOT NULL,
+    effective_query TEXT NOT NULL,
+    page INTEGER,
+    card_hash TEXT,
+    detail_checked_at TEXT,
+    PRIMARY KEY(run_id, source_id, source_url)
+);
+CREATE INDEX IF NOT EXISTS discoveries_job_idx ON job_discoveries(job_id);
+CREATE INDEX IF NOT EXISTS discoveries_card_idx ON job_discoveries(source_id, source_url, detail_checked_at DESC);
+-- End search provenance
+
 CREATE TABLE IF NOT EXISTS job_requirements (
     id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
     job_id TEXT REFERENCES jobs(id) ON DELETE CASCADE,

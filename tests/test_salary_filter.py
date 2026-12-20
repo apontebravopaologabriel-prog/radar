@@ -37,4 +37,5 @@ def test_salary_range_matches_overlapping_bands_and_excludes_unknown():
     assert client.get('/api/jobs?max_salary=-1').status_code == 422
     assert len(client.get('/api/map/jobs?max_salary=1500').json()["features"]) == 1
     params = {"market_id": "industrial_engineering", "min_salary": 1500, "max_salary": 2500}
-    assert client.get('/api/analytics/overview', params=params).json()["total"] == len(expected)
+    assert client.get('/api/analytics/overview', params=params).json()["total"] == len(expected) - 1
+    assert {j['title'] for j in client.get('/api/analytics/offers', params=params).json()['jobs']} == expected - {'Analista logistica 7'}

@@ -107,7 +107,7 @@ def test_failed_backoff_and_lock(isolated, monkeypatch):
 def test_cli_status(isolated, monkeypatch, status, code):
     from radar.cli import main
     monkeypatch.setattr("sys.argv", ["radar", "refresh"])
-    monkeypatch.setattr(capture, "run_capture", lambda *a: {"status": status})
+    monkeypatch.setattr(capture, "run_capture", lambda *a, **kw: {"status": status})
     with pytest.raises(SystemExit) as exc:
         main()
     assert exc.value.code == code

@@ -72,6 +72,8 @@ def main() -> None:
     refresh.add_argument("--cities", default=None, help="Ciudades extra separadas por comas (por defecto RADAR_CITIES)")
     refresh.add_argument("--max-age-days", type=int, default=None, help="Ventana de frescura (por defecto RADAR_MAX_AGE_DAYS o 10)")
     refresh.add_argument("--scheduled", action="store_true", help="Ejecuta solo si venció el intervalo guardado")
+    refresh.add_argument('--mode', choices=['regular', 'incremental', 'districts', 'deep'], default='regular',
+                         help='Captura normal, novedades, barrido de distritos o captura profunda')
     refresh.add_argument("--no-computrabajo", action="store_true", help="Omite Computrabajo en esta corrida")
     career = sub.add_parser("career", help="Herramientas para paquetes de carrera")
     career.add_argument("action", choices=["validate", "list"])
@@ -159,12 +161,17 @@ def main() -> None:
 
         capture_args = (args.cities, args.max_age_days, False if args.no_computrabajo else None)
         if args.scheduled:
+            if args.mode != 'regular':
+                parser.error('--scheduled usa el plan normal; usa --mode sin --scheduled para una captura puntual')
             summary = run_scheduled(*capture_args)
         else:
             with capture_lock() as acquired:
                 if not acquired:
                     raise SystemExit("Ya hay una captura en curso.")
-                summary = run_capture(*capture_args)
+                try:
+                    summary = run_capture(*capture_args, mode=args.mode)
+                except ValueError as exc:
+                    parser.error(str(exc))
         raise SystemExit(2 if summary["status"] == "partial" else 1 if summary["status"] == "failed" else 0)
     elif args.command == "backup":
         from radar.system import backup_database

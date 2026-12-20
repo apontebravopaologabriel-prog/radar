@@ -214,6 +214,7 @@ def create_custom_career(payload: CustomCareer) -> dict[str, Any]:
 
 
 class RefreshRequest(BaseModel):
+    mode: Literal['regular', 'incremental', 'districts', 'deep'] = 'regular'
     market_ids: list[str] = Field(default_factory=list, max_length=4)
     places: list[str] = Field(default_factory=list, max_length=3)
     limit: int = Field(default=50, ge=1, le=50)
@@ -243,8 +244,8 @@ class RefreshStatus(BaseModel):
 @router.post("/refresh", status_code=202, response_model=RefreshStatus, response_model_exclude_unset=True)
 def refresh(payload: RefreshRequest) -> dict[str, Any]:
     try:
-        return start_refresh(payload.places or None, limit=payload.limit, market_ids=payload.market_ids or None)
-    except CareerPackError as exc:
+        return start_refresh(payload.places or None, limit=payload.limit, market_ids=payload.market_ids or None, mode=payload.mode)
+    except (CareerPackError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -253,6 +254,51 @@ def refresh(payload: RefreshRequest) -> dict[str, Any]:
 @router.get("/refresh/status", response_model=RefreshStatus, response_model_exclude_unset=True)
 def refresh_state() -> dict[str, Any]:
     return refresh_status()
+
+
+class CaptureCoverageRow(BaseModel):
+    source: str
+    location: str | None
+    query: str
+    succeeded: int
+    failed: int
+    skipped: int
+    found: int
+    created: int
+    pages: int | None
+    reused: int
+    discarded: int
+    last_stop: str
+    saturated: int
+    updated: int
+    relevant: int | None
+
+
+@router.get("/refresh/coverage", response_model=list[CaptureCoverageRow])
+def capture_coverage():
+    """Aggregate recorded search outcomes, not distinct offers, over the past 30 days."""
+    from radar.db.database import readonly_connection
+
+    with readonly_connection() as conn:
+        return [dict(zip(CaptureCoverageRow.model_fields, row, strict=True)) for row in conn.execute(
+            """WITH runs AS (
+                 SELECT json_extract(context,'$.source') portal,
+                        coalesce(json_extract(context,'$.district'),json_extract(context,'$.location')) place,
+                        query,status,jobs_found,jobs_created,jobs_updated,context,started_at,rowid seq,
+                        coalesce(json_extract(context,'$.stop'),CASE WHEN status='skipped' THEN 'restricted'
+                            WHEN status IN ('timeout','failed') THEN 'failed' ELSE 'unverified' END) reason
+                 FROM ingestion_runs
+                 WHERE finished_at IS NOT NULL AND datetime(started_at) >= datetime('now','-30 days')
+                   AND json_type(context,'$.source')='text' AND json_type(context,'$.location') IS NOT NULL
+               ), ranked AS (SELECT *,row_number() OVER(PARTITION BY portal,place,query ORDER BY started_at DESC,seq DESC) rn FROM runs)
+               SELECT portal,place,query,sum(status='success'),sum(status IN ('failed','timeout')),sum(status='skipped'),
+                      sum(jobs_found),sum(jobs_created),sum(json_extract(context,'$.pages')),
+                      coalesce(sum(json_extract(context,'$.details_reused')),0),coalesce(sum(json_extract(context,'$.discarded')),0),
+                      max(CASE WHEN rn=1 THEN reason END),sum(reason='budget'),sum(jobs_updated),
+                      CASE WHEN count(json_extract(context,'$.relevant'))=sum(status='success')
+                           THEN sum(json_extract(context,'$.relevant')) END
+               FROM ranked GROUP BY 1,2,3 ORDER BY 7 DESC, 1,2,3"""
+        )]
 
 
 class WeightsUpdate(BaseModel):

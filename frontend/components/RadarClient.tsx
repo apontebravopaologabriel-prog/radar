@@ -52,6 +52,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
   const [marketRevision, setMarketRevision] = useState(0);
   const [viewResetRevision, setViewResetRevision] = useState(0);
   const [analysisDetailOpen, setAnalysisDetailOpen] = useState(false);
+  const [analysisOptions, setAnalysisOptions] = useState<Pick<AnalysisScope, "department" | "sector" | "role" | "include_inactive"> & { nationwide?: boolean }>({});
   const refreshMarketResults = useCallback(() => setMarketRevision((current) => current + 1), []);
   useEffect(() => {
     const controller = new AbortController();
@@ -512,6 +513,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
   const filtersAvailable = activeView === "map" || activeView === "analysis";
 
   function resetExploreView() {
+    setAnalysisOptions({});
     setFilters({ ...INITIAL_FILTERS, market_id: marketId });
     setDraftSearch("");
     setSelectedSkill(null);
@@ -533,7 +535,8 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
 
   function restoreAnalysisScope(scope: AnalysisScope) {
     if (!markets.some((market) => market.id === scope.market_id)) { setStatusError("El mercado de esta vista ya no está disponible."); return; }
-    const next = filtersFromScope(scope);
+    const next = { ...filtersFromScope(scope), geo_scope: INITIAL_FILTERS.geo_scope };
+    setAnalysisOptions({ nationwide: !scope.geo_scope, department: scope.department, sector: scope.sector, role: scope.role, include_inactive: scope.include_inactive });
     setFilters(next); setDraftSearch(next.search); setSelectedSkill(scope.skill || null);
     setSelectedDistrictKey(scope.district ? districtKey(scope.district) : null);
     if (scope.radius_km != null && scope.latitude != null && scope.longitude != null) {
@@ -604,22 +607,26 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     analysisMapMode === "radar" || filters.profile_mode !== INITIAL_FILTERS.profile_mode ||
     filters.geo_scope !== INITIAL_FILTERS.geo_scope ||
     (activeView === "map" && (showFavorites || showHidden || selectedId !== null)) ||
-    (activeView === "analysis" && analysisDetailOpen);
-  const analysisQueryScope = useMemo<AnalysisScope>(() => ({
-    ...analysisScope(filters, selectedSkill),
-    ...(analysisMapMode === "radar"
-      ? radarDistrictKey ? { latitude: radarCenter.latitude, longitude: radarCenter.longitude, radius_km: radarRadiusKm } : { empty: true }
-      : selectedDistrictKey ? { district: selectedDistrictKey } : {}),
-  }), [filters, selectedSkill, radarCenter, radarRadiusKm, radarDistrictKey, selectedDistrictKey, analysisMapMode]);
+    (activeView === "analysis" && (analysisDetailOpen || Object.values(analysisOptions).some(Boolean)));
+  const analysisQueryScope = useMemo<AnalysisScope>(() => {
+    const { nationwide, ...options } = analysisOptions;
+    return {
+      ...analysisScope(filters, selectedSkill), ...options,
+      ...(nationwide ? { geo_scope: undefined } : analysisMapMode === "radar"
+        ? radarDistrictKey ? { latitude: radarCenter.latitude, longitude: radarCenter.longitude, radius_km: radarRadiusKm } : { empty: true }
+        : selectedDistrictKey ? { district: selectedDistrictKey } : {}),
+    };
+  }, [analysisOptions, filters, selectedSkill, radarCenter, radarRadiusKm, radarDistrictKey, selectedDistrictKey, analysisMapMode]);
   useEffect(() => {
     if (!marketReady) return;
     try { sessionStorage.setItem("radar.explore.filters.v1", JSON.stringify({ filters, skill: selectedSkill })); } catch { /* Storage is optional. */ }
   }, [filters, selectedSkill, marketReady]);
   const analysisLabels = useMemo(() => {
-    const labels = [marketLabel, `${filters.max_age_days} días`, "Lima/Callao"];
+    const labels = [marketLabel, `${filters.max_age_days} días`, analysisQueryScope.geo_scope ? "Lima/Callao" : "Perú"];
     if (analysisQueryScope.radius_km) labels.push(`${radarLabel || radarDistrict?.district || "Centro del radar"} · ${radarRadiusKm} km`);
     else if (analysisQueryScope.empty) labels.push("Radar sin centro");
-    else if (selectedDistrictKey) labels.push(selectedDistrict?.district || selectedDistrictKey);
+    else if (analysisQueryScope.district && selectedDistrictKey) labels.push(selectedDistrict?.district || selectedDistrictKey);
+    for (const key of ["department", "sector", "role"] as const) if (analysisQueryScope[key]) labels.push(analysisQueryScope[key]!);
     for (const key of ["area", "source", "search", "seniority", "work_mode"] as const) if (filters[key]) labels.push(SCOPE_LABELS[filters[key]!] || filters[key]!);
     if (selectedSkill) labels.push(SCOPE_LABELS[selectedSkill] || selectedSkill);
     if (filters.min_salary || filters.max_salary) labels.push(`Sueldo (S/ al mes) ${filters.min_salary || "sin mínimo"}–${filters.max_salary || "sin máximo"}`);
@@ -649,7 +656,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
           <MarketControls markets={markets} marketId={marketId} onMarket={changeMarket} />
           <form className="search-box" onSubmit={submitSearch}><span>⌕</span><input value={draftSearch} onChange={(event) => setDraftSearch(event.target.value)} placeholder="Cargo, empresa o palabra clave" aria-label="Buscar ofertas" /><button type="submit" aria-label="Buscar">↵</button></form>
 
-          <div className="primary-filters"><label>Área profesional<select value={filters.area} onChange={(event) => updateFilter("area", event.target.value)}>{areas.map((area) => <option key={area} value={area}>{area || "Todas"}</option>)}</select></label><label>Antigüedad<select value={filters.max_age_days} onChange={(event) => updateFilter("max_age_days", event.target.value)}><option value="3">3 días</option><option value="7">7 días</option><option value="14">14 días</option><option value="30">30 días</option><option value="90">90 días</option></select></label></div>
+          <div className="primary-filters"><label>Área profesional<select value={filters.area} onChange={(event) => updateFilter("area", event.target.value)}>{areas.map((area) => <option key={area} value={area}>{area || "Todas"}</option>)}</select></label><label>Antigüedad<select value={filters.max_age_days} onChange={(event) => updateFilter("max_age_days", event.target.value)}><option value="3">3 días</option><option value="7">7 días</option><option value="14">14 días</option><option value="30">30 días</option><option value="90">90 días</option><option value="365">365 días</option></select></label></div>
           <div className="filter-summary"><span>{activeFilterCount ? `${activeFilterCount} ${activeFilterCount === 1 ? "filtro modificado" : "filtros modificados"}` : "Todos los criterios"}</span>{activeFilterCount > 0 && <button type="button" className="clear-all-filters" onClick={() => { setFilters({ ...INITIAL_FILTERS, market_id: marketId }); setDraftSearch(""); setSelectedSkill(null); }}>Limpiar</button>}</div>
           <details className="market-extra-filters"><summary>Más filtros</summary><div className="filter-section">
             <label>Relevancia<select value={filters.relevance_tier || ""} onChange={(event) => updateFilter("relevance_tier", event.target.value)}><option value="market">Todo el mercado</option><option value="target">Puestos priorizados del mercado</option><option value="core">Núcleo del mercado</option><option value="adjacent">Áreas relacionadas</option><option value="out_of_focus">Fuera de foco</option><option value="">Incluir ofertas ajenas al mercado</option></select></label>
@@ -685,6 +692,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
             />
           ) : mode === "analysis" ? (
             <AnalysisView scope={analysisQueryScope} scopeLabels={analysisLabels} onContextChange={setAnalysisContext}
+              onScopeOptions={options => setAnalysisOptions(current => ({ ...current, ...options }))}
               resetRevision={viewResetRevision} onDetailOpenChange={setAnalysisDetailOpen}
               onRestoreScope={restoreAnalysisScope} onToggleFavorite={toggleFavorite} onMarkApplied={markApplied} onQuickHide={hideJob}
               onApplyChartFilter={(key, value) => {

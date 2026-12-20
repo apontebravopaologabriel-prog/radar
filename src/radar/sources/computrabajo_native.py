@@ -10,7 +10,8 @@ from bs4 import BeautifulSoup
 
 from radar import __version__
 from radar.normalize import normalize_text
-from radar.sources.base import query_variants
+from radar.salary import extract_salary
+from radar.sources.base import fetch_details, http_status, query_variants
 
 BASE = "https://pe.computrabajo.com"
 DETAIL = "https://oferta.computrabajo.com/offer/"
@@ -89,27 +90,44 @@ def _enrich_item(client, item):
         return item
     try:
         data = detail(json.loads(fetch(client, DETAIL+offer_id+"/d/j?ipo=3&iapo=1")))
-        # Keep publication date, identity, location and public URL from the search card.
+        # Do not let a detail placeholder replace a usable salary from the public card.
+        if item.get("salary") and not extract_salary(str(data.get("salary") or "")):
+            data.pop("salary", None)
         item.update({k: v for k, v in data.items() if v})
-    except (httpx.HTTPError, ValueError):
-        pass
+    except (httpx.HTTPError, ValueError) as exc:
+        if http_status(exc) in (403, 429):
+            raise
     return item
 
 
-# El slug une todas las palabras de la frase del paquete: una consulta larga puede
-# no devolver nada aunque el mercado tenga ofertas del rol (igual que en Bumeran).
-# Se reintenta con prefijos mas cortos solo cuando la frase completa quedo vacia.
+def enrich_cards(items):
+    with httpx.Client(timeout=30, headers=HEADERS, follow_redirects=True) as client:
+        return fetch_details(items, lambda item: _enrich_item(client, item))
 
 
-def search(query, location, limit, enrich=True, offset=0):
-    for variant in query_variants(query):
-        items = _search_once(variant, location, limit, enrich=enrich, offset=offset)
-        if items:
-            return items
-    return []
+def search(query, location, limit, enrich=True, offset=0, *, trace=None):
+    # A sparse long phrase is not evidence of a sparse market. Try one broader prefix.
+    variants = query_variants(query)
+    selected = {}
+    pages = 0
+    for variant in dict.fromkeys([query, variants[-1]]):
+        evidence = {}
+        items = _search_once(variant, location, limit, enrich=False, offset=offset, trace=evidence)
+        pages += evidence['pages']
+        for item in items:
+            key = item.get('offerId') or item.get('url')
+            if trace is not None:
+                item['_query'] = variant
+            selected.setdefault(key, item)
+        if offset or len(selected) >= min(5, limit):
+            break
+    if trace is not None:
+        trace.update(pages=pages, stop='budget' if len(selected) >= limit else evidence['stop'] if items else 'sparse' if selected else 'empty')
+    rows = list(selected.values())[:limit]
+    return enrich_cards(rows) if enrich and rows else rows
 
 
-def _search_once(query, location, limit, enrich=True, offset=0):
+def _search_once(query, location, limit, enrich=True, offset=0, *, trace=None):
     base_url = BASE + "/trabajo-de-" + _slug(query)
     if location:
         base_url += "-en-" + _slug(location)
@@ -118,22 +136,24 @@ def _search_once(query, location, limit, enrich=True, offset=0):
     seen: set[str] = set()
     with httpx.Client(timeout=30, headers=HEADERS, follow_redirects=True) as client:
         page = 1
-        while len(collected) < wanted:
+        stop = 'budget'
+        while len(collected) < wanted and page <= max(2, (wanted + 19) // 20 + 2):
             url = base_url if page == 1 else f"{base_url}?p={page}"
             batch = cards(fetch(client, url))
-            fresh = [i for i in batch if str(i.get("offerId")) not in seen]
-            if not fresh:
-                break
-            for item in fresh:
-                seen.add(str(item.get("offerId")))
-            collected.extend(fresh)
+            before = len(collected)
+            for item in batch:
+                key = item.get('offerId') or item.get('url')
+                if not key or key in seen:
+                    continue
+                seen.add(key)
+                if trace is not None:
+                    item['_page'] = page
+                collected.append(item)
             page += 1
+            if len(collected) == before:
+                stop = 'repeated' if batch else 'exhausted' if collected else 'empty'
+                break
+        if trace is not None:
+            trace.update(pages=page - 1, stop=stop)
         selected = collected[max(0, int(offset)):][:max(0, int(limit))]
-        if enrich and selected:
-            # El detalle es 1 HTTP por oferta: en paralelo acotado (el cliente httpx
-            # sincronico comparte el pool entre hilos) en vez de secuencial.
-            from concurrent.futures import ThreadPoolExecutor
-
-            with ThreadPoolExecutor(max_workers=8) as pool:
-                selected = list(pool.map(lambda item: _enrich_item(client, item), selected))
-        return selected
+    return enrich_cards(selected) if enrich and selected else selected

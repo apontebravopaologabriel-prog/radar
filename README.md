@@ -23,7 +23,7 @@ Radar is an open-source, single-user desktop application. The browser is a local
 ## Daily use
 
 - **Mapa:** use **Distritos** for coverage or **Radar** for approximate distance. The offer tray opens in **Ofertas**, sorted by fit points by default (globally and per district). Configure optional criteria under **Ajustes → Búsqueda**. Open a result for **Encaje**, **Descripción** and **Avisos**. Star or archive offers without leaving the map.
-- **Análisis:** see demand, salary, advertised work days and employment terms for the current selection. Open a chart to inspect its offers, mark a favorite or register a past submission.
+- **Análisis:** compare title rank, required experience, published pay and skills in the map selection or across Peru. Include closed offers and use a period of 30 days or more to compare monthly publications. Favorites, hiding and tracking never change the market counts.
 - **Mi búsqueda:** register a submission or next step, or use **Pegar enlace** to bring in an offer you found elsewhere. Radar never submits applications or sends messages.
 
 ## Settings
@@ -33,7 +33,7 @@ Radar is an open-source, single-user desktop application. The browser is a local
 | **Mi CV** | Edit or import factual experience, education and skills. |
 | **Búsqueda** | Choose a reference career, edit preferences and refresh offers. |
 | **IA** | Enable the [optional chat](docs/agent.md) to work with the current screen, or copy the [MCP configuration](docs/mcp.md) for an external client. MCP is read-only by default and does not require chat or a Radar API key. |
-| **Datos** | Back up the local database. See [what else to back up](docs/operations.md#what-to-back-up-and-where) for CV files and custom careers. |
+| **Datos** | Inspect search coverage by portal, location and query, or back up the local database. See [what else to back up](docs/operations.md#what-to-back-up-and-where) for CV files and custom careers. |
 
 ## Reference
 

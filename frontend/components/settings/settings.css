@@ -3,6 +3,10 @@
    las reglas de escritorio van en el @media del final para que ganen la cascada sobre las de aquí arriba. */
 .m-app .m-main:has(.settings-stack) { max-width: none; margin: 0; padding: 22px 16px 40px; }
 .settings-stack > .m-head { padding: 0 0 10px; }
+.set-coverage-scroll { max-height: 440px; overflow: auto; }
+.set-coverage { width: 100%; border-collapse: collapse; text-align: left; }
+.set-coverage :is(th, td) { border-bottom: 1px solid #444; padding: 6px 8px; }
+.set-coverage th { position: sticky; top: 0; background: #212121; }
 .settings-stack > .m-head h1::before { content: none; }
 .set-shell { display: flex; flex-direction: column; }
 .set-rail { display: flex; gap: 4px; margin: 4px 0 18px; border-bottom: 1px solid var(--line); overflow-x: auto; }

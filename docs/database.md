@@ -21,7 +21,8 @@ it). Never delete the `.db`.
 | `job_areas` | Primary/secondary area per offer, evidence, confidence (max 3, one primary) |
 | `skills`, `job_skills` | Normalized skill catalog and per-offer skills with importance, type and evidence |
 | `job_requirements` | Education, experience, languages and other requirements |
-| `ingestion_runs` | Audit of ingestion runs |
+| `ingestion_runs` | Audit of ingestion runs (search query, JSON context, stop reason, pages, counts) |
+| `job_discoveries` | Search provenance per run/source/URL: effective query, page, card hash, detail check timestamp |
 | `user_profile`, `user_skills` | Profile and skill levels, separate from the market |
 | `profile_versions` | Immutable profile snapshots (one per explicit update) |
 | `job_scores` | Match engine output |

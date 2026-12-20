@@ -34,6 +34,7 @@ def test_mcp_window_market_overrides_and_salary_period_share_the_same_sample(mon
     from datetime import UTC, datetime
 
     from radar.db.database import connection
+    from radar.db.queries import set_job_user_status
     from radar.db.repository import ingest_jobs
     from radar.domain.models import RawJob
     from radar.freshness import visible_date_bounds
@@ -65,6 +66,12 @@ def test_mcp_window_market_overrides_and_salary_period_share_the_same_sample(mon
                                              "min": 24000, "median": 24000, "max": 24000}]
     assert tools.get_salary_stats(market_id="industrial_engineering")["groups"][0]["period"] == "year"
     assert search(max_age_days=8)["returned"] == 3
+    set_job_user_status(annual["id"], "hidden")
+    leadership = registry["analyze_market"].fn(sections=["roles", "departments"])
+    assert leadership["offers_in_scope"] == 2
+    assert {row["value"] for row in leadership["roles"]} == {"Prácticas", "Analista"}
+    assert {row["value"] for row in leadership["departments"]} == {"Lima", "Arequipa"}
+    set_job_user_status(annual["id"], "visible")
     assert [j["title"] for j in search(market_id="sistemas_software")["jobs"]] == ["Desarrollador Java"]
     nearby = search(market_id="sistemas_software", near="Ate", radius_km=5, sort="distance")["jobs"]
     assert len(nearby) == 1 and nearby[0]["distance_km"] == 0
@@ -461,7 +468,7 @@ def test_refresh_market_is_a_confirmed_write_and_builds_place_focused_steps(monk
     state = refresh.start_place_refresh("Miraflores")
     assert state["place"] == "Miraflores" and captured
     assert any(step["source"] == "jobspy" and step["location"] == "Miraflores, Lima" for step in captured)
-    assert any(step["source"] == "computrabajo" and step["location"] == "Lima" and "Miraflores" in step["query"] for step in captured)
+    assert any(step["source"] == "computrabajo" and step["location"] == "Lima-en-Miraflores" and step["district"] == "Miraflores" for step in captured)
     refresh._state["running"] = False
     with pytest.raises(ValueError):
         refresh.start_place_refresh("Marte")

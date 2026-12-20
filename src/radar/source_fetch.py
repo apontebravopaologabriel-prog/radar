@@ -20,9 +20,9 @@ def _child(sender, function: Callable, args: tuple) -> None:
     try:
         sender.send((True, function(*args)))
     except Exception as exc:  # noqa: BLE001 - transport errors to the parent
-        response = getattr(exc, "response", None)
-        status = getattr(exc, "status_code", None) or getattr(response, "status_code", None) or getattr(exc, "code", None)
-        sender.send((False, (str(exc)[:500], status)))
+        from radar.sources.base import http_status
+
+        sender.send((False, (str(exc)[:500], http_status(exc))))
     finally:
         sender.close()
 
@@ -67,7 +67,16 @@ def _search(source_name: str, query: str, location: str | None, limit: int,
             hours_old: int | None = None, offset: int = 0):
     from radar.pipeline import resolve_source
 
-    return list(resolve_source(source_name).search(query, location, limit, hours_old=hours_old, offset=offset))
+    return discover(resolve_source(source_name), query, location, limit, hours_old, offset)
+
+
+def discover(source, query, location, limit, hours_old, offset):
+    from radar.sources.base import SearchBatch
+
+    if hasattr(source, 'defer_details'):
+        source.defer_details = True
+    jobs = source.search(query, location, limit, hours_old=hours_old, offset=offset)
+    return jobs if isinstance(jobs, SearchBatch) else list(jobs)
 
 
 def fetch_jobs(source_name: str, query: str, location: str | None, limit: int, timeout: float,

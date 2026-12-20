@@ -45,6 +45,8 @@
    "developer",
    "programador",
    "software engineer",
+   "arquitecto de software",
+   "software architect",
    "ingeniero de software",
    "backend",
    "frontend",
@@ -1418,27 +1420,28 @@
   "practicante de sistemas",
   "desarrollador junior",
   "analista de datos",
-  "soporte ti"
+  "soporte TI"
  ],
  "market_queries": [
-  "desarrollador backend Java Spring",
-  "desarrollador frontend React Angular",
-  "desarrollador full stack",
-  "desarrollador Python",
-  "desarrollador .NET C#",
-  "desarrollador mobile Android iOS Flutter",
-  "ingeniero de datos ETL SQL",
-  "data scientist machine learning",
-  "analista de datos Power BI SQL",
-  "cloud engineer AWS Azure",
-  "devops Kubernetes Docker",
-  "analista de ciberseguridad SOC",
-  "QA tester automatizacion de pruebas",
-  "analista funcional de sistemas ERP SAP",
-  "product owner scrum master",
-  "soporte técnico TI mesa de ayuda",
-  "practicante de sistemas tecnología",
-  "administrador de base de datos DBA"
+  "desarrollador backend", "desarrollador frontend", "desarrollador full stack",
+  "desarrollador Python", "desarrollador net", "desarrollador mobile",
+  "ingeniero de datos", "data engineer", "data scientist", "machine learning",
+  "analista de datos", "business intelligence", "cloud engineer", "devops", "site reliability engineer",
+  "ciberseguridad", "seguridad de la informacion", "analista QA", "automatizacion de pruebas",
+  "analista funcional", "consultor SAP", "product owner", "scrum master", "soporte TI", "mesa de ayuda",
+  "administrador de redes", "infraestructura TI", "practicante de sistemas", "administrador de base de datos",
+  "arquitecto de software", "arquitecto cloud", "software engineer", "tech lead", "lider tecnico",
+  "jefe de sistemas", "gerente de TI", "analista de sistemas", "desarrollador Java", "diseñador UX", "desarrollador junior"
+ ],
+ "district_queries": [
+  "soporte TI", "desarrollador", "analista de sistemas", "practicante de sistemas",
+  "analista de datos", "infraestructura TI", "analista QA", "jefe de sistemas",
+  "analista funcional", "devops", "ciberseguridad", "ingeniero de datos"
+ ],
+ "national_queries": [
+  "desarrollador remoto", "ingeniero de datos", "arquitecto de software", "jefe de sistemas",
+  "software engineer", "devops", "analista de sistemas", "soporte TI",
+  "cloud engineer", "ciberseguridad", "analista de datos", "tech lead"
  ],
  "area_evidence_rules": {
   "Desarrollo de software": {
@@ -1446,6 +1449,8 @@
     "desarrollador",
     "developer",
     "software engineer",
+    "arquitecto de software",
+    "software architect",
     "ingeniero de software",
     "backend",
     "frontend",

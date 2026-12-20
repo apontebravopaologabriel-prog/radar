@@ -253,7 +253,7 @@ def get_screen_analysis(
 
 
 MarketSection = Literal["skills", "salaries", "areas", "districts", "companies", "work_modes",
-                        "seniorities", "sectors", "sources", "education", "experience"]
+                        "seniorities", "sectors", "sources", "education", "experience", "roles", "departments"]
 
 
 @tool(chat=False)
@@ -271,8 +271,8 @@ def analyze_market(
     sector: str | None = None,
     exclude_sector: str | None = None,
 ) -> dict:
-    """Resume las ofertas visibles de un mercado y periodo. Pide solo las secciones necesarias.
-    `salaries` separa moneda y periodo real; el conteo es de la muestra filtrada, no de toda la base."""
+    """Resume la muestra de mercado independientemente de tu bandeja. `roles` compara jerarquía del título,
+    experiencia y mínimo mensual en soles; `departments` muestra cobertura; `salaries` separa moneda y periodo."""
     from radar.analysis import AnalysisScope, market_report
     from radar.geolocation import infer_location
     from radar.query_context import CURRENT_QUERY

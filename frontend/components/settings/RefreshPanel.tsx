@@ -10,6 +10,7 @@ const SOURCE_LABELS: Record<string, string> = { jobspy: "JobSpy", indeed: "Indee
 export default function RefreshPanel({ places, onError, autoStart = false, chooseMarkets = false }: { places: string[]; onError: (e: unknown) => void; autoStart?: boolean; chooseMarkets?: boolean }) {
   const [markets, setMarkets] = useState<Career["tracks"]>([]);
   const [target, setTarget] = useState("industrial_engineering");
+  const [mode, setMode] = useState<"regular" | "incremental" | "districts" | "deep">("regular");
   useEffect(() => {
     if (!chooseMarkets) return;
     api.career().then((career) => { setMarkets(career.tracks); setTarget((old) => career.tracks.some((m) => m.id === old) ? old : career.active); }).catch(onError);
@@ -37,16 +38,20 @@ export default function RefreshPanel({ places, onError, autoStart = false, choos
       const marketIds = chooseMarkets
         ? (target === "both" ? markets.map((m) => m.id) : [target])
         : undefined;
-      setState(await startRefresh({ places, market_ids: marketIds }));
+      setState(await startRefresh({ places, market_ids: marketIds, mode }));
       poll();
     } catch (error) { onError(error); }
-  }, [places, poll, onError, chooseMarkets, target, markets]);
+  }, [places, poll, onError, chooseMarkets, target, markets, mode]);
   useEffect(() => { if (autoStart && !started.current) { started.current = true; void start(); } }, [autoStart, start]);
 
   const pct = state && state.total ? Math.round((state.done / state.total) * 100) : 0;
   return (
     <div className="m-refresh">
       {chooseMarkets && <label>Mercado a actualizar<select value={target} disabled={state?.running} onChange={(event) => setTarget(event.target.value)}>{markets.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}<option value="both">Todos los mercados</option></select></label>}
+      {chooseMarkets && <><label>Tipo de captura<select value={mode} disabled={state?.running} onChange={event => setMode(event.target.value as typeof mode)}>
+        <option value="regular">Normal · mercado y rotación distrital</option><option value="incremental">Novedades · ventana de 2 días</option>
+        <option value="districts">Solo distritos · Lima y Callao</option><option value="deep">Profunda · mercado, distritos y Perú</option>
+      </select></label><p className="m-sub">{mode === "deep" ? "Puede tardar varias horas. Incluye todos los distritos y las búsquedas nacionales configuradas." : mode === "districts" ? "Una consulta por distrito y mercado compatible en Computrabajo. Las familias rotan en cada barrido." : "Incluye ocho distritos por mercado compatible y rota consultas nacionales."} Si se interrumpe, repite la misma captura en 24 h para continuar. No cambia el horario automático.</p></>}
       <button className="m-primary" disabled={state?.running} onClick={start}>{state?.running ? `Actualizando… ${pct}%` : "Actualizar mercado ahora"}</button>
       {state?.running && <p className="m-sub">{state.done} de {state.total} búsquedas{state.current ? ` · ${state.current}` : ""}. Puedes seguir usando Radar.</p>}
       {state && !state.running && state.finished_at && <>

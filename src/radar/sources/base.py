@@ -27,6 +27,32 @@ def query_variants(query: str, sizes: tuple[int, ...] = _QUERY_WORD_LIMITS) -> l
     return variants
 
 
+def http_status(exc: Exception) -> int | None:
+    return (getattr(exc, 'status_code', None) or getattr(getattr(exc, 'response', None), 'status_code', None)
+            or getattr(exc, 'code', None))
+
+
+def fetch_details(items, fetch):
+    """Bound in-flight requests; do not queue the rest of a batch after a restriction."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    results = []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for start in range(0, len(items), 4):
+            results.extend(pool.map(fetch, items[start:start + 4]))
+    return results
+
+
+class SearchBatch(list[RawJob]):
+    """Search evidence carried back by the isolated downloader; no database access."""
+
+    def __init__(self, jobs=(), *, stop: str | None = None, pages: int | None = None, deferred: bool = False):
+        super().__init__(jobs)
+        self.stop = stop
+        self.pages = pages
+        self.deferred = deferred
+
+
 class JobSource(Protocol):
     name: str
 

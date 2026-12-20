@@ -36,9 +36,9 @@ SQLite (source of truth)  +  local files next to it (cv_master.json, cv_imports/
 
 ## Pipeline
 
-0. Triggered by `radar refresh` (`capture.py`: configured markets, reference-pack default, download timeouts), by the in-app
+0. Triggered by `radar refresh` (`capture.py` + `capture_plan.py`: configured markets, modes `regular`/`incremental`/`districts`/`deep`, district rotation, resumable 24-hour checkpoints, download timeouts), by the in-app
    "update now" (`refresh.py`), by `radar ingest`, or by CSV/JSON import.
-1. A source adapter (`sources/jobspy.py` for Indeed and LinkedIn, `sources/computrabajo.py` using native public HTTP (optional legacy MCP), or `importers.py` for CSV/JSON) returns raw offers.
+1. A source adapter (`sources/jobspy.py` for Indeed and LinkedIn, `sources/computrabajo.py` using native public HTTP (optional legacy MCP), `sources/bumeran.py`, `sources/empleos_peru.py`, or `importers.py` for CSV/JSON) returns raw offers. For Computrabajo, Empleos Perú and LinkedIn, `discovery.py` separates card discovery from detail downloads: cards are freshness-filtered first, unchanged details seen within 3 days are reused from SQLite, and incomplete cards never overwrite stored descriptions. Each discovery records its run, effective query, page and card hash in `job_discoveries`.
 2. Stable portal URL/ID resolves existing identity first. `normalize.py` supplies a company/title/location
    fallback fingerprint; distinct source publications can receive a disambiguated identity anchor.
 3. `classify.py` assigns up to three areas, skills and seniority using the active career pack. Seniority is strict: intern only from an intern title, otherwise derived from explicitly stated years only (≤12 junior, 13–48 mid, >48 senior, unknown when unstated). `requirements.required_degree` / `required_years` extract the stated minimum degree (0 student … 3 titled) and years (months) from requirement clauses only, stored as `required_degree_min` / `required_years_min`; `radar repair-data` backfills them on existing rows;
@@ -98,7 +98,7 @@ The map opens in Ofertas, sorted by fit points descending when a profile is conf
   copies it to `public/maplibre/`, the API serves it at `/maplibre` and `MapView.tsx` calls `setWorkerUrl`. Without it the
   map stays blank ("Worker failed to load").
 
-Analysis reuses the map filter popover in place. Both views show a reset control beside Filters when the selection differs from the defaults. It preserves the active market and clears the geographic and offer selection. Charts open a popover aligned with the map’s bottom-left offer tray with a scrollable group picker, an upward resize handle and listings loaded on scroll. Offer selection reuses the map's detail and shared favorite, archive and submission actions without changing views. The breakdown tray also offers favorite, submission and archive buttons per row. Recording a submission reloads counts and the open breakdown, while keeping the offer detail visible with its recorded state. The dashboard ranks tools and technologies by offer count and shows their share of the scoped offers. The competency drill-down groups languages and knowledge separately and can show a donut using total tool mentions. Market catalog overrides affect this presentation only. The drill-down picker includes soft and uncategorized skills. Offers without a district appear as a separate clickable coverage count. Salary columns show all currency and period groups in a responsive grid. Daily publications use a line chart, and work modality uses a donut with an interactive legend. Analysis refreshes for changes to the shared filter values, independently of map refresh events. Generic employer labels are omitted from company metrics while their jobs remain in the offer totals. Skill and
+Analysis reuses the map filter popover in place. Both views show a reset control beside Filters when the selection differs from the defaults. It preserves the active market and clears the geographic and offer selection. Charts open a popover aligned with the map’s bottom-left offer tray with a scrollable group picker, an upward resize handle and listings loaded on scroll. Offer selection reuses the map's detail and shared favorite, archive and submission actions without changing views. The breakdown tray also offers favorite, submission and archive buttons per row. Recording a submission refreshes the offer state in the drill-down and detail without changing the sample. The dashboard ranks tools and technologies by offer count and shows their share of the scoped offers. The competency drill-down groups languages and knowledge separately and can show a donut using total tool mentions. Market catalog overrides affect this presentation only. The drill-down picker includes soft and uncategorized skills. Offers without a district appear as a separate clickable coverage count. Salary columns show all currency and period groups in a responsive grid. Daily publications use a line chart, and work modality uses a donut with an interactive legend. Analysis refreshes for changes to the shared filter values, independently of map refresh events. Generic employer labels are omitted from company metrics while their jobs remain in the offer totals. Skill and
 work-mode selections can be applied to the shared scope explicitly. The panel shows stated-minimum education and experience-year buckets (0–1, 2, 3–4, 5+) instead of title-based seniority; portal share keeps its panel at the end. Consultas retains read-only SQL over the full database.
 
 ### Performance budget
@@ -134,12 +134,16 @@ work-mode selections can be applied to the shared scope explicitly. The panel sh
 - The API limits CORS to localhost origins (`RADAR_API_ALLOW_ORIGINS`).
 - `Districts` uses Lima/Callao boundaries, color by filtered count, selection synced with ranking and list.
 - Analysis opens a responsive scoped overview backed by `analysis.py` and typed `/api/analytics/overview`.
-  It reuses `list_jobs` with active inbox exclusions and selected-market projections, then applies the map's
-  district or unrounded Haversine radius. `/api/analytics/offers` provides paginated drill-down with the same scope.
-  Charts use native lightweight bars; no physics or window management. Salary groups keep currency and period
-  separate; dates use Lima calendar days with zero-filled publication series. Saved browser views store relative
-  filters, not snapshots. The optional SQL editor uses `/api/analytics/query` (read-only, full database); its queries
-  deliberately do not inherit the map scope. `/api/analytics/schema` describes the tables.
+  It reuses `list_jobs` with selected-market projections and no personal inbox exclusions, then applies the map's
+  district or unrounded Haversine radius, or an independent national/department scope. Closed and inactive
+  canonical postings can be included for historical analysis. `/api/analytics/offers` drills into the same scope.
+  The title-rank breakdown does not change years-based seniority. It exposes median explicit monthly PEN minimum,
+  stated experience and top skills with sample sizes. Salary groups keep currency and period separate; dates use
+  Lima calendar days, with zero-filled daily counts and a monthly count/skill summary. `market_study.py` adds
+  cross-market career path comparison (`/api/analytics/paths`, comparing Industrial, Sistemas and shared offers)
+  and a 30-day district/classification sample audit (`/api/analytics/capture-audit`, exposed in Settings → Data).
+  Saved browser views store relative filters, not snapshots. The optional SQL editor uses `/api/analytics/query`
+  (read-only, full database); its queries deliberately do not inherit the map scope. `/api/analytics/schema` describes the tables.
 - Matching evidence is available through agent tools (`get_job_details`, interview dossier), independently of Analysis.
 - Mi CV is secondary, accessed through Settings (`/ajustes#perfil`). It edits factual trajectory data (`cv_master.json`) through `/api/me/cv*`. The factual CV and immutable imported sources (`cv_imports/`) live beside the
   database outside Git. See [cv.md](cv.md).
@@ -190,6 +194,6 @@ Schema version 4 adds `processes` independently of `applications`. Before an exi
 
 The offer detail exposes prepared files. Package loading errors do not block Processes. No CV export or portal link implicitly records submission or creates a process.
 
-Salary filtering accepts optional `min_salary` / `max_salary` bounds in monthly PEN across listings, the map, market skills and analysis. With a bound set, only PEN salary bands stated as monthly or with no stated period (treated as monthly for filtering) that overlap the request are included; other currencies and explicit non-monthly periods are excluded and never converted. The salary dashboard still groups by the stated period. Invalid/reversed ranges return 422 and show a local UI explanation. The query context carries both bounds to agent queries.
+Salary filtering accepts optional `min_salary` / `max_salary` bounds. The inbox/map match overlapping PEN ranges with a monthly or missing period. Analysis matches only explicitly monthly PEN; other currencies and unknown periods are not converted or assumed. Both can explicitly add offers without a recorded amount. The salary dashboard groups by the stated period. Invalid/reversed ranges return 422. The query context carries both bounds to agent queries.
 
 Map filter controls are bottom-right; their popup opens above the trigger. Districts/Radar tabs retain independent top-right space. The Radar panel reserves the same bottom trigger clearance. This avoids active-filter badge width colliding with the map-mode tabs.

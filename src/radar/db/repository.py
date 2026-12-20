@@ -309,6 +309,14 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                     external_id=COALESCE(EXCLUDED.external_id,external_id),raw_payload=EXCLUDED.raw_payload, is_active=TRUE""",
                     (job_id, source_id, raw.external_id, raw.url, json.dumps(_json_safe(raw.raw_payload), default=str)),
                 )
+                if run_id:
+                    conn.execute(
+                        """INSERT OR IGNORE INTO job_discoveries
+                           (run_id,job_id,source_id,source_url,effective_query,page,card_hash,detail_checked_at)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,CASE WHEN %s THEN now() END)""",
+                        (run, job_id, source_id, raw.url, raw.discovery_query or query, raw.discovery_page,
+                         raw.card_hash, raw.detail_fetched),
+                    )
                 conn.execute(
                     """INSERT INTO job_observations(job_id,source_id,content_hash,snapshot)
                     VALUES (%s,%s,%s,%s)""",
@@ -319,6 +327,14 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                         "title_retained_from_previous_observation": retained_title,
                     }, default=str)),
                 )
+            if run_id:
+                # Freeze relevance at capture time rather than silently rewriting history on reclassification.
+                conn.execute("""UPDATE ingestion_runs SET context=json_set(context, '$.relevant', (
+                    SELECT count(DISTINCT d.job_id) FROM job_discoveries d
+                    JOIN job_market_classifications m ON m.job_id=d.job_id
+                    WHERE d.run_id=ingestion_runs.id AND m.relevance_tier IN ('core','adjacent')
+                      AND m.market_id IN (SELECT value FROM json_each(ingestion_runs.context,'$.requested_market_ids'))
+                )) WHERE id=%s""", (run,))
             conn.execute(
                 "UPDATE ingestion_runs SET finished_at=now(),jobs_created=%s,jobs_updated=%s,duplicates_detected=%s,status='success' WHERE id=%s",
                 (stats["created"], stats["updated"], stats["duplicates"], run),
@@ -340,8 +356,8 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
         profile = conn.execute(
             "SELECT id FROM user_profile ORDER BY updated_at DESC LIMIT 1"
         ).fetchone()
-    if profile:
-        recompute_scores(str(profile[0]))
+    if profile and jobs:
+        recompute_scores(str(profile[0]), run_id=run_id)
     return stats
 
 
@@ -825,7 +841,7 @@ def save_profile(
     return str(profile_id)
 
 
-def recompute_scores(profile_id: str) -> int:
+def recompute_scores(profile_id: str, *, run_id: str | None = None) -> int:
     """Compute evidence outside transactions and replace only unchanged input revisions."""
     from collections import defaultdict
 
@@ -835,7 +851,9 @@ def recompute_scores(profile_id: str) -> int:
     from radar.scoring import SCORING_VERSION, profile_fingerprint, scoring_profile
 
     pack = active_pack()
-    backfill_market(pack.id)
+    # Pipeline batches already projected every touched job. Do not rescore the entire database per query.
+    if not run_id:
+        backfill_market(pack.id)
     weights = effective_weights(pack)
     account = get_profile()
     if not account or account["id"] != str(profile_id):
@@ -849,7 +867,8 @@ def recompute_scores(profile_id: str) -> int:
             """SELECT j.id,j.title,j.location,j.work_mode,j.description_raw,j.content_hash,
             json_extract(m.areas,'$[0].name'),m.skills
             FROM jobs j JOIN job_market_classifications m ON m.job_id=j.id AND m.market_id=%s
-            WHERE j.is_active=1 AND j.duplicate_status='canonical'""", (pack.id,)
+            WHERE j.is_active=1 AND j.duplicate_status='canonical'
+            AND (%s IS NULL OR j.id IN (SELECT job_id FROM job_discoveries WHERE run_id=%s))""", (pack.id, run_id, run_id)
         ).fetchall()
         skills = defaultdict(set)
         requirements = defaultdict(dict)

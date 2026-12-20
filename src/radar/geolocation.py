@@ -38,7 +38,8 @@ _CITIES: tuple[tuple[str, float, float, str, tuple[str, ...]], ...] = (
     ("Chiclayo", -6.771, -79.841, "Lambayeque", ("jose leonardo ortiz",)),
     ("Piura", -5.194, -80.633, "Piura", ("castilla", "catacaos")),
     ("Iquitos", -3.749, -73.253, "Loreto", ()),
-    ("Huancayo", -12.065, -75.205, "Junín", ("el tambo", "chilca")),
+    ("Huancayo", -12.065, -75.205, "Junín", ("el tambo", "chilca junin")),
+    ("Chilca, Cañete", -12.519, -76.737, "Lima", ("chilca lima",)),
     ("Tacna", -18.006, -70.246, "Tacna", ("alto de la alianza", "ciudad nueva")),
     ("Puno", -15.840, -70.022, "Puno", ()),
     ("Ica", -14.068, -75.729, "Ica", ()),
@@ -80,6 +81,7 @@ _CITIES: tuple[tuple[str, float, float, str, tuple[str, ...]], ...] = (
     ("Tarma", -11.419, -75.690, "Junín", ()),
     ("La Oroya", -11.519, -75.900, "Junín", ()),
     ("Andahuaylas", -13.656, -73.387, "Apurímac", ()),
+    ("Challhuahuacho", -14.119, -72.247, "Apurímac", ()),
     ("Sicuani", -14.270, -71.226, "Cusco", ()),
     ("Quillabamba", -12.865, -72.694, "Cusco", ()),
     ("Mollendo", -17.023, -72.014, "Arequipa", ()),
@@ -174,11 +176,19 @@ def place_catalog() -> dict[str, list[dict[str, object]]]:
 
 @lru_cache(maxsize=8192)
 def _resolve(normalized: str) -> LocationPoint | None:
+    if re.search(r"\bchilca\b", normalized):
+        if re.search(r"\b(?:lima|canete)\b", normalized):
+            return LocationPoint(-12.519, -76.737, "Chilca, Cañete", "city", 0.6, "city-centroid")
+        if re.search(r"\b(?:junin|huancayo)\b", normalized):
+            return _resolve('huancayo')
+        return None
     # 1) Ciudades fuera de Lima Metropolitana, por palabra completa: "Miraflores, Arequipa" es
     #    Arequipa, no el distrito limeño.
     for regex, point in _CITY_INDEX:
         if regex.search(normalized):
             return point
+    if re.fullmatch(r"(?:lima cercado|distrito de lima)(?:,? (?:lima|peru))?", normalized):
+        return _resolve('cercado de lima')
     if re.fullmatch(r"san martin(?:,? peru)?", normalized):
         return LocationPoint(-6.034, -76.972, "San Martín", "department", 0.35, "department-capital")
     # 2) Distritos de Lima y Callao, también por palabra completa ("estrategica" no es "Ate").
@@ -192,9 +202,6 @@ def _resolve(normalized: str) -> LocationPoint | None:
     if re.search(r"(?<!\w)lima(?!\w)", normalized):
         return LIMA_CENTER
     return None  # "Perú" a secas no ubica la oferta en ningún punto
-
-
-from functools import lru_cache
 
 
 @lru_cache(maxsize=4096)
@@ -230,6 +237,20 @@ def infer_job_location(
 def in_lima_metro(location, title=None, description=None):
     point = infer_job_location(location, title, description)
     return bool(point and (point.place_id or point.label == "Lima"))
+
+
+_CITY_DEPARTMENTS = {label: department for label, _, _, department, _ in _CITIES}
+CALLAO_DISTRICTS = {"Callao", "Bellavista", "Carmen De La Legua Reynoso", "La Perla", "La Punta", "Mi Perú", "Ventanilla"}
+
+
+@lru_cache(maxsize=4096)
+def job_department(location: str | None, title: str | None, description: str | None) -> str | None:
+    point = infer_job_location(location, title, description)
+    if point is None:
+        return None
+    if point.precision == "district":
+        return "Callao" if point.label in CALLAO_DISTRICTS else "Lima"
+    return _CITY_DEPARTMENTS.get(point.label, point.label)
 
 
 def with_location(job: dict) -> dict:

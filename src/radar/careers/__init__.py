@@ -52,7 +52,9 @@ class CareerPack:
     context_terms: tuple[str, ...]
     weights: dict[str, float]
     queries: tuple[str, ...] = field(default_factory=tuple)
-    market_queries: tuple[str, ...] = field(default_factory=tuple)  # búsquedas amplias de la captura programada
+    market_queries: tuple[str, ...] = field(default_factory=tuple)
+    national_queries: tuple[str, ...] = field(default_factory=tuple)
+    district_queries: tuple[str, ...] = field(default_factory=tuple)
     weak_terms: frozenset[str] = frozenset()  # genéricas: solo puntúan fuertes en el título
     target_titles: tuple[str, ...] = ()  # cargos objetivo: el título los vuelve núcleo sin depender del área
     target_secondary_titles: tuple[str, ...] = ()  # cargos objetivo de prioridad 2
@@ -75,6 +77,9 @@ def _validate(raw: dict, source: str) -> None:
     for key in ("id", "name", "areas", "area_rules", "skills", "scoring"):
         if key not in raw:
             raise CareerPackError(f"{source}: falta '{key}'")
+    for key in ("queries", "market_queries", "national_queries", "district_queries"):
+        if key in raw and (not isinstance(raw[key], list) or any(not isinstance(q, str) or not q.strip() for q in raw[key])):
+            raise CareerPackError(f"{source}: {key} debe contener frases")
     weights = raw["scoring"]
     if set(weights) != set(WEIGHT_KEYS):
         raise CareerPackError(f"{source}: scoring debe tener exactamente {WEIGHT_KEYS}")
@@ -136,6 +141,8 @@ def parse_pack(raw: dict, source: str = "pack") -> CareerPack:
         weights=dict(raw["scoring"]),
         queries=tuple(raw.get("queries", [])),
         market_queries=tuple(raw.get("market_queries") or raw.get("queries", [])),
+        national_queries=tuple(raw.get("national_queries", [])),
+        district_queries=tuple(raw.get("district_queries", [])),
         weak_terms=frozenset(normalize_text(t) for t in raw.get("weak_terms", [])),
         target_titles=tuple(normalize_text(t) for t in raw.get("target_titles", [])),
         target_secondary_titles=tuple(normalize_text(t) for t in raw.get("target_secondary_titles", [])),

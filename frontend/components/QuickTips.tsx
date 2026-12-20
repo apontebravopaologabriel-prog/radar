@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-const TIPS = [["Encuentra ofertas para ti", "Abre el primer icono de la bandeja del mapa para ver recomendaciones. Personaliza los criterios en Ajustes → Búsqueda."], ["Explora por distrito", "Selecciona un distrito del mapa para ver sus ofertas. Las ubicaciones y distancias son aproximadas."], ["Revisa y guarda", "Abre una oferta para revisar la descripción. Usa ★ para guardarla y encontrarla de nuevo en Favoritos."], ["Sigue solo lo que avanza", "Cuando recibas una respuesta, usa Me contactaron. Procesos guarda el próximo paso si te sirve; no necesitas registrar cada solicitud."]];
+const TIPS = [["Encuentra ofertas que encajen", "Abre la bandeja del mapa. Si tienes un perfil, las ofertas se ordenan por puntaje de encaje."], ["Explora por distrito", "Selecciona un distrito del mapa para ver sus ofertas. Las ubicaciones y distancias son aproximadas."], ["Revisa y guarda", "Abre una oferta para revisar la descripción. Usa ★ para guardarla y encontrarla de nuevo en Favoritos."], ["Sigue solo lo que avanza", "Cuando recibas una respuesta, usa Me contactaron. Procesos guarda el próximo paso si te sirve; no necesitas registrar cada solicitud."]];
 export default function QuickTips() {
   const [step, setStep] = useState<number | null>(null);
   const finish = () => { try { localStorage.removeItem("radar.tips.pending"); } catch { /* Optional. */ } setStep(null); };

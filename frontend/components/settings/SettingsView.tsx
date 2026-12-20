@@ -2,14 +2,17 @@
 
 import { useEffect, useState } from "react";
 import { api, type Career, type Doctor } from "../../lib/desktop-api";
+import { fetchCaptureCoverage } from "../../lib/refresh-api";
 import MarketProfileEditor from "../MarketProfileEditor";
 import MyCvProfile from "../MyCvProfile";
 import AgentSettingsPanel from "./AgentSettingsPanel";
 import CustomCareerForm from "./CustomCareerForm";
 import McpConnect from "./McpConnect";
 import RefreshPanel from "./RefreshPanel";
+import CaptureAudit from "./CaptureAudit";
 import "./settings.css";
 
+const STOP_LABELS: Record<string, string> = { exhausted: "Páginas agotadas", repeated: "Página repetida", budget: "Al límite", stale: "Página antigua", restricted: "Restricción", failed: "Falló", empty: "Sin resultados", sparse: "Pocos resultados", unverified: "Fin no verificado" };
 const TABS = { perfil: "Mi CV", busqueda: "Búsqueda", ia: "IA", datos: "Datos" } as const;
 type SettingsTab = keyof typeof TABS;
 const WEIGHT_LABELS: Record<string, string> = {
@@ -20,6 +23,13 @@ function DataSettings({ onError }: { onError: (error: unknown) => void }) {
   const [info, setInfo] = useState<Doctor | null>(null);
   const [backup, setBackup] = useState("");
   const [working, setWorking] = useState(false);
+  const [coverage, setCoverage] = useState<Awaited<ReturnType<typeof fetchCaptureCoverage>> | null>(null);
+  const [loadingCoverage, setLoadingCoverage] = useState(false);
+  async function loadCoverage() {
+    setLoadingCoverage(true);
+    try { setCoverage(await fetchCaptureCoverage()); } catch (error) { onError(error); }
+    finally { setLoadingCoverage(false); }
+  }
   useEffect(() => { api.doctor().then(setInfo).catch(() => undefined); }, []);
   const createBackup = async () => {
     setWorking(true);
@@ -35,7 +45,7 @@ function DataSettings({ onError }: { onError: (error: unknown) => void }) {
     }
   };
 
-  return <section className="set-section">
+  return <><section className="set-section">
     <h2>Respaldo de la base de datos</h2>
     <p className="m-sub">Guarda una copia en <code>backups/</code> en este equipo. Radar conserva las últimas tres. No incluye los archivos de Mi CV ni las claves.</p>
     {info && <p className="m-sub">Base de datos: {info.database.size_mb} MB · {info.jobs.active.toLocaleString("es-PE")} ofertas activas.</p>}
@@ -44,7 +54,14 @@ function DataSettings({ onError }: { onError: (error: unknown) => void }) {
       <button type="button" className="m-primary" disabled={working} onClick={() => void createBackup()}>{working ? "Creando respaldo…" : "Crear respaldo"}</button>
       {backup && <span className="m-sub" role="status">{backup}</span>}
     </div>
-  </section>;
+  </section><section className="set-section">
+    <h2>Cobertura de captura</h2>
+    <p className="m-sub">Últimos 30 días, por portal, ámbito solicitado y consulta. Los resultados recuperados pueden repetirse; una búsqueda omitida no significa que no haya ofertas.</p>
+    <button type="button" disabled={loadingCoverage} onClick={() => void loadCoverage()}>{loadingCoverage ? "Cargando…" : "Consultar cobertura"}</button>
+    {coverage && (coverage.length ? <div className="set-coverage-scroll"><table className="set-coverage"><thead><tr><th>Portal</th><th>Ámbito</th><th>Consulta</th><th>Completadas</th><th>Fallidas</th><th>Omitidas</th><th>Recuperadas</th><th>Nuevas</th><th>Actualizadas</th><th>Afines a mercados pedidos</th><th>Descartes por fecha</th><th>Detalles reutilizados</th><th>Páginas</th><th>Al límite</th><th>Último cierre</th></tr></thead>
+      <tbody>{coverage.map(row => <tr key={JSON.stringify([row.source, row.location, row.query])}><td>{row.source}</td><td>{row.location || "Perú"}</td><td>{row.query}</td><td>{row.succeeded}</td><td>{row.failed}</td><td>{row.skipped}</td><td>{row.found}</td><td>{row.created}</td><td>{row.updated}</td><td>{row.relevant ?? "—"}</td><td>{row.discarded}</td><td>{row.reused}</td><td>{row.pages ?? "—"}</td><td>{row.saturated}</td><td>{STOP_LABELS[row.last_stop] || row.last_stop}</td></tr>)}</tbody></table></div> : <p className="m-sub">No hay búsquedas con ámbito registrado en este periodo.</p>)}
+    <p className="m-sub">Para ver la cobertura de cargos, departamentos y salarios de las ofertas guardadas, usa Análisis.</p>
+  </section><CaptureAudit onError={onError} /></>;
 }
 
 export default function SettingsView({ onError }: { onError: (error: unknown) => void }) {

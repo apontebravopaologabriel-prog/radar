@@ -27,6 +27,10 @@ class RawJob:
     application_checked_at: datetime | None = None
     application_status_source: str = "unknown"
     raw_payload: dict[str, Any] = field(default_factory=dict)
+    discovery_query: str | None = None
+    discovery_page: int | None = None
+    card_hash: str | None = None
+    detail_fetched: bool = False
 
 
 @dataclass(slots=True)

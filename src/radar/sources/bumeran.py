@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from radar.domain.models import RawJob
+from radar.sources.base import SearchBatch, http_status
 
 BASE_URL = "https://www.bumeran.com.pe"
 SEARCH_API_URL = f"{BASE_URL}/api/avisos/searchV2"
@@ -73,21 +74,35 @@ class BumeranSource:
     def __init__(self, base_url: str = BASE_URL, timeout: float = REQUEST_TIMEOUT):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self._hours_old = None
+        self._stop = None
+        self._pages = 0
 
     def search(self, query: str, location: str | None = None, limit: int = 25,
                hours_old: int | None = None, offset: int = 0) -> list[RawJob]:
+        self._hours_old = hours_old
+        self._pages = 0
         for text in _query_variants(query):
             errors: list[Exception] = []
             answered = False
             for fetch in (self._search_api, self._search_html):
                 try:
                     items = fetch(text, location, limit)
-                except Exception as exc:  # noqa: BLE001 - decided below: an answer or a source failure
+                except Exception as exc:  # decided below: an answer or a source failure
+                    if http_status(exc) in (403, 429):
+                        raise BumeranUnavailable(f'Bumeran: HTTP {http_status(exc)}', http_status(exc)) from exc
                     errors.append(exc)
                     continue
                 answered = True
                 if items:
-                    return [self._to_job(item) for item in items[:limit]]
+                    api = fetch == self._search_api
+                    jobs = SearchBatch(stop=self._stop if api else 'unverified', pages=self._pages if api else None)
+                    for item in items[:limit]:
+                        job = self._to_job(item)
+                        job.discovery_query = text
+                        job.discovery_page = item.pop('_radar_page', None) if api else 1
+                        jobs.append(job)
+                    return jobs
             if not answered:
                 # Shortening the phrase cannot fix a portal that is not answering; fail the step instead
                 # of reporting an empty market (docs/data-sources.md).
@@ -100,9 +115,12 @@ class BumeranSource:
         collected: list[dict[str, Any]] = []
         seen: set[str] = set()
         page = 0
-        while len(collected) < limit:
+        self._stop = 'budget'
+        while len(collected) < limit and page < (limit + 49) // 50 + 2:
             batch = self._fetch_api_page(query, location, page, min(max(limit, 1), 50))
+            self._pages += 1
             if not batch:
+                self._stop = 'exhausted' if collected else 'empty'
                 break
             fresh = []
             for item in batch:
@@ -110,11 +128,20 @@ class BumeranSource:
                 if key and key in seen:
                     continue
                 seen.add(key)
+                item['_radar_page'] = page + 1
                 fresh.append(item)
             if not fresh:
+                self._stop = 'repeated'
                 break
             collected.extend(fresh)
+            if self._hours_old:
+                cutoff = (datetime.now(UTC) - timedelta(hours=self._hours_old)).date()
+                # Only the API requests RECIENTES order. An undated card cannot prove a stale page.
+                if all((stamp := self._to_job(item).published_at) and stamp.date() < cutoff for item in fresh):
+                    self._stop = 'stale'
+                    break
             if len(batch) < min(max(limit, 1), 50):
+                self._stop = 'exhausted'
                 break
             page += 1
         return collected[:limit]
@@ -276,7 +303,6 @@ class BumeranSource:
             or item.get("location")
             or item.get("ubicacion")
             or ", ".join(filter(None, (item.get("ciudad"), item.get("provincia"), item.get("departamento"))))
-            or "Lima"
         )
         detail = _strip_html(
             item.get("detalle") or item.get("description") or item.get("descripcion") or item.get("resumen")
@@ -302,7 +328,7 @@ class BumeranSource:
             company=str(company).strip() if company else None,
             url=url,
             external_id=offer_id,
-            location=str(location).strip() if location else "Lima",
+            location=str(location).strip() if location else None,
             description=description,
             published_at=published,
             salary_min=item.get("salaryMin") or item.get("salarioMinimo"),

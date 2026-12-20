@@ -13,11 +13,13 @@ from collections.abc import Callable
 from contextlib import ExitStack
 from typing import Any
 
+from radar.capture_plan import CaptureMode, Checkpoint, district_location, prepare_steps
 from radar.careers import active_pack, load_pack
 from radar.db.queries import get_profile
 from radar.db.repository import recompute_scores
 from radar.geolocation import infer_location
 from radar.scheduled_capture import capture_lock
+from radar.sources.base import http_status
 
 STEP_TIMEOUT = 150
 MAX_LOCATIONS = 3
@@ -54,7 +56,8 @@ def _run_step(step: dict[str, Any]) -> dict[str, Any]:
     from radar.pipeline import run_ingestion
 
     result = run_ingestion(step["source"], step["query"], step["location"], step["limit"], step["max_age_days"],
-                           search_timeout=STEP_TIMEOUT, market_ids=step.get("market_ids"))
+                           search_timeout=STEP_TIMEOUT, market_ids=step.get("market_ids"), district=step.get('district'),
+                           mode=step.get('mode', 'focused'))
     return result if isinstance(result, dict) else {}
 
 
@@ -94,21 +97,44 @@ def _start_worker(target: Callable[..., None], args: tuple, *, mode: str, total:
 
 
 def _work(steps: list[dict[str, Any]]) -> None:
+    from radar.pipeline import record_paused
+
+    checkpoint = None
+    if steps and 'mode' in steps[0]:
+        checkpoint = Checkpoint(steps, steps[0]['mode'], manual=True, max_age_days=steps[0]['max_age_days'],
+                                market_ids=_state['market_ids'])
+        steps = checkpoint.steps
+        with _lock:
+            _state['total'] = len(steps)
+    blocked = {}
     for step in steps:
         with _lock:
-            _state["current"] = f"{step['source']} · {step['query']} · {step['location']}"
+            _state["current"] = f"{step['source']} · {step['query']} · {step['location'] or 'Perú'}"
             counts = _state["source_counts"].setdefault(step["source"], {"succeeded": 0, "failed": 0, "skipped": 0})
         try:
-            summary = _run_step(step)
+            if blocked.get(step['source'], 0) >= 2:
+                record_paused(step, step.get('mode', 'focused'), step['max_age_days'])
+                summary = {'skipped': True}
+            else:
+                summary = _run_step(step)
+                blocked[step['source']] = 2 if summary.get('stop') == 'restricted' else 0
             with _lock:
+                if summary.get('stop') == 'restricted':
+                    _state['errors'].append(f"{step['source']}: acceso a detalles restringido; se conservaron las tarjetas.")
                 _state["created"] += int(summary.get("created", 0))
                 counts["skipped" if summary.get("skipped") else "succeeded"] += 1
         except Exception as exc:  # noqa: BLE001 - un portal caído no detiene la actualización
+            code = http_status(exc)
+            blocked[step['source']] = 2 if code == 429 else blocked.get(step['source'], 0) + 1 if code == 403 else 0
             with _lock:
                 counts["failed"] += 1
                 _state["errors"].append(str(exc)[:160])
+        if checkpoint:
+            checkpoint.advance()
         with _lock:
             _state["done"] += 1
+    if checkpoint:
+        checkpoint.finish()
     profile = get_profile()
     if profile:
         try:
@@ -123,7 +149,8 @@ def _work(steps: list[dict[str, Any]]) -> None:
     refresh_cached_companies()
     with _lock:
         succeeded = any(counts["succeeded"] for counts in _state["source_counts"].values())
-        _state["status"] = "failed" if not succeeded else "partial" if _state["errors"] else "success"
+        partial = _state['errors'] or any(counts['skipped'] for counts in _state['source_counts'].values())
+        _state["status"] = "failed" if not succeeded else "partial" if partial else "success"
 
 
 def start_refresh(
@@ -132,10 +159,19 @@ def start_refresh(
     limit: int = 50,
     max_age_days: int = 14,
     market_ids: list[str] | None = None,
+    mode: CaptureMode = 'regular',
 ) -> dict[str, Any]:
+    from radar.capture import national_steps
+
     sources = _sources()
     locations = search_locations(places)
     packs = [load_pack(key) for key in dict.fromkeys(market_ids)] if market_ids else [active_pack()]
+    if mode == 'deep':
+        ids = [pack.id for pack in packs]
+        return _start_worker(_run_exhaustive, (ids, [place for place in locations if place != 'Lima']), mode=mode,
+                             total=0, market_ids=ids, current='Preparando captura profunda')
+    if mode == 'incremental':
+        max_age_days = min(2, max_age_days)
     per_pack = [list(dict.fromkeys([*getattr(pack, "market_queries", ()), *pack.queries])) for pack in packs]
     # Give each selected market an early turn; merge shared queries without duplicate downloads.
     interleaved = [items[i] for i in range(max((len(items) for items in per_pack), default=0)) for items in per_pack if i < len(items)]
@@ -146,14 +182,26 @@ def start_refresh(
          "market_ids": [pack.id for pack, items in zip(packs, per_pack, strict=True) if queries is not None or query in items]}
         for query in chosen for location in locations for source in sources
     ]
-    return _start_worker(_work, (steps,), mode="focused", total=len(steps), market_ids=[pack.id for pack in packs])
+    if queries is None:
+        national = {}
+        for pack in packs:
+            for step in national_steps(pack.national_queries, sources, min(max(limit, 1), 25)):
+                key = (step["source"], step["query"])
+                entry = national.setdefault(key, {**step, "max_age_days": max_age_days, "market_ids": []})
+                entry["market_ids"].append(pack.id)
+        steps = [*national.values(), *steps]
+        if not places or mode == 'districts':
+            steps = prepare_steps(steps, packs, sources, mode, manual=True, limit=limit)
+            for step in steps:
+                step.update(mode=mode, max_age_days=max_age_days)
+    return _start_worker(_work, (steps,), mode=mode, total=len(steps), market_ids=[pack.id for pack in packs])
 
 
 def start_place_refresh(place: str, limit: int = 25, max_age_days: int = 14) -> dict[str, Any]:
     """Trae ofertas nuevas enfocadas en un distrito o ciudad, en segundo plano.
 
-    Las fuentes solo buscan por ciudad: JobSpy (Indeed/LinkedIn) acepta «Distrito, Lima» como ubicación y en
-    Computrabajo el distrito se añade a la palabra clave. El resultado se sesga hacia ese lugar, no se limita a él.
+    Computrabajo uses a district path, JobSpy a location hint and other sources a keyword.
+    These are discovery hints, not confirmed job locations.
     """
     point = infer_location(place)
     if point is None or (point.precision == "department" and point.label == "Lima" and place.strip().lower() != "lima"):
@@ -162,15 +210,19 @@ def start_place_refresh(place: str, limit: int = 25, max_age_days: int = 14) -> 
     is_district = point.precision == "district"
     city = "Lima" if is_district else point.label
     pack = active_pack()
-    chosen = [q for q in pack.queries if q and not q.startswith("-")][:MAX_QUERIES]
+    queries = pack.queries if city == "Lima" else pack.national_queries or pack.queries
+    chosen = [q for q in queries if q and not q.startswith("-")][:MAX_QUERIES]
     steps: list[dict[str, Any]] = []
     for query in chosen:
         for name in sources:
-            if name in {'jobspy', 'indeed', 'linkedin'}:
+            if name == 'computrabajo' and is_district:
+                where, keyword = district_location(point.label), query
+            elif name in {'jobspy', 'indeed', 'linkedin'}:
                 where, keyword = (f"{point.label}, Lima" if is_district else city), query
             else:
                 where, keyword = city, (f"{query} {point.label}" if is_district else query)
             steps.append({"source": name, "query": keyword, "location": where,
+                          "district": point.label if is_district else None,
                           "limit": min(max(limit, 1), 50), "max_age_days": max_age_days})
     steps = steps[:MAX_STEPS]
     started = _start_worker(_work, (steps,), mode="focused", total=len(steps), market_ids=[pack.id])

@@ -4,9 +4,11 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { fetchAnalysisOffers, fetchOverview, scopeParams, type AnalysisOffers, type AnalysisScope, type AnalysisSelection, type Breakdown, type Dimension, type Overview } from "../lib/analysis-api";
 import { fetchJob, fetchJobContent } from "../lib/api";
+import { APPLIED_STATES } from "../lib/radar-format";
 import type { Job } from "../types";
 import { IconEyeOff } from "./radar/JobCards";
 import { MapJobPopover } from "./radar/JobDetailViews";
+import CareerPaths from "./CareerPaths";
 import type { AgentContext } from "../lib/desktop-api";
 import "./analysis.css";
 
@@ -147,13 +149,15 @@ function CompositionDonut({ rows, selectedValue, onSelect, showShare = false }: 
   </div>;
 }
 
-export default function AnalysisView({ scope, scopeLabels, resetRevision, onDetailOpenChange, onRestoreScope, onApplyChartFilter, onContextChange, onToggleFavorite, onMarkApplied, onQuickHide }: {
+export default function AnalysisView({ scope, scopeLabels, resetRevision, onDetailOpenChange, onRestoreScope, onScopeOptions, onApplyChartFilter, onContextChange, onToggleFavorite, onMarkApplied, onQuickHide }: {
+  onScopeOptions: (options: Pick<AnalysisScope, "department" | "sector" | "role" | "include_inactive"> & { nationwide?: boolean }) => void;
   scope: AnalysisScope; scopeLabels: string[]; resetRevision: number; onDetailOpenChange: (open: boolean) => void;
   onRestoreScope: (scope: AnalysisScope) => void; onApplyChartFilter: (key: "skill" | "work_mode", value: string) => void; onContextChange?: (context: AgentContext["analysis"]) => void;
   onToggleFavorite: (job: Job) => Promise<Job | null>; onMarkApplied: (job: Job) => Promise<Job | null>;
   onQuickHide: (job: Job, onRestored?: () => void) => Promise<Job | null>;
 }) {
   const [tab, setTab] = useState<"overview" | "sql">("overview");
+  const [compare, setCompare] = useState(false);
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -319,7 +323,7 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
 
   useEffect(() => {
     onContextChange?.({ scope, tab, selectedJobId: openedJob?.id, ready: Boolean(currentData) && tab === "overview", updatedAt: new Date().toISOString(),
-      windows: currentData && tab === "overview" ? [{ title: `Selección del mapa · ${scopeLabels.join(" · ")}`, sql: "", columns: ["ofertas", "empresas", "con_sueldo"], rows: [[currentData.total, currentData.employers, currentData.salary_count]], rowCount: 1 }] : [], recentQueries: [] });
+      windows: currentData && tab === "overview" ? [{ title: `Muestra de mercado · ${scopeLabels.join(" · ")}`, sql: "", columns: ["ofertas", "empresas", "con_sueldo"], rows: [[currentData.total, currentData.employers, currentData.salary_count]], rowCount: 1 }] : [], recentQueries: [] });
   }, [currentData, onContextChange, openedJob?.id, scope, scopeLabels, tab]);
   function choose(key: Question["key"], row?: Breakdown, value?: string) {
     if (document.activeElement instanceof HTMLElement) detailTrigger.current = document.activeElement;
@@ -349,7 +353,9 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
     { key: "area", title: "Áreas con más ofertas", definition: "Una oferta se cuenta en su área principal del mercado seleccionado.", rows: currentData.areas },
     { key: "skill", title: "Competencias solicitadas", definition: "Ofertas que mencionan cada competencia del mercado seleccionado. Una oferta puede mencionar varias; no mide tu nivel personal.", rows: currentData.skills },
     { key: "company", title: "Empresas que publican", definition: "Solo empresas identificadas. Las ofertas confidenciales siguen en el total de ofertas.", rows: currentData.companies },
-    { key: "district", title: "Dónde se concentran", definition: "Ofertas por distrito inferido. Las ubicaciones son aproximadas; no representan una dirección exacta.", rows: currentData.districts },
+    scope.geo_scope
+      ? { key: "district", title: "Dónde se concentran", definition: "Ofertas por distrito inferido. Ubicaciones aproximadas.", rows: currentData.districts }
+      : { key: "department", title: "Departamentos en la muestra", definition: "Ubicaciones inferidas a partir del aviso; no son direcciones exactas.", rows: currentData.departments },
     { key: "experience_years", title: "Años de experiencia exigidos", definition: "Mínimo explícito en el texto de la oferta; si no lo dice, queda como «No indicada». El seniority se deriva de estos años.", rows: [...(currentData.experience_years ?? [])].sort((a, b) => (YEARS_ORDER.get(a.value) ?? YEARS_ORDER.size) - (YEARS_ORDER.get(b.value) ?? YEARS_ORDER.size)) },
     { key: "education", title: "Formación exigida", definition: "Cada aviso cuenta una vez. Si admite formación técnica o universitaria, se cuenta en Técnico. Los estudios en curso sin tipo claro quedan en No indicada.", rows: [...(currentData.educations ?? [])].sort((a, b) => (EDUCATION_ORDER.get(a.value) ?? EDUCATION_ORDER.size) - (EDUCATION_ORDER.get(b.value) ?? EDUCATION_ORDER.size)) },
     { key: "work_mode", title: "Modalidad de trabajo", definition: "Modalidad publicada o detectada; no se infiere una modalidad cuando falta evidencia.", rows: currentData.work_modes },
@@ -357,7 +363,9 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
     { key: "labor_regime", title: "Régimen anunciado", definition: "Condición de esta oferta, no tamaño de la empresa. Planilla o beneficios parciales no confirman un régimen por sí solos.", rows: currentData.labor_regimes ?? [] },
     { key: "source", title: "Portales en esta muestra", definition: "Ofertas encontradas por portal. Una oferta puede tener varias fuentes. Estos conteos describen la captura local, no la cuota del mercado laboral.", rows: currentData.sources ?? [] },
   ] : [];
-  const activeQuestion = questions.find((q) => q.key === question);
+  const activeQuestion = questions.find((q) => q.key === question)
+    ?? (question === "role" ? { key: "role" as const, title: "Jerarquía del cargo", rows: currentData?.roles ?? [] }
+      : question === "month" ? { key: "month" as const, title: "Publicaciones por mes", rows: currentData?.months ?? [] } : undefined);
   function saveViews(views: SavedView[]) {
     setSavedViews(views); setStorageError("");
     try { localStorage.setItem("radar.analysis.scopes.v1", JSON.stringify(views)); } catch { setStorageError("No se pudo guardar la vista en este navegador."); }
@@ -367,7 +375,19 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
   <div className="analysis-view">
     <header className="analysis-header"><div><p className="analysis-eyebrow">MERCADO LABORAL</p><h1>Análisis</h1></div><nav aria-label="Modo de análisis"><button aria-pressed={tab === "overview"} onClick={() => { if (tab !== "overview") closeJob(false); setTab("overview"); }}>Panel</button><button aria-pressed={tab === "sql"} onClick={() => { closeJob(false); setQuestion(null); setSelection(null); setTab("sql"); }}>Consultas</button></nav></header>
     {tab === "sql" ? <SqlView /> : <>
-      <div className="analysis-scope"><span className="analysis-muted">Misma selección del mapa</span><p>{scopeLabels.join(" · ")}</p><p className="analysis-muted">Barras horizontales: porcentaje del total de ofertas en la selección.</p></div>
+      <div className="analysis-scope">
+        <div className="analysis-actions">
+          <label>Ámbito <select value={scope.geo_scope ? "map" : "peru"} onChange={e => { closeDetail(); onScopeOptions({ nationwide: e.target.value === "peru", department: undefined }); }}><option value="map">Selección del mapa</option><option value="peru">Todo el Perú</option></select></label>
+          {!scope.geo_scope && <label>Departamento <select value={scope.department ?? ""} onChange={e => { closeDetail(); onScopeOptions({ department: e.target.value || undefined }); }}><option value="">Todos</option>{[...new Set([scope.department, ...(currentData?.departments ?? []).map(row => row.value)].filter(Boolean))].sort().map(value => <option key={value} value={value!}>{value}</option>)}</select></label>}
+          <label>Sector <select value={scope.sector ?? ""} onChange={e => { closeDetail(); onScopeOptions({ sector: e.target.value || undefined }); }}><option value="">Todos</option>{[...new Set([scope.sector, ...(currentData?.sectors ?? []).map(row => row.value)].filter(Boolean))].sort().map(value => <option key={value} value={value!}>{value}</option>)}</select></label>
+          <label><input type="checkbox" checked={Boolean(scope.include_inactive)} onChange={e => onScopeOptions({ include_inactive: e.target.checked })} /> Incluir ofertas cerradas y vencidas</label>
+          {scope.role && <button type="button" onClick={() => { closeDetail(); onScopeOptions({ role: undefined }); }}>Quitar filtro: {scope.role}</button>}
+        </div>
+        <p>{scopeLabels.join(" · ")}</p><p className="analysis-muted">Muestra capturada por Radar. Ocultar una oferta o registrar una postulación no cambia las cifras. Las barras muestran el porcentaje dentro de esta selección.</p>
+        {(scope.min_salary != null || scope.max_salary != null) && <p className="analysis-muted">Para comparar sueldos, el rango solo usa montos en soles con periodo mensual explícito.{scope.include_unlisted_salary ? " También incluyes ofertas sin monto." : ""}</p>}
+      </div>
+      <div className="analysis-actions"><button type="button" aria-expanded={compare} onClick={() => setCompare(!compare)}>{compare ? "Cerrar comparación" : "Comparar caminos · Industrial y Sistemas"}</button></div>
+      {compare && <CareerPaths key={scopeKey} query={scopeKey} />}
       <details className="analysis-saved"><summary>Vistas guardadas{savedViews.length ? ` · ${savedViews.length}` : ""}</summary><p className="analysis-muted">Guarda los filtros; el periodo se calcula de nuevo al abrir la vista.</p><form className="analysis-actions" onSubmit={(e) => { e.preventDefault(); if (viewName.trim()) { saveViews([...savedViews.filter((v) => v.name !== viewName.trim()), { name: viewName.trim(), scope }]); setViewName(""); } }}><input aria-label="Nombre de la vista" placeholder="Nombre de la vista" value={viewName} maxLength={80} onChange={(e) => setViewName(e.target.value)} /><button disabled={!viewName.trim() || !currentData}>Guardar vista</button></form><ul className="analysis-saved-list">{savedViews.map((v) => <li key={v.name}><button onClick={() => onRestoreScope(v.scope)}>{v.name}</button><button aria-label={`Eliminar vista ${v.name}`} onClick={() => saveViews(savedViews.filter((item) => item.name !== v.name))}>×</button></li>)}</ul>{storageError && <p role="alert">{storageError}</p>}</details>
       {error ? <div role="alert" className="analysis-message"><p>{error}</p><button onClick={() => setRetry((v) => v + 1)}>Reintentar</button></div> : !currentData ? <p role="status" className="analysis-message">Cargando análisis de esta selección…</p> : <>
         <div className="analysis-kpis"><button onClick={() => choose("area")}><strong>{number(currentData.total)}</strong><span>Ofertas en la selección</span></button><button onClick={() => choose("company")}><strong>{number(currentData.employers)}</strong><span>Empresas identificadas</span></button><div><strong>{Math.round(currentData.salary_share * 100)}<small>%</small></strong><span>Publican sueldo · {number(currentData.salary_count)} de {number(currentData.total)}</span></div></div>
@@ -378,10 +398,24 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
                 : <p className="analysis-muted">Sin herramientas detectadas en esta selección.</p>
             ) : <RankedBars rows={q.rows} offerTotal={currentData.total} selectedValue={selection?.dimension === q.key ? selection.value : undefined} onSelect={(row) => choose(q.key, row)} />}
             {q.key === "area" && <p className="analysis-definition">{number(currentData.total)} ofertas · área principal</p>}</section>)}
-          <section className="analysis-chart analysis-wide"><button className="analysis-question" onClick={() => choose("publication")}><h2>Publicaciones por día</h2><span>Explorar ↗</span></button>
+          <section className="analysis-chart analysis-wide"><h2>Jerarquía del cargo</h2>
+            <p className="analysis-muted">Detectada en el título; no equivale a años de experiencia. Las medianas incluyen solo avisos con el dato indicado.</p>
+            <div className="analysis-table-scroll"><table className="analysis-table"><thead><tr><th>Cargo</th><th>Ofertas</th><th>Mínimo mensual mediano</th><th>Experiencia mediana</th><th>Competencias frecuentes</th><th></th></tr></thead><tbody>{currentData.roles.map(row => <tr key={row.value}>
+              <th><button type="button" onClick={() => choose("role", row)}>{row.value}</button></th><td>{number(row.count)}</td>
+              <td>{row.monthly_median == null ? "—" : `S/ ${number(row.monthly_median)}`} <small>({row.monthly_salary_count}/{row.count})</small></td>
+              <td>{row.experience_median_months == null ? "—" : `${row.experience_median_months.toLocaleString("es-PE")} meses`} <small>({row.experience_count}/{row.count})</small></td>
+              <td>{row.skills.map(skill => `${LABELS[skill.value] || skill.value} (${skill.count})`).join(", ") || "—"}</td>
+              <td><button type="button" disabled={scope.role === row.value} onClick={() => { closeDetail(); onScopeOptions({ role: row.value }); }}>Filtrar por cargo</button></td>
+            </tr>)}</tbody></table></div>
+          </section>
+          {(scope.max_age_days ?? 7) >= 30 && <section className="analysis-chart analysis-wide"><h2>Demanda y competencias por mes</h2>
+            <div className="analysis-table-scroll"><table className="analysis-table"><thead><tr><th>Mes</th><th>Publicaciones</th><th>Competencias más mencionadas</th></tr></thead><tbody>{currentData.months.map(row => <tr key={row.value}><th><button disabled={!row.count} onClick={() => choose("month", row)}>{row.value}</button></th><td>{number(row.count)}</td><td>{row.skills.map(skill => `${LABELS[skill.value] || skill.value} (${skill.count})`).join(", ") || "—"}</td></tr>)}</tbody></table></div>
+            <p className="analysis-definition">Los meses pueden ser parciales. Para comparar publicaciones, activa la opción de incluir ofertas cerradas y vencidas. Los cambios de cobertura también afectan los conteos.</p>
+          </section>}
+          {(scope.max_age_days ?? 7) <= 90 && <section className="analysis-chart analysis-wide"><button className="analysis-question" onClick={() => choose("publication")}><h2>Publicaciones por día</h2><span>Explorar ↗</span></button>
             <PublicationLine rows={currentData.publications} selectedValue={selection?.dimension === "publication" ? selection.value : undefined} onSelect={(day) => choose("publication", day)} />
             <div className="analysis-axis"><span>{currentData.start_date}</span><span>{currentData.end_date}</span></div><p className="analysis-definition">Fecha de publicación en Lima · ofertas de esta selección, no crecimiento del mercado ni capturas</p>
-          </section>
+          </section>}
           <section className="analysis-chart analysis-wide"><h2>Sueldos publicados</h2>
             {salaries.length > 0 ? <>
               <div className="analysis-salary-groups">{salaries.map((group) => <div key={`${group.currency}:${group.period}`}>
@@ -452,13 +486,13 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
             {!offers ? !offersError && <p role="status">Cargando ofertas…</p> : offers.total === 0 ? <p>No hay ofertas en este grupo.</p> :
               <ul className="analysis-offers">{offers.jobs.map((job) => <li key={job.id}>
                 <button type="button" className="analysis-offer-open" aria-pressed={openedJob?.id === job.id} onClick={() => openJob(job.id, job)}>
-                  <strong title={job.title}>{job.title}</strong><span>{job.company || "Empresa no indicada"} · {job.district || job.location || "Ubicación no indicada"}</span>
+                  <strong title={job.title}>{job.title}</strong><span>{job.company || "Empresa no indicada"} · {job.district || job.location || "Ubicación no indicada"}{job.user_status === "hidden" ? " · Oculta en tu bandeja" : ""}{APPLIED_STATES.includes(job.user_application || "") ? " · Con seguimiento" : ""}</span>
                   {job.condition_evidence && <small className="analysis-condition-evidence">{job.condition_evidence}</small>}
                 </button>
                 <span className="offer-scroll-actions">
                   <button type="button" className="analysis-offer-action favorite-toggle" aria-label={`Favorito: ${job.title}`} aria-pressed={job.is_favorite} title={job.is_favorite ? "Quitar de favoritos" : "Añadir a favoritos"} disabled={actionBusy} onClick={() => void actOnJob(job, "favorite")}>{job.is_favorite ? "★" : "☆"}</button>
-                  <button type="button" className="analysis-offer-action card-action applied" aria-label={`Marcar como postulé: ${job.title}`} title="Registrar que ya postulé" disabled={actionBusy} onClick={() => void actOnJob(job, "applied")}>✓</button>
-                  <button type="button" className="analysis-offer-action card-action hide" aria-label={`Ocultar ${job.title}`} title="Ocultar oferta" disabled={actionBusy} onClick={() => void actOnJob(job, "hide")}><IconEyeOff /></button>
+                  <button type="button" className="analysis-offer-action card-action applied" aria-label={`Marcar como postulé: ${job.title}`} title="Registrar que ya postulé" disabled={actionBusy || APPLIED_STATES.includes(job.user_application || "")} onClick={() => void actOnJob(job, "applied")}>✓</button>
+                  <button type="button" className="analysis-offer-action card-action hide" aria-label={`Ocultar ${job.title}`} title="Ocultar de tu bandeja" disabled={actionBusy || job.user_status === "hidden"} onClick={() => void actOnJob(job, "hide")}><IconEyeOff /></button>
                 </span>
               </li>)}</ul>}
             {offersError && <p role="alert">{offersError} <button type="button" onClick={() => retryOffers.current?.()}>Reintentar</button></p>}

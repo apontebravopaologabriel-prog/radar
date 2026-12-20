@@ -3,7 +3,7 @@ import type { Priorities } from "../../lib/markets-api";
 export default function PriorityFields({ value, onChange }: { value: Priorities; onChange: (next: Priorities) => void }) {
   const patch = (change: Priorities) => onChange({ ...value, ...change });
   return <section className="priority-fields">
-    <h3>Qué priorizar en Para ti</h3>
+    <h3>Qué priorizar al evaluar una oferta</h3>
     <p className="m-sub">Ordena las ofertas sin ocultarlas ni cambiar el encaje de tu CV. Si falta evidencia, verás «Por verificar». Deja los campos vacíos para no limitar.</p>
     <div className="priority-actions">
       <button type="button" onClick={() => onChange({})}>Sin condiciones</button>

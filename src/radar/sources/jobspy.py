@@ -86,6 +86,7 @@ def _work_mode(value: Any, fallback: str | None = None) -> str | None:
 
 
 class JobSpySource:
+    defer_details = False
     name = "JobSpy/Indeed"
 
     def __init__(self, sites: list[str] | None = None):
@@ -122,6 +123,7 @@ class JobSpySource:
         self, scrape_jobs, sites: list[str], query: str, place: str, limit: int,
         hours_old: int | None = None, offset: int = 0,
     ) -> list[RawJob]:
+        effective = query
         rows = self._scrape_rows(scrape_jobs, sites, query, place, limit, hours_old, offset)
         if not rows:
             # Long pack phrases can match nothing even when the market has offers.
@@ -130,10 +132,15 @@ class JobSpySource:
             for variant in query_variants(query, sizes)[1:]:
                 rows = self._scrape_rows(scrape_jobs, sites, variant, place, limit, hours_old, offset)
                 if rows:
+                    effective = variant
                     break
-        jobs = [self._row_to_job(row) for row in rows]
-        if "linkedin" in sites:
-            jobs = self._enrich_linkedin_jobs(jobs, hours_old)
+        from radar.sources.base import SearchBatch
+
+        jobs = SearchBatch((self._row_to_job(row) for row in rows), deferred=self.defer_details and 'linkedin' in sites)
+        for job in jobs:
+            job.discovery_query = effective
+        if "linkedin" in sites and not self.defer_details:
+            self._enrich_linkedin_jobs(jobs, hours_old)
         return jobs
 
     def _scrape_rows(self, scrape_jobs, sites: list[str], query: str, place: str, limit: int,
@@ -214,6 +221,7 @@ class JobSpySource:
             done += 1
             if detail.get("description"):
                 job.description = detail["description"]
+                job.detail_fetched = True
             for key in ("job_level", "job_function", "work_from_home_type"):
                 if detail.get(key):
                     job.raw_payload[key] = detail[key]
@@ -230,6 +238,11 @@ class JobSpySource:
                                  headers={"User-Agent": "Mozilla/5.0 (compatible; Radar)"},
                                  timeout=15, follow_redirects=True)
             response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (403, 429):
+                _mark_linkedin_blocked()
+                raise
+            return {}
         except Exception:  # noqa: BLE001 - a failed detail keeps the search card
             return {}
         if not urlparse(str(response.url)).path.startswith("/jobs/view/"):

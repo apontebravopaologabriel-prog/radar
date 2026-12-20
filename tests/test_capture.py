@@ -17,7 +17,7 @@ def test_plan_uses_pack_queries_for_lima_and_short_queries_for_cities():
     pack = load_pack("industrial_engineering")
     steps = capture.plan_steps(["Arequipa"], True, pack.market_queries, pack.queries)
     lima = [s for s in steps if s["location"] == "Lima"]
-    assert len(lima) == 5 * len(pack.market_queries) == 80 and {s["limit"] for s in lima} == {100, 50, 25}
+    assert len(lima) == 5 * len(pack.market_queries) and {s["limit"] for s in lima} == {100, 50, 25}
     arequipa = [s for s in steps if s["location"] == "Arequipa"]
     assert len(arequipa) == 5 * len(pack.queries) and {s["limit"] for s in arequipa} == {50, 25, 12}
     no_ct = capture.plan_steps([], False, pack.market_queries, pack.queries)
@@ -46,7 +46,7 @@ def test_one_failing_or_hanging_step_does_not_stop_the_capture(monkeypatch):
     logs: list[str] = []
     summary = capture.run_capture(log=logs.append, step_timeout=0.3)
     pack = load_pack("industrial_engineering")
-    assert summary["steps"] == 5 * len(pack.market_queries)
+    assert summary["steps"] == 5 * len(set(pack.market_queries + pack.queries)) + 8 + 8
     assert any("analista de operaciones" in item for item in summary["failed"])
     assert any("portal caído" in line for line in logs) and any("sin respuesta" in line for line in logs)
     assert summary["created"] > 0 and len(calls) == summary["steps"]

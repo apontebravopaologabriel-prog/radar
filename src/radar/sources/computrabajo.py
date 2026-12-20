@@ -23,6 +23,7 @@ class ComputrabajoSource:
     """Cliente mínimo MCP stdio para el servidor mcp-computrabajo."""
 
     name = "Computrabajo"
+    defer_details = False
 
     def __init__(self, command: str | None = None, args: list[str] | None = None):
         configured = command or os.getenv("RADAR_COMPUTRABAJO_COMMAND")
@@ -34,9 +35,19 @@ class ComputrabajoSource:
     def search(self, query: str, location: str | None = None, limit: int = 25,
                hours_old: int | None = None, offset: int = 0) -> list[RawJob]:
         if self.native:
+            from radar.sources.base import SearchBatch
             from radar.sources.computrabajo_native import search
 
-            return [self._to_job(item) for item in search(query, location, limit, os.getenv("RADAR_COMPUTRABAJO_DETAILS", "1") != "0", offset=offset)]
+            trace = {}
+            enabled = os.getenv('RADAR_COMPUTRABAJO_DETAILS', '1') != '0'
+            cards = search(query, location, limit, enabled and not self.defer_details, offset=offset, trace=trace)
+            jobs = SearchBatch(deferred=enabled and self.defer_details, **trace)
+            for card in cards:
+                job = self._to_job(card)
+                job.discovery_page = card.pop('_page', None)
+                job.discovery_query = card.pop('_query', query)
+                jobs.append(job)
+            return jobs
         request_id = 1
         enrich_details = os.getenv("RADAR_COMPUTRABAJO_DETAILS", "1") != "0"
         if not Path(self.command).is_file() and not shutil.which(self.command):

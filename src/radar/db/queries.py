@@ -45,6 +45,9 @@ def list_jobs(
     profile_mode: str = "market",
     sector: str | None = None,
     exclude_sectors: list[str] | None = None,
+    include_inactive: bool = False,
+    strict_salary_period: bool = False,
+    market_sample: bool = False,
 ) -> list[dict[str, Any]]:
     from radar.query_context import CURRENT_QUERY
 
@@ -109,13 +112,9 @@ def list_jobs(
         if market_id
         else "LEFT JOIN job_areas ja ON ja.job_id=j.id AND ja.is_primary=1 LEFT JOIN industrial_areas ia ON ia.id=ja.area_id"
     )
-    clauses = [
-        "j.is_active = 1",
-        "COALESCE(j.application_status, 'unknown') NOT IN ('closed', 'expired')",
-        "j.duplicate_status = 'canonical'",
-        "j.published_at IS NOT NULL",
-        _VISIBLE_PUBLICATION_WINDOW,
-    ]
+    clauses = ["j.duplicate_status = 'canonical'", "j.published_at IS NOT NULL", _VISIBLE_PUBLICATION_WINDOW]
+    if not include_inactive:
+        clauses.extend(["j.is_active = 1", "COALESCE(j.application_status, 'unknown') NOT IN ('closed', 'expired')"])
     start, end = visible_date_bounds(max_age_days)
     params: list[Any] = [market_id, start, end] if market_id else [start, end]
     if profile_mode not in {"market", "saved"}:
@@ -173,11 +172,8 @@ def list_jobs(
         raise ValueError("El mínimo no puede superar el máximo")
     if min_salary is not None or max_salary is not None:
         periods = ",".join(["%s"] * len(MONTHLY_SALARY_PERIODS))
-        # PEN with no stated period is treated as monthly; an explicit non-monthly period is excluded.
-        salary_checks = [(
-            f"upper(trim(j.salary_currency))='PEN' AND (j.salary_period IS NULL OR trim(j.salary_period)='' "
-            f"OR lower(trim(j.salary_period)) IN ({periods}))"
-        )]
+        unknown_period = "" if strict_salary_period else "j.salary_period IS NULL OR trim(j.salary_period)='' OR "
+        salary_checks = [f"upper(trim(j.salary_currency))='PEN' AND ({unknown_period}lower(trim(j.salary_period)) IN ({periods}))"]
         params.extend(MONTHLY_SALARY_PERIODS)
         if max_salary is not None:
             salary_checks.append("COALESCE(j.salary_min, j.salary_max) <= %s")
@@ -209,9 +205,9 @@ def list_jobs(
             raise ValueError("relevance_tier inválido")
         clauses.append(f"{tier_col} = %s")
         params.append(relevance_tier)
-    if not include_hidden:
+    if not market_sample and not include_hidden:
         clauses.append("NOT EXISTS (SELECT 1 FROM job_user_status jus WHERE jus.job_id=j.id AND jus.status='hidden')")
-    if not include_applied:
+    if not market_sample and not include_applied:
         clauses.append(
             "NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id=j.id AND a.status IN ('applied','responded','interview','offer','rejected')) AND NOT EXISTS (SELECT 1 FROM processes p WHERE p.job_id=j.id)"
         )

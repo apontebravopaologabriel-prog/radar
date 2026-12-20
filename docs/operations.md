@@ -39,7 +39,7 @@ No external service is needed. SQLite is created on first use.
 | `RADAR_STALE_AFTER_DAYS` | `45` | Days unseen before an offer is deactivated |
 | `RADAR_LIVENESS_CHECK_LIMIT` | `150` | URLs visited per refresh to detect closed offers |
 | `RADAR_LIMA_LIMIT` / `RADAR_CITY_LIMIT` | `50` / `25` | Base per-step result limits. Computrabajo, Indeed and Bumeran request double the base; LinkedIn uses half (guest endpoint, 429-prone) |
-| `RADAR_CITIES` | empty (Lima only) | Comma list of extra cities for the refresh, e.g. `Arequipa,Trujillo` |
+| `RADAR_CITIES` | empty | Comma list of extra cities for scheduled/exhaustive capture, e.g. `Arequipa,Trujillo`. Does not disable pack-defined national searches. |
 | `RADAR_MCP_TRANSPORT` | `stdio` | MCP transport |
 | `RADAR_MCP_DEFAULT_MARKET` | `industrial_engineering` | Default classification market for the external MCP |
 | `RADAR_MCP_MAX_AGE_DAYS` | `7` | Default Lima calendar window for MCP market queries (1–365) |
@@ -66,7 +66,12 @@ company and location fields do not erase known values. Historical orphan records
 .venv/bin/radar ingest --source computrabajo --query "practicante de procesos" --location Lima --limit 10
 # shorthand installed by the package (same arguments, no subcommand):
 ingest-radar --source computrabajo --query "practicante de procesos" --location Lima --limit 10
+# bounded capture modes (regular, incremental, districts, deep); interrupted runs resume within 24 h:
+.venv/bin/radar refresh --mode districts
 ```
+
+- `radar refresh --mode` (and Settings → Search → Tipo de captura) supports `regular` (market + 8 rotating Lima/Callao districts + rotating national queries), `incremental` (2-day window, smaller per-step budget), `districts` (all 50 Lima/Callao districts on Computrabajo, rotating families), and `deep` (all 50 districts and all pack national queries). Scheduled runs always use `regular`. Interrupted runs store a 24-hour checkpoint in `app_settings` and resume at search boundaries when repeated with the same mode and scope.
+- Card discovery runs before detail downloads for Computrabajo, Empleos Perú and LinkedIn: cards outside the freshness window are discarded before fetching details, and unchanged cards checked within 3 days reuse stored details instead of re-downloading. HTTP 403/429 responses are recorded explicitly (`restricted`) without masking them as empty results.
 
 - Computrabajo reads public result cards and detail pages over native HTTP by default. The optional legacy
   MCP transport calls `get-job-detail`. A failed detail request keeps the card and does not interrupt the batch. Relative dates ("Hace 2 días",
@@ -182,9 +187,7 @@ capture starts only after the persisted interval has elapsed. The user service u
 2 for partial source coverage, and 1 for total source failure or any maintenance/backup failure.
 Partial coverage remains visible in the log. It:
 
-1. Runs the pack's broad searches (16 for Industrial Engineering: data/BI, processes, automation, ERP, planning,
-   supply chain, logistics, purchasing, production, quality, maintenance, PMO...; 18 for Systems) on Indeed and
-   LinkedIn (JobSpy, no login) and Computrabajo (native HTTP by default), then the pack's short queries per extra city.
+1. Runs a small rotating national batch for packs that define `national_queries`, then the Lima market queries and optional extra cities. Industrial Engineering covers entry-level and leadership titles in operations, production, logistics, quality, maintenance and projects, as well as analysis, planning and improvement. Sources include Computrabajo, Bumeran, Empleos Perú and configured JobSpy sites (Indeed and LinkedIn, no login).
 2. Downloads source data in spawned workers with a three-minute limit. A timed-out worker is terminated
    before starting the next search. Database writes and maintenance stay in the main process.
    Two consecutive HTTP 403 responses pause that source for the rest of the capture; other sources continue.
@@ -206,9 +209,7 @@ systemd only) or edit `~/.config/systemd/user/radar-refresh.timer`, then `system
 
 ### Coverage beyond Lima
 
-Set `RADAR_CITIES="Arequipa,Trujillo"` (4 queries per city on JobSpy and Computrabajo; each city adds minutes).
-A new city must also exist in `src/radar/geolocation.py` (`_CITIES`) to appear on the map. Coordinates are
-city or department centroids, so an offer in an Arequipa district is placed at Arequipa.
+Manual and scheduled Industrial Engineering updates rotate four national queries per week on Computrabajo and Bumeran, without a location suffix. The exhaustive capture runs the entire national list. National jobs include operations, supervision, mining, plant management and logistics; the combined capture remains an uneven sample, not a census. Set `RADAR_CITIES="Arequipa,Trujillo"` for additional scheduled/exhaustive searches (Industrial uses the first four regional queries instead of internship queries). The Districts map stays Lima/Callao; select **Análisis → Todo el Perú** to explore the national data. City and department locations use approximate centroids.
 
 ### Focused refresh (agent and MCP)
 
@@ -324,12 +325,11 @@ Setup accepts local text PDF/DOCX drafts and requires review/confirmation before
 Reopen import from Settings → Mi CV. First confirmed setup starts capture; profile updates and
 draft saves do not. Imported originals are kept in `cv_imports/`; include them with the factual CV in
 backups. See [cv.md](cv.md).
-Mechanical is experimental and must be explicitly selected; "main markets" selects Industrial and Systems.
 
 ## Default portal coverage
 
 Scheduled capture now includes JobSpy (configured sites), Computrabajo, Bumeran and Empleos Perú, matching manual refresh. Bumeran and Empleos can be disabled with RADAR_BUMERAN_ENABLED=0 and RADAR_EMPLEOS_ENABLED=0. RADAR_EXTRA_SOURCES explicitly overrides the additional scheduled portal list; each query cycles through sources before advancing so one portal does not consume the entire beginning of the run. HTTP 403 is a source failure, never proof of zero offers, and is not bypassed.
 
-## Three-market refresh coverage
+## Capture coverage diagnostics
 
-Manual refresh now combines broad market queries and the short career queries, deduplicates shared searches, and alternates selected packs before advancing. The default request limit is 50 per source/search, matching the adapter cap; this is a requested maximum, not a guarantee that a portal returns 50 or supports pagination. Todos los mercados includes every market listed in the selector, including Industrial, Systems/Software and Mechanical when available; selection no longer depends on the word experimental in display names. Sources, dates, classification and admission rules still bound the useful sample. Broader refreshes take longer; progress remains visible and the UI stays usable.
+Manual refresh combines broad and short local queries and deduplicates shared steps across markets. The default request limit is 50 per local source/search and 25 for each national step; a portal can return fewer. In **Settings → Data → Consultar cobertura**, the last 30 days of completed, failed (including timeouts) and skipped searches are grouped by portal, requested place and query. Recovered totals can count a listing multiple times. New totals count creation, not demand. To check coverage among stored postings, use the department, title-rank and salary breakdowns in Analysis.

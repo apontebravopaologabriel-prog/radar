@@ -13,7 +13,9 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from radar.capture_plan import CaptureMode, Checkpoint, prepare_steps
 from radar.careers import active_pack, load_pack
+from radar.sources.base import http_status
 
 STEP_TIMEOUT = 180
 DEFAULT_MAX_AGE_DAYS = 10
@@ -74,6 +76,15 @@ def available_sources(computrabajo: bool | None = None, extra_sources: list[str]
     return list(dict.fromkeys([*sites, *extras]))
 
 
+def national_steps(queries: tuple[str, ...], sources: list[str], limit: int, *, exhaustive: bool = False) -> list[dict[str, Any]]:
+    """Rotate small batches weekly; only adapters with an unfiltered national search participate."""
+    if queries and not exhaustive:
+        batches = [queries[i:i + 4] for i in range(0, len(queries), 4)]
+        queries = batches[(datetime.now(UTC).date().toordinal() // 7) % len(batches)]
+    return [{"source": source, "query": query, "location": None, "limit": limit, "offset": 0}
+            for query in queries for source in sources if source in {"computrabajo", "bumeran"}]
+
+
 def plan_steps(
     cities: list[str],
     computrabajo: bool,
@@ -84,6 +95,7 @@ def plan_steps(
     lima_limit: int | None = None,
     city_limit: int | None = None,
     no_rotation: bool = False,
+    national_queries: tuple[str, ...] = (),
 ) -> list[dict[str, Any]]:
     """Lista ordenada de búsquedas: Lima con las amplias del paquete y cada ciudad con las cortas."""
     sources = available_sources(computrabajo, extra_sources)
@@ -116,7 +128,8 @@ def plan_steps(
             {"source": s, "query": q, "location": city, "limit": lim, "offset": offset(s, lim)}
             for q in city_queries for s, lim in expand(city_limit)
         ]
-    return steps
+    national = national_steps(national_queries, sources, city_limit, exhaustive=no_rotation)
+    return [*national, *steps]
 
 
 def run_capture(
@@ -130,20 +143,28 @@ def run_capture(
     city_limit: int | None = None,
     no_rotation: bool = False,
     progress: Callable[[dict[str, Any]], None] | None = None,
+    mode: CaptureMode = 'regular',
 ) -> dict[str, Any]:
     from radar.db.repository import capture_market_snapshot, expire_stale_jobs, repair_data_quality
     from radar.liveness import check_application_status
     from radar.pipeline import run_ingestion
     from radar.system import backup_database
 
-    age = max_age_days if max_age_days is not None else int(os.getenv("RADAR_MAX_AGE_DAYS", DEFAULT_MAX_AGE_DAYS))
+    if no_rotation:
+        mode = 'deep'
+    if mode == 'deep':
+        no_rotation = True
+        lima_limit, city_limit = lima_limit or 100, city_limit or 50
+    age = max_age_days if max_age_days is not None else (2 if mode == 'incremental' else int(os.getenv('RADAR_MAX_AGE_DAYS', DEFAULT_MAX_AGE_DAYS)))
     use_computrabajo = computrabajo if computrabajo is not None else _flag("RADAR_COMPUTRABAJO_ENABLED", True)
     from radar.settings import get_json_setting
 
     selected = market_ids or get_json_setting("capture_market_ids", []) or [active_pack().id]
     packs = [load_pack(key) for key in dict.fromkeys(selected)]
-    planned = [plan_steps(_cities(cities), use_computrabajo, p.market_queries, p.queries,
-                          lima_limit=lima_limit, city_limit=city_limit, no_rotation=no_rotation) for p in packs]
+    planned = [plan_steps(_cities(cities), use_computrabajo, tuple(dict.fromkeys((*p.market_queries, *p.queries))),
+                          p.national_queries[:4] or p.queries,
+                          lima_limit=lima_limit, city_limit=city_limit, no_rotation=no_rotation,
+                          national_queries=p.national_queries) for p in packs]
     steps = []
     # Interleave packs so a limited run does not systematically starve the second market.
     by_key = {}
@@ -157,6 +178,9 @@ def run_capture(
                 by_key[key] = {**step, "market_ids": []}
                 steps.append(by_key[key])
             by_key[key]["market_ids"].append(pack.id)
+    steps = prepare_steps(steps, packs, available_sources(use_computrabajo), mode)
+    checkpoint = Checkpoint(steps, mode, manual=False, max_age_days=age, market_ids=[p.id for p in packs])
+    steps = checkpoint.steps
     failed: list[str] = []
     created = 0
     created_by_source: dict[str, int] = {}
@@ -176,9 +200,8 @@ def run_capture(
             log(f"[{label}] FAILED: {str(exc)[:200]}")
             failed.append(label)
             if source:
-                response = getattr(exc, "response", None)
-                status = getattr(exc, "status_code", None) or getattr(response, "status_code", None)
-                blocked_counts[source] = blocked_counts.get(source, 0) + 1 if status == 403 else 0
+                status = http_status(exc)
+                blocked_counts[source] = 2 if status == 429 else blocked_counts.get(source, 0) + 1 if status == 403 else 0
             else:
                 maintenance_failed.append(label)
             return None
@@ -188,8 +211,12 @@ def run_capture(
         progress({"event": "started", "total": len(steps), "market_ids": [p.id for p in packs]})
     for step in steps:
         counts = source_counts.setdefault(step["source"], {"succeeded": 0, "failed": 0, "skipped": 0})
-        where = "" if step["location"] == "Lima" else f" [{step['location']}]"
+        where = "" if step["location"] == "Lima" else f" [{step['location'] or 'Perú'}]"
         if blocked_counts.get(step["source"], 0) >= 2:
+            from radar.pipeline import record_paused
+
+            record_paused(step, mode, age)
+            checkpoint.advance()
             counts["skipped"] += 1
             skipped.append(f"{step['source']}{where}: {step['query']}")
             if progress:
@@ -199,7 +226,7 @@ def run_capture(
             f"{step['source']}{where}: {step['query']}",
             lambda s=step: run_ingestion(s["source"], s["query"], s["location"], s["limit"], age,
                                          search_timeout=step_timeout, market_ids=s["market_ids"],
-                                         offset=s.get("offset", 0)), source=step["source"],
+                                         offset=s.get("offset", 0), district=s.get('district'), mode=mode), source=step["source"],
         )
         if isinstance(stats, dict) and stats.get("skipped"):
             # Fuente en cooldown (p. ej. LinkedIn 429): no es un exito vacio ni un fallo.
@@ -208,14 +235,19 @@ def run_capture(
         else:
             counts["failed" if stats is None else "succeeded"] += 1
         if isinstance(stats, dict):
+            if stats.get('stop') == 'restricted':
+                blocked_counts[step['source']] = 2
+                failed.append(f"{step['source']}{where}: {step['query']} (details restricted; cards preserved)")
             created += int(stats.get("created", 0))
             created_by_source[step["source"]] = created_by_source.get(step["source"], 0) + int(stats.get("created", 0))
             log(f"[{step['source']}] {step['query']} created={stats.get('created', 0)} "
                 f"stale_discarded={stats.get('discarded_stale_or_undated', 0)}")
+        checkpoint.advance()
         if progress:
             progress({"event": "step", "current": f"{step['source']} · {step['query']}{where}",
                       "created": int(stats.get("created", 0)) if isinstance(stats, dict) else 0,
                       "failed": stats is None})
+    checkpoint.finish()
     if progress:
         progress({"event": "maintenance"})
     run_step("quality: repair-data", repair_data_quality)
@@ -235,6 +267,6 @@ def run_capture(
         progress({"event": "finished", **summary})
     log(f"SUMMARY: {len(failed)} step(s) failed: {', '.join(failed)}" if failed else "SUMMARY: all steps completed")
     if skipped:
-        log(f"PAUSED: {len(skipped)} searches skipped after consecutive HTTP 403 responses")
+        log(f"PAUSED: {len(skipped)} searches skipped by source restrictions or cooldown")
     log(datetime.now(UTC).isoformat(timespec="seconds"))
     return summary

@@ -34,7 +34,7 @@ export default function MarketProfileEditor({ reference }: { reference: string }
   const setField = (key: Exclude<keyof SearchPreferences, "priority">, values: string[]) => setPreferences((previous) => ({ ...previous, [key]: values }));
   async function save() {
     setSaving(true); setMessage("");
-    try { await saveSearchProfile(market, preferences); setMessage("Perfil guardado. Para ti usa la carrera de referencia. En el mapa activa Filtros → Perfil de búsqueda para limitar resultados."); }
+    try { await saveSearchProfile(market, preferences); setMessage("Perfil guardado. En el mapa activa Filtros → Perfil de búsqueda para aplicar tus filtros guardados."); }
     catch (error) { setMessage(error instanceof Error ? error.message : "No se pudo guardar"); }
     finally { setSaving(false); }
   }
@@ -42,12 +42,12 @@ export default function MarketProfileEditor({ reference }: { reference: string }
     <h2>Perfiles de búsqueda por mercado</h2>
     <p className="m-sub">Cada mercado conserva sus preferencias. Tu formación, experiencia y habilidades reales se comparten. Los campos vacíos no restringen la búsqueda.</p>
     <label>Mercado<select value={market} disabled={saving || !markets.length} onChange={(e) => setMarket(e.target.value)}>
-      {markets.map((choice) => <option key={choice.id} value={choice.id}>{choice.name}{choice.id === reference ? " · Para ti" : ""}</option>)}
+      {markets.map((choice) => <option key={choice.id} value={choice.id}>{choice.name}{choice.id === reference ? " · Referencia" : ""}</option>)}
     </select></label>
-    {market !== reference && <p className="m-sub">Estás editando otro mercado. Para ti seguirá usando la carrera de referencia hasta que la cambies.</p>}
+    {market !== reference && <p className="m-sub">Estás editando otro mercado. El puntaje de encaje se calcula solo para la carrera de referencia.</p>}
     {loading ? <p role="status">Cargando preferencias…</p> : loaded ? <form onSubmit={event => { event.preventDefault(); void save(); }}><fieldset className="market-profile-fields" disabled={saving}>
       <PriorityFields value={preferences.priority ?? {}} onChange={priority => setPreferences(prev => ({ ...prev, priority }))} />
-      <p className="m-sub">Los criterios siguientes también ordenan Para ti. En el mapa, el perfil guardado los usa como filtros estrictos.</p>
+      <p className="m-sub">Los criterios siguientes ayudan a evaluar ofertas. En el mapa, el perfil guardado usa los filtros de área, cargo, nivel, lugar y modalidad.</p>
       <label>Áreas de interés (selección múltiple)<select multiple value={preferences.areas || []} onChange={(e) => setField("areas", Array.from(e.target.selectedOptions, (option) => option.value))}>
         {[...new Set([...(current?.areas.core || []), ...(current?.areas.adjacent || []), ...(preferences.areas || [])])].map((area) => <option key={area} value={area}>{area}</option>)}
       </select></label>

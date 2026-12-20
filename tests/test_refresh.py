@@ -36,7 +36,7 @@ def test_locations_map_districts_to_lima_and_cities_to_themselves():
 
 
 def test_refresh_runs_steps_collects_errors_and_allows_one_at_a_time(monkeypatch):
-    pack = replace(load_pack("industrial_engineering"), queries=("analista BI",), market_queries=("analista BI",))
+    pack = replace(load_pack("industrial_engineering"), queries=("analista BI",), market_queries=("analista BI",), national_queries=())
     monkeypatch.setattr(refresh, "active_pack", lambda: pack)
     monkeypatch.setattr(refresh, "_sources", lambda: ["computrabajo", "jobspy"])
     monkeypatch.setattr(refresh, "_state", refresh.refresh_status())
@@ -135,9 +135,15 @@ def test_all_markets_use_broad_queries_fairly_without_duplicate_downloads(monkey
     monkeypatch.setattr(refresh, '_run_step', lambda step: seen.append(step) or {})
     refresh.start_refresh(market_ids=ids)
     _wait()
-    assert [step['query'] for step in seen[:2]] == [p.market_queries[0] for p in packs]
+    local = [step for step in seen if step['location'] == 'Lima']
+    national = [step for step in seen if step['location'] is None]
+    assert [step['query'] for step in local[:2]] == [p.market_queries[0] for p in packs]
     expected = {q for p in packs for q in (*p.queries, *p.market_queries)}
-    assert {step['query'] for step in seen} == expected
-    assert len(seen) == len(expected)
-    assert all(step['limit'] == 50 for step in seen)
-    assert all(step['market_ids'] == [p.id for p in packs if step['query'] in (*p.queries, *p.market_queries)] for step in seen)
+    assert {step['query'] for step in local} == expected
+    assert len(local) == len(expected)
+    assert all(step['limit'] == 50 for step in local)
+    assert all(step['market_ids'] == [p.id for p in packs if step['query'] in (*p.queries, *p.market_queries)] for step in local)
+    assert len(national) == 8
+    assert all(step['market_ids'] == [p.id for p in packs if step['query'] in p.national_queries] and step['limit'] == 25 for step in national)
+    for pack in packs:
+        assert len({step['district'] for step in seen if step.get('district') and pack.id in step['market_ids']}) == 8

@@ -1,4 +1,10 @@
 /* Scoped market questions. Fixed layout and native charts keep this view lightweight. */
+.analysis-table-scroll { overflow-x: auto; }
+.analysis-table { width: 100%; border-collapse: collapse; text-align: left; }
+.analysis-table :is(th, td) { border-bottom: 1px solid #444; padding: 8px; }
+.analysis-table small { color: #aaa; white-space: nowrap; }
+.analysis-scope select, .analysis-path-select { padding: 5px; border: 1px solid #555; color: #ddd; background: #151515; }
+.analysis-path-select { width: 100%; min-width: 180px; max-width: 420px; }
 .analysis-view { height: 100%; overflow: auto; padding: 26px 32px 70px 76px; color: #ddd; background: #1b1b1b; scrollbar-width: thin; scrollbar-color: #666 transparent; }
 .analysis-view * { box-sizing: border-box; }
 .analysis-view h1, .analysis-view h2, .analysis-view h3, .analysis-view p { margin: 0; }
