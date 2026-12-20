@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     relevance_evidence TEXT,
     hours_per_week REAL,
     schedule_text TEXT,
+    analysis_facts TEXT,
     application_status TEXT NOT NULL DEFAULT 'unknown' CHECK (application_status IN ('unknown', 'open', 'closed', 'expired')),
     application_checked_at TEXT,
     application_status_source TEXT NOT NULL DEFAULT 'unknown' CHECK (application_status_source IN ('unknown', 'source_page', 'source_payload', 'manual'))

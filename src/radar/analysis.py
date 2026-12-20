@@ -1,11 +1,13 @@
 """Deterministic market questions over captured offers, independent of inbox state."""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
-from collections import Counter, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from statistics import median
 from typing import Annotated, Any, Literal
 
@@ -58,14 +60,57 @@ EDUCATION_LABELS = {0: "Estudiante / en curso", 1: "Egresado o bachiller", 2: "E
 EDUCATION_ORDER = ["Técnico", *dict.fromkeys(EDUCATION_LABELS.values()), "No indicada"]
 
 
-def _education_label(job: dict) -> str:
-    description = job.get("description") or ""
+@lru_cache(maxsize=16384)
+def _education_label_text(description: str) -> str:
     if "technical" in education_paths(description):
         return "Técnico"
     level, evidence = required_degree(description)
     if level == 0 and not re.search(r"\b(?:universitari\w*|universidad|ingenieria)\b", evidence):
         return "No indicada"
     return EDUCATION_LABELS.get(level, "No indicada")
+
+
+def _desc_digest(text: str) -> str:
+    return hashlib.blake2b(text.encode("utf-8", errors="ignore"), digest_size=6).hexdigest()
+
+
+def _parsed_facts(job: dict) -> dict | None:
+    cached = job.get("_facts")
+    if cached is not None:
+        return cached
+    raw = job.get("analysis_facts")
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if isinstance(parsed, dict) and parsed.get("h") == _desc_digest(job.get("description") or ""):
+        job["_facts"] = parsed
+        return parsed
+    return None
+
+
+def compute_analysis_facts(description: str | None, schedule_text: str | None = None) -> str:
+    """Precompute regex-heavy analysis facets at ingestion/repair time."""
+    from radar.normalize import clean_description
+
+    clean = clean_description(description)
+    cond = _offer_conditions_text(clean or schedule_text or "")
+    return json.dumps({
+        "h": _desc_digest(clean),
+        "edu": _education_label_text(clean),
+        "wd": cond["work_days"][0],
+        "sh": cond["shift"][0],
+        "lr": cond["labor_regime"][0],
+    }, ensure_ascii=False, separators=(",", ":"))
+
+
+def _education_label(job: dict) -> str:
+    facts = _parsed_facts(job)
+    if facts and "edu" in facts:
+        return facts["edu"]
+    return _education_label_text(job.get("description") or "")
 EXPERIENCE_YEARS_ORDER = ["0–1 años", "2 años", "3–4 años", "5+ años", "No indicada"]
 
 
@@ -382,10 +427,15 @@ def _skill_groups(scope: AnalysisScope, rows: list[dict]) -> dict[str, list[Brea
     return {group: _skill_breakdown(values) for group, values in names.items()}
 
 
-def offer_conditions(job: dict) -> dict:
+@lru_cache(maxsize=16384)
+def _offer_conditions_text(text: str) -> dict:
     from radar.work_conditions import work_conditions
 
-    return work_conditions(job.get("description") or job.get("schedule_text") or "")
+    return work_conditions(text)
+
+
+def offer_conditions(job: dict) -> dict:
+    return _offer_conditions_text(job.get("description") or job.get("schedule_text") or "")
 
 
 def _top_skills(rows: list[dict]) -> list[Breakdown]:
@@ -424,9 +474,21 @@ def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:
         counts = Counter(_salary_bin(v) for v in values)
         groups.append(SalaryGroup(currency=currency, period=period, count=n, median=median,
                                   bins=[Breakdown(value=label, count=counts[label]) for label in ("< 1,500", "1,500–2,499", "2,500–3,999", "4,000–5,999", "6,000+")]))
+    groups.sort(key=lambda g: (-g.count, g.currency, g.period))
     salary_count = sum(g.count for g in groups)
     companies = _breakdown(_company_labels(rows).values())
-    conditions = [offer_conditions(job) for job in rows]
+    work_days_vals, shift_vals, regime_vals = [], [], []
+    for job in rows:
+        facts = _parsed_facts(job)
+        if facts and "wd" in facts and "sh" in facts and "lr" in facts:
+            work_days_vals.append(_work_days_bucket(facts["wd"]))
+            shift_vals.append(facts["sh"])
+            regime_vals.append(facts["lr"])
+        else:
+            cond = offer_conditions(job)
+            work_days_vals.append(_work_days_bucket(cond["work_days"][0]))
+            shift_vals.append(cond["shift"][0])
+            regime_vals.append(cond["labor_regime"][0])
     months: dict[str, list[dict]] = {day.value[:7]: [] for day in publications}
     for job in rows:
         months[job["publication"][:7]].append(job)
@@ -445,9 +507,9 @@ def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:
         educations=_ordered_breakdown((job["education"] for job in rows), EDUCATION_ORDER),
         experience_years=_ordered_breakdown((job["experience_years"] for job in rows), EXPERIENCE_YEARS_ORDER),
         work_modes=_breakdown(job["work_mode"] or "unknown" for job in rows),
-        work_days=_breakdown(_work_days_bucket(facts["work_days"][0]) for facts in conditions),
-        shifts=_breakdown(facts["shift"][0] for facts in conditions),
-        labor_regimes=_breakdown(facts["labor_regime"][0] for facts in conditions),
+        work_days=_breakdown(work_days_vals),
+        shifts=_breakdown(shift_vals),
+        labor_regimes=_breakdown(regime_vals),
         districts=_breakdown(job["district"] or "Sin distrito" for job in rows),
         companies=companies,
         sources=_breakdown(source for job in rows for source in job["sources"]),
@@ -471,9 +533,29 @@ def capture_audit(market_id: str = 'industrial_engineering'):
     return audit_sample(AnalysisScope(market_id=market_id, geo_scope='lima_callao', max_age_days=30, include_inactive=True))
 
 
+_OVERVIEW_CACHE: OrderedDict[tuple, Overview] = OrderedDict()
+
+
 @router.get("/overview", response_model=Overview, response_model_exclude_none=True)
 def overview(scope: Annotated[AnalysisScope, Query()]):
-    return _overview(scope, _annotated_jobs(scope))
+    from radar.db.database import database_path
+    from radar.markets import _db_stamp, pack_hash
+
+    try:
+        version = pack_hash(load_pack(scope.market_id))
+    except CareerPackError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    db_file = database_path().resolve()
+    key = (str(db_file), _db_stamp(db_file), version, scope.model_dump_json())
+    cached = _OVERVIEW_CACHE.get(key)
+    if cached is not None:
+        _OVERVIEW_CACHE.move_to_end(key)
+        return cached
+    result = _overview(scope, _annotated_jobs(scope))
+    _OVERVIEW_CACHE[key] = result
+    if len(_OVERVIEW_CACHE) > 64:
+        _OVERVIEW_CACHE.popitem(last=False)
+    return result
 
 
 def market_report(scope: AnalysisScope, sections: list[str], limit: int) -> dict:

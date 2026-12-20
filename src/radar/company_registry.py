@@ -6,17 +6,18 @@ import json
 import re
 import sqlite3
 from collections import defaultdict
+from datetime import UTC, datetime
 from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
 from radar.db.database import database_path
-from radar.normalize import normalize_text
+from radar.normalize import normalize_company_key, normalize_text
 
 SMV_URL = 'https://mvnet.smv.gob.pe/ws_od_eeff/WebServiceInfoFinanciera.asmx'
 SMV_YEAR = 2025
@@ -77,6 +78,80 @@ def company_records() -> dict[str, CompanyRecord]:
         return _load_snapshot(path, path.stat().st_mtime_ns)
     except (FileNotFoundError, json.JSONDecodeError):
         return {}
+
+
+def list_excluded_companies() -> list[dict[str, Any]]:
+    from radar.settings import get_json_setting
+
+    raw = get_json_setting("excluded_companies", [])
+    return [item for item in raw if isinstance(item, dict) and item.get("key")] if isinstance(raw, list) else []
+
+
+def exclude_company(name: str, reason: str | None = None) -> dict[str, Any]:
+    from radar.settings import set_json_setting
+
+    label = (name or "").strip()
+    norm = normalize_text(label)
+    key = company_key(label)
+    if not key or GENERIC_NAME.match(norm):
+        raise ValueError("No se puede vetar una empresa anónima o sin nombre.")
+    record = company_records().get(key)
+    ruc = record["ruc"] if record and record.get("match") != "review" and record.get("ruc") else None
+    base_key = normalize_company_key(label)
+    entry = {
+        "key": key,
+        "base_key": base_key,
+        "name": label[:200],
+        "ruc": ruc,
+        "reason": (reason or "").strip()[:240] or None,
+        "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+    }
+    existing = [
+        item for item in list_excluded_companies()
+        if item.get("key") != key and (not ruc or item.get("ruc") != ruc)
+    ]
+    existing.insert(0, entry)
+    set_json_setting("excluded_companies", existing)
+    return entry
+
+
+def unexclude_company(key: str) -> bool:
+    from radar.settings import set_json_setting
+
+    items = list_excluded_companies()
+    kept = [item for item in items if item.get("key") != key]
+    if len(kept) == len(items):
+        return False
+    set_json_setting("excluded_companies", kept)
+    return True
+
+
+def is_company_excluded(
+    company_name: str | None,
+    *,
+    excluded: list[dict[str, Any]] | None = None,
+    records: dict[str, CompanyRecord] | None = None,
+) -> bool:
+    if not company_name:
+        return False
+    items = list_excluded_companies() if excluded is None else excluded
+    if not items:
+        return False
+    key = company_key(company_name)
+    if not key:
+        return False
+    keys = {item.get("key") for item in items}
+    if key in keys:
+        return True
+    base = normalize_company_key(company_name)
+    if base and base in {item.get("base_key") or normalize_company_key(item.get("name")) for item in items}:
+        return True
+    rucs = {item["ruc"] for item in items if item.get("ruc")}
+    if rucs:
+        rec = (company_records() if records is None else records).get(key)
+        if rec and rec.get("match") != "review" and rec.get("ruc") in rucs:
+            return True
+    return False
 
 
 def _name_parts(normalized: str) -> tuple[str, str | None]:

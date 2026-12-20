@@ -6,8 +6,10 @@ from typing import Any
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
+from radar.company_registry import exclude_company, list_excluded_companies, unexclude_company
 from radar.cv import import_cv as cv_import
 from radar.cv import profile as cv_profile
 from radar.cv import profile_edit
@@ -105,3 +107,36 @@ def undo_cv_import(payload: dict) -> dict:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class ExcludedCompanyCreate(BaseModel):
+    name: str
+    reason: str | None = None
+
+
+class ExcludedCompany(BaseModel):
+    key: str
+    name: str
+    ruc: str | None = None
+    reason: str | None = None
+    created_at: str
+
+
+@router.get("/excluded-companies", response_model=list[ExcludedCompany])
+def get_excluded_companies() -> list[dict[str, Any]]:
+    return list_excluded_companies()
+
+
+@router.post("/excluded-companies", response_model=ExcludedCompany)
+def add_excluded_company(payload: ExcludedCompanyCreate) -> dict[str, Any]:
+    try:
+        return exclude_company(payload.name, payload.reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete("/excluded-companies/{key}")
+def remove_excluded_company(key: str) -> dict[str, Any]:
+    if not unexclude_company(key):
+        raise HTTPException(status_code=404, detail="Empresa no encontrada en la lista de vetos.")
+    return {"removed": True, "key": key}

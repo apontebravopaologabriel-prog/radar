@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import type { components } from "../../lib/api-schema";
 import { api, type Career, type Doctor } from "../../lib/desktop-api";
+import { requestJson } from "../../lib/http";
 import { fetchCaptureCoverage } from "../../lib/refresh-api";
 import MarketProfileEditor from "../MarketProfileEditor";
 import MyCvProfile from "../MyCvProfile";
@@ -64,6 +66,63 @@ function DataSettings({ onError }: { onError: (error: unknown) => void }) {
   </section><CaptureAudit onError={onError} /></>;
 }
 
+function ExcludedCompaniesSection({ onError }: { onError: (error: unknown) => void }) {
+  const [items, setItems] = useState<components["schemas"]["ExcludedCompany"][] | null>(null);
+  const [name, setName] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    requestJson<components["schemas"]["ExcludedCompany"][]>("/api/me/excluded-companies")
+      .then((rows) => { if (active) setItems(rows); })
+      .catch(onError);
+    return () => { active = false; };
+  }, [onError]);
+
+  async function add(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    try {
+      const saved = await requestJson<components["schemas"]["ExcludedCompany"]>("/api/me/excluded-companies", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name.trim(), reason: reason.trim() || undefined }),
+      });
+      setItems((prev) => [saved, ...(prev ?? []).filter((item) => item.key !== saved.key)]);
+      setName("");
+      setReason("");
+      window.dispatchEvent(new CustomEvent("radar:jobs-changed"));
+    } catch (error) { onError(error); } finally { setBusy(false); }
+  }
+
+  async function remove(key: string) {
+    setBusy(true);
+    try {
+      await requestJson(`/api/me/excluded-companies/${encodeURIComponent(key)}`, { method: "DELETE" });
+      setItems((prev) => (prev ?? []).filter((item) => item.key !== key));
+      window.dispatchEvent(new CustomEvent("radar:jobs-changed"));
+    } catch (error) { onError(error); } finally { setBusy(false); }
+  }
+
+  return <section className="set-section">
+    <h2>Empresas vetadas</h2>
+    <p className="m-sub">Oculta futuras ofertas de estas empresas en tu Mapa, Favoritos y Hoy (por nombre normalizado y RUC). No borra ofertas ni cambia las cifras de Análisis.</p>
+    <form className="set-actions" onSubmit={(e) => void add(e)}>
+      <input value={name} maxLength={200} placeholder="Nombre de empresa" aria-label="Empresa a vetar" onChange={(e) => setName(e.target.value)} />
+      <input value={reason} maxLength={240} placeholder="Motivo (opcional)" aria-label="Motivo del veto" onChange={(e) => setReason(e.target.value)} />
+      <button type="submit" disabled={busy || !name.trim()}>Vetar</button>
+    </form>
+    {items && (items.length > 0 ? <ul className="m-list">
+      {items.map((item) => <li key={item.key} className="set-actions">
+        <span><strong>{item.name}</strong>{item.ruc ? ` · RUC ${item.ruc}` : ""}{item.reason ? ` — ${item.reason}` : ""}</span>
+        <button type="button" disabled={busy} onClick={() => void remove(item.key)}>Quitar veto</button>
+      </li>)}
+    </ul> : <p className="m-sub">No tienes empresas vetadas.</p>)}
+  </section>;
+}
+
 export default function SettingsView({ onError }: { onError: (error: unknown) => void }) {
   const [tab, setTab] = useState<SettingsTab>("perfil");
   const [career, setCareer] = useState<Career | null>(null);
@@ -105,6 +164,7 @@ export default function SettingsView({ onError }: { onError: (error: unknown) =>
 
         {tab === "busqueda" && career && <>
           <MarketProfileEditor key={career.active} reference={career.active} />
+          <ExcludedCompaniesSection onError={onError} />
           <section className="set-section">
             <h2>Carrera de referencia</h2>
             <p className="m-sub">Se usa para calcular tu encaje. Para explorar otro mercado, usa los filtros del mapa.</p>

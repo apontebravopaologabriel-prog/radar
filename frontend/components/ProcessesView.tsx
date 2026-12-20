@@ -6,6 +6,7 @@ import { applicationStatusForProcess, fetchProcesses, saveProcess, STAGES, updat
 import { isRecentArchive, trackingDay } from "../lib/tracking-dates";
 import { fetchTrackingApplications, updateApplication, updateApplicationArchive, type TrackedApplication, type TrackingApplicationItem } from "../lib/applications-api";
 import ArchiveHistory from "./ArchiveHistory";
+import CompanyVetoButton from "./CompanyVetoButton";
 import ProcessForm from "./ProcessForm";
 import ApplicationsView from "./ApplicationsView";
 import TrackingOfferDetail from "./TrackingOfferDetail";
@@ -239,6 +240,7 @@ export default function ProcessesView({ onContextChange }: { onContextChange?: (
             {current.due_date && <div className="processes-fact"><span>Fecha</span><strong>{formatDate(current.due_date)}</strong></div>}
             {current.notes && <p className="processes-note">{current.notes}</p>}
             {!showArchived && <button type="button" className="archive-history-toggle" onClick={() => void recordRejection(current)}>Registrar rechazo recibido</button>}
+            <CompanyVetoButton key={`veto-${current.id}`} company={current.company} />
           </TrackingOfferDetail>
         </aside>}
         {archivedApplication && !editing && <aside className="processes-detail" aria-label={`Detalle de ${archivedApplication.title}`}>
@@ -246,6 +248,7 @@ export default function ProcessesView({ onContextChange }: { onContextChange?: (
           <p className="processes-kicker">{archivedApplication.rejected_at ? "Rechazo recibido" : "Archivado"}</p>
           <TrackingOfferDetail key={archivedApplication.id} item={archivedApplication}>
             {archivedApplication.notes && <p className="processes-note">{archivedApplication.notes}</p>}
+            <CompanyVetoButton key={`veto-${archivedApplication.id}`} company={archivedApplication.company} />
           </TrackingOfferDetail>
         </aside>}
       </div>}

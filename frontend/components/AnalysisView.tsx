@@ -149,8 +149,8 @@ function CompositionDonut({ rows, selectedValue, onSelect, showShare = false }: 
   </div>;
 }
 
-export default function AnalysisView({ scope, scopeLabels, resetRevision, onDetailOpenChange, onRestoreScope, onScopeOptions, onApplyChartFilter, onContextChange, onToggleFavorite, onMarkApplied, onQuickHide }: {
-  onScopeOptions: (options: Pick<AnalysisScope, "department" | "sector" | "role" | "include_inactive"> & { nationwide?: boolean }) => void;
+export default function AnalysisView({ scope, scopeLabels, resetRevision, onDetailOpenChange, onRestoreScope, onFacets, onApplyChartFilter, onContextChange, onToggleFavorite, onMarkApplied, onQuickHide }: {
+  onFacets?: (facets: { departments: string[]; sectors: string[]; roles: string[] }) => void;
   scope: AnalysisScope; scopeLabels: string[]; resetRevision: number; onDetailOpenChange: (open: boolean) => void;
   onRestoreScope: (scope: AnalysisScope) => void; onApplyChartFilter: (key: "skill" | "work_mode", value: string) => void; onContextChange?: (context: AgentContext["analysis"]) => void;
   onToggleFavorite: (job: Job) => Promise<Job | null>; onMarkApplied: (job: Job) => Promise<Job | null>;
@@ -322,6 +322,14 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
   }
 
   useEffect(() => {
+    if (!currentData) return;
+    onFacets?.({
+      departments: [...new Set((currentData.departments ?? []).map(row => row.value))].sort(),
+      sectors: [...new Set((currentData.sectors ?? []).map(row => row.value))].sort(),
+      roles: [...new Set((currentData.roles ?? []).map(row => row.value))],
+    });
+  }, [currentData, onFacets]);
+  useEffect(() => {
     onContextChange?.({ scope, tab, selectedJobId: openedJob?.id, ready: Boolean(currentData) && tab === "overview", updatedAt: new Date().toISOString(),
       windows: currentData && tab === "overview" ? [{ title: `Muestra de mercado · ${scopeLabels.join(" · ")}`, sql: "", columns: ["ofertas", "empresas", "con_sueldo"], rows: [[currentData.total, currentData.employers, currentData.salary_count]], rowCount: 1 }] : [], recentQueries: [] });
   }, [currentData, onContextChange, openedJob?.id, scope, scopeLabels, tab]);
@@ -364,8 +372,7 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
     { key: "source", title: "Portales en esta muestra", definition: "Ofertas encontradas por portal. Una oferta puede tener varias fuentes. Estos conteos describen la captura local, no la cuota del mercado laboral.", rows: currentData.sources ?? [] },
   ] : [];
   const activeQuestion = questions.find((q) => q.key === question)
-    ?? (question === "role" ? { key: "role" as const, title: "Jerarquía del cargo", rows: currentData?.roles ?? [] }
-      : question === "month" ? { key: "month" as const, title: "Publicaciones por mes", rows: currentData?.months ?? [] } : undefined);
+    ?? (question === "month" ? { key: "month" as const, title: "Publicaciones por mes", rows: currentData?.months ?? [] } : undefined);
   function saveViews(views: SavedView[]) {
     setSavedViews(views); setStorageError("");
     try { localStorage.setItem("radar.analysis.scopes.v1", JSON.stringify(views)); } catch { setStorageError("No se pudo guardar la vista en este navegador."); }
@@ -376,13 +383,6 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
     <header className="analysis-header"><div><p className="analysis-eyebrow">MERCADO LABORAL</p><h1>Análisis</h1></div><nav aria-label="Modo de análisis"><button aria-pressed={tab === "overview"} onClick={() => { if (tab !== "overview") closeJob(false); setTab("overview"); }}>Panel</button><button aria-pressed={tab === "sql"} onClick={() => { closeJob(false); setQuestion(null); setSelection(null); setTab("sql"); }}>Consultas</button></nav></header>
     {tab === "sql" ? <SqlView /> : <>
       <div className="analysis-scope">
-        <div className="analysis-actions">
-          <label>Ámbito <select value={scope.geo_scope ? "map" : "peru"} onChange={e => { closeDetail(); onScopeOptions({ nationwide: e.target.value === "peru", department: undefined }); }}><option value="map">Selección del mapa</option><option value="peru">Todo el Perú</option></select></label>
-          {!scope.geo_scope && <label>Departamento <select value={scope.department ?? ""} onChange={e => { closeDetail(); onScopeOptions({ department: e.target.value || undefined }); }}><option value="">Todos</option>{[...new Set([scope.department, ...(currentData?.departments ?? []).map(row => row.value)].filter(Boolean))].sort().map(value => <option key={value} value={value!}>{value}</option>)}</select></label>}
-          <label>Sector <select value={scope.sector ?? ""} onChange={e => { closeDetail(); onScopeOptions({ sector: e.target.value || undefined }); }}><option value="">Todos</option>{[...new Set([scope.sector, ...(currentData?.sectors ?? []).map(row => row.value)].filter(Boolean))].sort().map(value => <option key={value} value={value!}>{value}</option>)}</select></label>
-          <label><input type="checkbox" checked={Boolean(scope.include_inactive)} onChange={e => onScopeOptions({ include_inactive: e.target.checked })} /> Incluir ofertas cerradas y vencidas</label>
-          {scope.role && <button type="button" onClick={() => { closeDetail(); onScopeOptions({ role: undefined }); }}>Quitar filtro: {scope.role}</button>}
-        </div>
         <p>{scopeLabels.join(" · ")}</p><p className="analysis-muted">Muestra capturada por Radar. Ocultar una oferta o registrar una postulación no cambia las cifras. Las barras muestran el porcentaje dentro de esta selección.</p>
         {(scope.min_salary != null || scope.max_salary != null) && <p className="analysis-muted">Para comparar sueldos, el rango solo usa montos en soles con periodo mensual explícito.{scope.include_unlisted_salary ? " También incluyes ofertas sin monto." : ""}</p>}
       </div>
@@ -398,16 +398,6 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
                 : <p className="analysis-muted">Sin herramientas detectadas en esta selección.</p>
             ) : <RankedBars rows={q.rows} offerTotal={currentData.total} selectedValue={selection?.dimension === q.key ? selection.value : undefined} onSelect={(row) => choose(q.key, row)} />}
             {q.key === "area" && <p className="analysis-definition">{number(currentData.total)} ofertas · área principal</p>}</section>)}
-          <section className="analysis-chart analysis-wide"><h2>Jerarquía del cargo</h2>
-            <p className="analysis-muted">Detectada en el título; no equivale a años de experiencia. Las medianas incluyen solo avisos con el dato indicado.</p>
-            <div className="analysis-table-scroll"><table className="analysis-table"><thead><tr><th>Cargo</th><th>Ofertas</th><th>Mínimo mensual mediano</th><th>Experiencia mediana</th><th>Competencias frecuentes</th><th></th></tr></thead><tbody>{currentData.roles.map(row => <tr key={row.value}>
-              <th><button type="button" onClick={() => choose("role", row)}>{row.value}</button></th><td>{number(row.count)}</td>
-              <td>{row.monthly_median == null ? "—" : `S/ ${number(row.monthly_median)}`} <small>({row.monthly_salary_count}/{row.count})</small></td>
-              <td>{row.experience_median_months == null ? "—" : `${row.experience_median_months.toLocaleString("es-PE")} meses`} <small>({row.experience_count}/{row.count})</small></td>
-              <td>{row.skills.map(skill => `${LABELS[skill.value] || skill.value} (${skill.count})`).join(", ") || "—"}</td>
-              <td><button type="button" disabled={scope.role === row.value} onClick={() => { closeDetail(); onScopeOptions({ role: row.value }); }}>Filtrar por cargo</button></td>
-            </tr>)}</tbody></table></div>
-          </section>
           {(scope.max_age_days ?? 7) >= 30 && <section className="analysis-chart analysis-wide"><h2>Demanda y competencias por mes</h2>
             <div className="analysis-table-scroll"><table className="analysis-table"><thead><tr><th>Mes</th><th>Publicaciones</th><th>Competencias más mencionadas</th></tr></thead><tbody>{currentData.months.map(row => <tr key={row.value}><th><button disabled={!row.count} onClick={() => choose("month", row)}>{row.value}</button></th><td>{number(row.count)}</td><td>{row.skills.map(skill => `${LABELS[skill.value] || skill.value} (${skill.count})`).join(", ") || "—"}</td></tr>)}</tbody></table></div>
             <p className="analysis-definition">Los meses pueden ser parciales. Para comparar publicaciones, activa la opción de incluir ofertas cerradas y vencidas. Los cambios de cobertura también afectan los conteos.</p>

@@ -6,14 +6,16 @@ import unicodedata
 
 from radar.domain.models import RawJob
 
+_SPACE_RE = re.compile(r"\s+")
+_COMBINING_RE = re.compile(r"[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]+")
+
 
 def normalize_text(value: str | None) -> str:
     if not value:
         return ""
-    value = unicodedata.normalize("NFKD", value)
-    value = "".join(ch for ch in value if not unicodedata.combining(ch))
-    value = value.lower().strip()
-    return re.sub(r"\s+", " ", value)
+    if not value.isascii():
+        value = _COMBINING_RE.sub("", unicodedata.normalize("NFKD", value))
+    return _SPACE_RE.sub(" ", value.lower()).strip()
 
 
 def normalize_company_key(value: str | None) -> str:

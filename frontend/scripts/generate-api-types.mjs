@@ -7,6 +7,7 @@ import json
 from fastapi.openapi.utils import get_openapi
 from radar.api import app
 from radar.routers.market import router as market_router
+from radar.routers.me import router as me_router
 from radar.routers.tracking import router as tracking_router
 from radar.processes import router as processes_router
 from radar.analysis import router as analysis_router
@@ -17,8 +18,9 @@ job_paths = {
     "/api/analytics/overview", "/api/analytics/offers",
     "/api/jobs", "/api/jobs/{job_id}", "/api/jobs/{job_id}/description", "/api/map/jobs",
     "/api/jobs/hidden", "/api/jobs/favorites", "/api/jobs/applied",
+    "/api/me/excluded-companies", "/api/me/excluded-companies/{key}",
 }
-routes = [route for route in [*tracking_router.routes, *market_router.routes] if getattr(route, "path", None) in agent_paths]
+routes = [route for route in [*tracking_router.routes, *market_router.routes, *me_router.routes] if getattr(route, "path", None) in agent_paths or getattr(route, "path", None) in job_paths]
 routes += processes_router.routes
 routes += analysis_router.routes
 routes += [route for route in app.routes if getattr(route, "path", None) in job_paths]

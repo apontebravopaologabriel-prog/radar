@@ -98,6 +98,13 @@ def list_jobs(
             raise ValueError("Tipo de contrato inválido")
     if geo_scope not in {None, "", "lima_callao"}:
         raise ValueError("Ámbito geográfico inválido")
+    excluded_companies: list[dict[str, Any]] = []
+    if not market_sample:
+        from radar.company_registry import list_excluded_companies
+
+        excluded_companies = list_excluded_companies()
+        if excluded_companies:
+            limit = None
     if geo_scope:
         limit = None
     if market_id:
@@ -224,13 +231,13 @@ def list_jobs(
         j.hours_per_week, j.schedule_text, j.application_status, j.application_checked_at,
         COALESCE(jus.status, 'visible') AS user_status, jus.reason AS user_reason,
         EXISTS (SELECT 1 FROM job_user_favorites juf WHERE juf.job_id=j.id) AS is_favorite,
-        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period, j.employment_type
+        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period, j.employment_type, j.analysis_facts
         FROM jobs j {market_join} LEFT JOIN companies c ON c.id=j.company_id
         LEFT JOIN job_user_status jus ON jus.job_id=j.id
         WHERE {" AND ".join(clauses)} ORDER BY j.published_at DESC NULLS LAST, j.detected_at DESC{limit_clause}"""
     with connection() as conn:
         rows = conn.execute(sql, params).fetchall()
-    result = [dict(_row_to_dict(row[:-1]), employment_type=row[-1]) for row in rows]
+    result = [dict(_row_to_dict(row[:-2]), employment_type=row[-2], analysis_facts=row[-1]) for row in rows]
     if geo_scope == "lima_callao":
         from radar.geolocation import in_lima_metro
 
@@ -318,7 +325,12 @@ def list_jobs(
 
         allowed = {"technical", "in_progress"} if education_path == "either" else {education_path}
         result = [job for job in result if education_paths(job.get("description") or "") & allowed]
-    if requested_limit is not None and (geo_scope or place or near or work_days or labor_regime or contract_type or education_path or exclude_terms):
+    if excluded_companies:
+        from radar.company_registry import company_records, is_company_excluded
+
+        records = company_records()
+        result = [job for job in result if not is_company_excluded(job.get("company"), excluded=excluded_companies, records=records)]
+    if requested_limit is not None and (geo_scope or place or near or work_days or labor_regime or contract_type or education_path or exclude_terms or excluded_companies):
         result = result[:max(requested_limit, 1)]
     return result
 
@@ -439,12 +451,24 @@ def list_favorite_jobs(
         join="JOIN job_user_favorites juf ON juf.job_id=j.id",
         where=" AND ".join(where_clauses),
         order="juf.created_at DESC, j.published_at DESC NULLS LAST, j.id")
+    from radar.company_registry import company_records, is_company_excluded, list_excluded_companies
+
+    excluded = list_excluded_companies()
+    records = company_records() if excluded else {}
     if preferred:
         from radar.feed import preferred_favorites
 
         with connection() as conn:
             rows = conn.execute(sql, tuple(params)).fetchall()
-        jobs = preferred_favorites([dict(_row_to_dict(row[:-1]), employment_type=row[-1]) for row in rows])
+        raw_jobs = [dict(_row_to_dict(row[:-1]), employment_type=row[-1]) for row in rows]
+        if excluded:
+            raw_jobs = [job for job in raw_jobs if not is_company_excluded(job.get("company"), excluded=excluded, records=records)]
+        jobs = preferred_favorites(raw_jobs)
+        return jobs[offset:offset + limit] if limit is not None else jobs[offset:]
+    if excluded:
+        with connection() as conn:
+            rows = conn.execute(sql, tuple(params)).fetchall()
+        jobs = [job for job in (_row_to_dict(row) for row in rows) if not is_company_excluded(job.get("company"), excluded=excluded, records=records)]
         return jobs[offset:offset + limit] if limit is not None else jobs[offset:]
     params.extend([limit if limit is not None else -1, offset])
     with connection() as conn:

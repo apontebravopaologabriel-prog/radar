@@ -138,7 +138,7 @@ def _schema_section(start_marker: str, end_marker: str) -> str:
     return text[start : text.index(end_marker, start)]
 
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 
 def _relax_hidden_reason_check(conn: sqlite3.Connection) -> None:
@@ -196,6 +196,8 @@ def _ensure_runtime_schema(conn: sqlite3.Connection) -> None:
             conn.execute("ALTER TABLE jobs ADD COLUMN required_degree_min INTEGER")
         if "required_years_min" not in columns:
             conn.execute("ALTER TABLE jobs ADD COLUMN required_years_min INTEGER")
+        if "analysis_facts" not in columns:
+            conn.execute("ALTER TABLE jobs ADD COLUMN analysis_facts TEXT")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS jobs_fingerprint_unique_idx ON jobs (canonical_fingerprint)")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS job_areas_one_primary_idx ON job_areas (job_id) WHERE is_primary = 1")
         # Sin este índice cada oferta escaneaba toda la tabla job_sources (4 s por consulta con ~2 000 ofertas).
