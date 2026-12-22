@@ -1,6 +1,6 @@
 [project]
 name = "radar-career-intelligence"
-version = "1.1.1"
+version = "1.1.2"
 description = "Career intelligence local-first para el mercado laboral en Perú"
 requires-python = ">=3.11"
 dependencies = [

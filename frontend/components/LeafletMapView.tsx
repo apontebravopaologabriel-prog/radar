@@ -14,7 +14,49 @@ const PERU_CENTER: L.LatLngExpression = [-9.2, -75.5];
 const PERU_ZOOM = 5.5;
 const WORLD_CENTER: L.LatLngExpression = [15.0, -20.0];
 const WORLD_ZOOM = 2.3;
+const DARK_RASTER_TILES = "https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png";
 const DISTRICT_COLORS = ["#111111", "#202020", "#363636", "#555555", "#858585", "#c8c8c8"];
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[ch] || ch));
+}
+
+type CountLabel = { label: string; count: number; latitude: number; longitude: number };
+
+function addCountLabels(map: L.Map, items: CountLabel[]) {
+  const placed: L.Point[] = [];
+  for (const item of [...items].sort((a, b) => b.count - a.count)) {
+    const pt = map.latLngToLayerPoint([item.latitude, item.longitude]);
+    if (placed.some((other) => Math.abs(other.x - pt.x) < 92 && Math.abs(other.y - pt.y) < 20)) continue;
+    placed.push(pt);
+    L.marker([item.latitude, item.longitude], {
+      interactive: false,
+      keyboard: false,
+      icon: L.divIcon({
+        className: "leaflet-count-label",
+        html: `<span>${escapeHtml(item.label)} · ${item.count}</span>`,
+        iconSize: [0, 0],
+      }),
+    }).addTo(map);
+  }
+}
+
+function districtLabelItems(jobs: Job[]): CountLabel[] {
+  const groups = new Map<string, CountLabel>();
+  for (const job of jobs) {
+    const key = districtKey(job.district);
+    if (!key || job.latitude === null || job.longitude === null) continue;
+    const current = groups.get(key);
+    if (current) {
+      current.count += 1;
+      current.latitude = (current.latitude * (current.count - 1) + job.latitude) / current.count;
+      current.longitude = (current.longitude * (current.count - 1) + job.longitude) / current.count;
+    } else {
+      groups.set(key, { label: job.district as string, count: 1, latitude: job.latitude, longitude: job.longitude });
+    }
+  }
+  return [...groups.values()];
+}
 
 function colorForCount(count: number, max: number) {
   if (!count || !max) return DISTRICT_COLORS[0];
@@ -64,11 +106,14 @@ export default function LeafletMapView({ jobs, mode, radarCenter, radarRadiusKm,
   useEffect(() => {
     if (!containerRef.current) return;
     const map = L.map(containerRef.current, { minZoom: 1, maxZoom: 17, zoomControl: false, attributionControl: false, preferCanvas: true }).setView(INITIAL_CENTER, INITIAL_ZOOM);
+    L.tileLayer(DARK_RASTER_TILES, { subdomains: "abcd", maxZoom: 19 }).addTo(map);
+    const onZoom = () => setGeoVersion((v) => v + 1);
+    map.on("zoomend", onZoom);
     mapRef.current = map;
     loadDistrictGeoJson()
       .then((payload) => { districtsRef.current = payload; setGeoVersion((v) => v + 1); })
       .catch(() => undefined);
-    return () => { map.remove(); mapRef.current = null; };
+    return () => { map.off("zoomend", onZoom); map.remove(); mapRef.current = null; };
   }, []);
 
   useEffect(() => {
@@ -82,8 +127,8 @@ export default function LeafletMapView({ jobs, mode, radarCenter, radarRadiusKm,
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    // Keep Leaflet's shared canvas alive across offer updates and filter changes.
-    map.eachLayer((layer) => { if (!(layer instanceof L.Renderer)) map.removeLayer(layer); });
+    // Keep Leaflet's shared canvas and dark raster basemap alive across offer updates.
+    map.eachLayer((layer) => { if (!(layer instanceof L.Renderer) && !(layer instanceof L.TileLayer)) map.removeLayer(layer); });
     const prevMode = prevModeRef.current;
     prevModeRef.current = mode;
 
@@ -109,6 +154,13 @@ export default function LeafletMapView({ jobs, mode, radarCenter, radarRadiusKm,
       }
       const prevDep = prevDepartmentRef.current;
       prevDepartmentRef.current = selectedDepartmentKey;
+      addCountLabels(
+        map,
+        [...counts.entries()].flatMap(([key, count]) => {
+          const meta = departmentMeta(key);
+          return meta ? [{ label: meta.name, count, latitude: meta.latitude, longitude: meta.longitude }] : [];
+        }),
+      );
       if (selectedDepartmentKey) {
         const meta = departmentMeta(selectedDepartmentKey);
         if (meta) map.fitBounds([[meta.bbox[1], meta.bbox[0]], [meta.bbox[3], meta.bbox[2]]], { maxZoom: 8 });
@@ -140,6 +192,13 @@ export default function LeafletMapView({ jobs, mode, radarCenter, radarRadiusKm,
       }
       const prevCountry = prevCountryRef.current;
       prevCountryRef.current = selectedCountryCode;
+      addCountLabels(
+        map,
+        [...counts.entries()].flatMap(([code, count]) => {
+          const meta = countryMeta(code);
+          return meta ? [{ label: meta.name, count, latitude: meta.latitude, longitude: meta.longitude }] : [];
+        }),
+      );
       if (selectedCountryCode && selectedCountryCode !== "WW") {
         const meta = countryMeta(selectedCountryCode);
         if (meta) map.fitBounds([[meta.bbox[1], meta.bbox[0]], [meta.bbox[3], meta.bbox[2]]], { maxZoom: 5 });
@@ -172,6 +231,7 @@ export default function LeafletMapView({ jobs, mode, radarCenter, radarRadiusKm,
           if (key) layer.on("click", () => onSelectDistrict(key));
         },
       }).addTo(map);
+      if (interactive) addCountLabels(map, districtLabelItems(jobs));
     }
 
     if (mode === "jobs") {

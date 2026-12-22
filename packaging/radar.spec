@@ -28,7 +28,7 @@ def program(entry, name, console):
     script = ROOT / 'packaging' / f'entry_{entry}.py'
     analysis = Analysis([str(script)], pathex=[str(ROOT / 'src')], datas=datas, hiddenimports=hidden,
                         excludes=['tkinter', 'matplotlib', 'pytest', 'ruff'])
-    exe_icon = str(ICON) if (not console and ICON.is_file()) else None
+    exe_icon = str(ICON) if ICON.is_file() else None
     exe = EXE(PYZ(analysis.pure), analysis.scripts, [], exclude_binaries=True, name=name, console=console, icon=exe_icon)
     return exe, analysis.binaries, analysis.datas
 

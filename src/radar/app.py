@@ -114,6 +114,13 @@ def main() -> None:
     from multiprocessing import freeze_support
 
     freeze_support()
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Radar.Desktop")
+        except Exception:
+            logging.getLogger(__name__).debug("AppUserModelID registration skipped", exc_info=True)
     restrict_umask()
     from radar.paths import state_dir
 

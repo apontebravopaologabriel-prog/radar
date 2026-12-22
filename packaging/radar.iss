@@ -21,6 +21,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
 SetupIconFile=radar.ico
 UninstallDisplayIcon={app}\Radar.exe
+ChangesAssociations=yes
 LicenseFile=..\LICENSE
 
 [Languages]

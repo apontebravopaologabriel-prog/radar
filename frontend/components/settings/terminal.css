@@ -7,7 +7,7 @@
   color-scheme: dark;
   position: fixed; inset: 0; display: flex; flex-direction: column;
   background: var(--bg); color: var(--ink);
-  font: 13.5px/1.5 "JetBrains Mono", "IBM Plex Mono", "Cascadia Code", Consolas, monospace;
+  font: 13.5px/1.5 var(--font-mono), "JetBrains Mono", "IBM Plex Mono", "Cascadia Code", Consolas, monospace;
 }
 .m-app *, .m-app *::before, .m-app *::after { box-sizing: border-box; }
 .m-main { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: max(16px, env(safe-area-inset-top)) 16px 24px; max-width: 640px; width: 100%; margin: 0 auto; }
@@ -178,7 +178,7 @@
 .md th, .md td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; overflow-wrap: normal; word-break: normal; min-width: 8ch; max-width: 38ch; }
 .md th { color: var(--muted); font-weight: 600; white-space: nowrap; }
 .md td:last-child:not(:only-child) { min-width: 0; }
-@media (prefers-reduced-motion: reduce) { .radar-mark.is-spinning .radar-mark-sweep { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .radar-mark.is-spinning .radar-mark-sweep { animation-duration: 2.4s; } }
 
 .term-dim { color: var(--dim); }
 .term-footer { display: flex; justify-content: space-between; gap: 12px; color: var(--dim); font-size: 11px; }

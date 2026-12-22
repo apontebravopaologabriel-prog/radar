@@ -11,7 +11,7 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
-body { background: #212121; color: var(--ink); font-family: "JetBrains Mono", "IBM Plex Mono", "Cascadia Code", Consolas, monospace; }
+body { background: #212121; color: var(--ink); font-family: var(--font-mono), "JetBrains Mono", "IBM Plex Mono", "Cascadia Code", Consolas, monospace; }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
 
@@ -645,3 +645,15 @@ solo ícono */
 .release-notice button:hover { color: #fff; border-color: #999; }
 .release-notice .release-primary { background: #eee; color: #171717; border-color: #eee; font-weight: 600; }
 .release-notice .release-primary:hover { background: #fff; color: #111; border-color: #fff; }
+.leaflet-container { background: #0e0e0e; font-family: inherit; }
+.leaflet-count-label { pointer-events: none; background: transparent; border: 0; }
+.leaflet-count-label span {
+  display: inline-block; transform: translate(-50%, -50%); white-space: nowrap;
+  color: #bdbdbd; font-size: 11px; font-weight: 500;
+  text-shadow: -1px -1px 0 #050505, 1px -1px 0 #050505, -1px 1px 0 #050505, 1px 1px 0 #050505, 0 0 3px #050505;
+}
+.leaflet-tooltip.district-tooltip {
+  background: #171717f2; color: #e6e6e6; border: 1px solid #555; border-radius: 0;
+  box-shadow: 0 4px 14px #0008; font-size: 11px; padding: 4px 8px;
+}
+.leaflet-tooltip.district-tooltip::before { display: none; }
