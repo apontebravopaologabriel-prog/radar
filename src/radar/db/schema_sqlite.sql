@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     hours_per_week REAL,
     schedule_text TEXT,
     analysis_facts TEXT,
+    location_cache TEXT,
     application_status TEXT NOT NULL DEFAULT 'unknown' CHECK (application_status IN ('unknown', 'open', 'closed', 'expired')),
     application_checked_at TEXT,
     application_status_source TEXT NOT NULL DEFAULT 'unknown' CHECK (application_status_source IN ('unknown', 'source_page', 'source_payload', 'manual')),
@@ -70,6 +71,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS jobs_fingerprint_unique_idx ON jobs (canonical
 CREATE INDEX IF NOT EXISTS jobs_sector_idx ON jobs (sector, is_active);
 CREATE INDEX IF NOT EXISTS jobs_relevance_idx ON jobs (relevance_tier, relevance_score DESC, is_active);
 CREATE INDEX IF NOT EXISTS jobs_application_status_idx ON jobs (application_status, published_at DESC);
+CREATE INDEX IF NOT EXISTS jobs_visible_window_idx ON jobs (is_active, duplicate_status, published_at DESC, id, country, application_status);
 
 CREATE TABLE IF NOT EXISTS job_sources (
     job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,

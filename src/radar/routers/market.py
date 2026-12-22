@@ -258,6 +258,32 @@ def refresh_state() -> dict[str, Any]:
     return refresh_status()
 
 
+@router.get("/updates/check")
+def updates_check() -> dict[str, Any]:
+    from radar.updates import check_for_update
+
+    return check_for_update()
+
+
+@router.post("/updates/install", status_code=202)
+def updates_install() -> dict[str, Any]:
+    from radar.updates import start_self_update
+
+    try:
+        return start_self_update()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/updates/status")
+def updates_status() -> dict[str, Any]:
+    from radar.updates import install_status
+
+    return install_status()
+
+
 class ScheduleRequest(BaseModel):
     days: int = Field(strict=True, ge=0, le=system.MAX_INTERVAL_DAYS)
 

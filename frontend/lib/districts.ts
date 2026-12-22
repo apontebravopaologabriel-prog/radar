@@ -4,6 +4,14 @@ export function loadDistrictGeoJson() {
   return import("./lima_distritos.json").then((module) => module.default as unknown as GeoJSON.FeatureCollection<GeoJSON.Polygon | GeoJSON.MultiPolygon, Record<string, unknown>>);
 }
 
+const DISTRICT_ALIAS_MAP = new Map<string, string>();
+for (const place of places) {
+  DISTRICT_ALIAS_MAP.set(place.key, place.key);
+  for (const alias of place.aliases) {
+    if (!DISTRICT_ALIAS_MAP.has(alias)) DISTRICT_ALIAS_MAP.set(alias, place.key);
+  }
+}
+
 /** Stable key shared by job locations and district GeoJSON properties. */
 export function districtKey(value: string | null | undefined): string | null {
   if (!value) return null;
@@ -15,6 +23,5 @@ export function districtKey(value: string | null | undefined): string | null {
     .replace(/\s+/g, " ")
     .trim();
   if (!normalized) return null;
-  const match = places.find((place) => place.key === normalized || place.aliases.includes(normalized));
-  return match?.key ?? normalized;
+  return DISTRICT_ALIAS_MAP.get(normalized) ?? normalized;
 }

@@ -19,6 +19,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
+SetupIconFile=radar.ico
 UninstallDisplayIcon={app}\Radar.exe
 LicenseFile=..\LICENSE
 
@@ -26,16 +27,16 @@ LicenseFile=..\LICENSE
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Crear un acceso directo en el escritorio"; Flags: unchecked
+Name: "desktopicon"; Description: "Crear un acceso directo en el escritorio"
 Name: "autostart"; Description: "Iniciar Radar con Windows"; Flags: unchecked
 
 [Files]
 Source: "..\dist\Radar\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
-Name: "{group}\Radar"; Filename: "{app}\Radar.exe"
-Name: "{autodesktop}\Radar"; Filename: "{app}\Radar.exe"; Tasks: desktopicon
-Name: "{userstartup}\Radar"; Filename: "{app}\Radar.exe"; Tasks: autostart
+Name: "{group}\Radar"; Filename: "{app}\Radar.exe"; IconFilename: "{app}\Radar.exe"
+Name: "{autodesktop}\Radar"; Filename: "{app}\Radar.exe"; IconFilename: "{app}\Radar.exe"; Tasks: desktopicon
+Name: "{userstartup}\Radar"; Filename: "{app}\Radar.exe"; IconFilename: "{app}\Radar.exe"; Tasks: autostart
 
 [Run]
 Filename: "{app}\Radar.exe"; Description: "Abrir Radar"; Flags: nowait postinstall skipifsilent

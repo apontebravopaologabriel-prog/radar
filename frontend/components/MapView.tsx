@@ -28,6 +28,51 @@ export type MapViewProps = {
   resetRevision?: number;
 };
 
+const MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/dark";
+const MAP_STYLE_CACHE_KEY = "radar.map.style.dark.v1";
+const MAP_STYLE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const MAP_STYLE_REFRESH_MS = 6 * 60 * 60 * 1000;
+const SOFTWARE_WEBGL_RE = /swiftshader|microsoft basic render|llvmpipe|softpipe|software rasterizer|mesa offscreen|warp/i;
+
+function isSoftwareWebGL(canvas: HTMLCanvasElement): boolean {
+  try {
+    const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+    if (!gl) return false;
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    const renderer = String(
+      (ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : "") || gl.getParameter(gl.RENDERER) || "",
+    );
+    return SOFTWARE_WEBGL_RE.test(renderer);
+  } catch {
+    return false;
+  }
+}
+
+function readCachedMapStyle(): { style: maplibregl.StyleSpecification; fresh: boolean } | null {
+  try {
+    const raw = localStorage.getItem(MAP_STYLE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { savedAt?: number; style?: maplibregl.StyleSpecification } | null;
+    if (!parsed?.savedAt || !parsed.style || parsed.style.version !== 8) return null;
+    const age = Date.now() - parsed.savedAt;
+    if (age < 0 || age > MAP_STYLE_MAX_AGE_MS) return null;
+    return { style: parsed.style, fresh: age < MAP_STYLE_REFRESH_MS };
+  } catch {
+    return null;
+  }
+}
+
+async function refreshCachedMapStyle(): Promise<void> {
+  try {
+    const response = await fetch(MAP_STYLE_URL);
+    if (!response.ok) return;
+    const style = (await response.json()) as maplibregl.StyleSpecification;
+    if (style && style.version === 8) {
+      localStorage.setItem(MAP_STYLE_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), style }));
+    }
+  } catch { /* Best-effort cache; MapLibre falls back to the URL. */ }
+}
+
 const INITIAL_CENTER: [number, number] = [-77.043, -12.046];
 const INITIAL_ZOOM = 10.7;
 const PERU_CENTER: [number, number] = [-75.5, -9.2];
@@ -353,10 +398,13 @@ export default function MapView(props: MapViewProps) {
     const districts = loadDistrictGeoJson().then(normalizeDistrictGeoJson).catch(() => null);
     maplibregl.setWorkerUrl(`${window.location.origin}/maplibre/maplibre-gl-worker.mjs`); // ver scripts/copy-maplibre-worker.mjs
     let map: MapLibreMap;
+    const cachedStyle = readCachedMapStyle();
+    let usedCachedStyle = Boolean(cachedStyle);
+    if (!cachedStyle || !cachedStyle.fresh) void refreshCachedMapStyle();
     try {
       const startCenter = modeRef.current === "world" ? WORLD_CENTER : modeRef.current === "departments" ? PERU_CENTER : INITIAL_CENTER;
       const startZoom = modeRef.current === "world" ? WORLD_ZOOM : modeRef.current === "departments" ? PERU_ZOOM : INITIAL_ZOOM;
-      map = new maplibregl.Map({ container: containerRef.current, style: "https://tiles.openfreemap.org/styles/dark", center: startCenter, zoom: startZoom, minZoom: 1.2, maxZoom: 17, fadeDuration: 0, renderWorldCopies: false, maxTileCacheSize: 60, pixelRatio: Math.min(window.devicePixelRatio || 1, 2), attributionControl: false });
+      map = new maplibregl.Map({ container: containerRef.current, style: cachedStyle ? cachedStyle.style : MAP_STYLE_URL, center: startCenter, zoom: startZoom, minZoom: 1.2, maxZoom: 17, fadeDuration: 0, renderWorldCopies: false, maxTileCacheSize: 60, pixelRatio: Math.min(window.devicePixelRatio || 1, 2), attributionControl: false });
     } catch {
       setWebglAvailable(false);
       return;
@@ -364,12 +412,24 @@ export default function MapView(props: MapViewProps) {
     mapRef.current = map;
     let loaded = false;
     const canvas = map.getCanvas();
+    if (isSoftwareWebGL(canvas)) {
+      map.remove();
+      mapRef.current = null;
+      setWebglAvailable(false);
+      return;
+    }
     const handleContextLost = (event: Event) => {
       event.preventDefault();
       setWebglAvailable(false);
     };
     canvas.addEventListener("webglcontextlost", handleContextLost);
     map.on("error", () => {
+      if (!loaded && usedCachedStyle) {
+        usedCachedStyle = false;
+        try { localStorage.removeItem(MAP_STYLE_CACHE_KEY); } catch { /* Storage is optional. */ }
+        map.setStyle(MAP_STYLE_URL);
+        return;
+      }
       if (!loaded) setWebglAvailable(false);
     });
 

@@ -9,8 +9,8 @@ from __future__ import annotations
 import os
 import threading
 import time
-from collections.abc import Callable
-from contextlib import ExitStack
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from typing import Any
 
 from radar.capture_plan import CaptureMode, Checkpoint, district_location, prepare_steps
@@ -144,7 +144,9 @@ def _work(steps: list[dict[str, Any]]) -> None:
             with _lock:
                 _state["errors"].append(f"puntaje: {exc}"[:160])
     from radar.company_registry import refresh_cached_companies
+    from radar.source_fetch import close_worker
 
+    close_worker()
     with _lock:
         _state["current"] = "Empresas · SUNAT local"
     refresh_cached_companies()
@@ -230,30 +232,54 @@ def start_place_refresh(place: str, limit: int = 25, max_age_days: int = 14) -> 
     return {**started, "place": point.label, "note": "Se ejecuta en segundo plano; consulta get_refresh_status."}
 
 
+def _apply_capture_event(event: dict[str, Any]) -> None:
+    with _lock:
+        if event["event"] == "started":
+            _state["total"] = int(event["total"])
+            _state["market_ids"] = list(event["market_ids"])
+        elif event["event"] == "step":
+            _state["done"] += 1
+            _state["current"] = event.get("current")
+            _state["created"] += int(event.get("created", 0))
+            if event.get("failed"):
+                _state["errors"].append(f"Falló: {event.get('current', 'búsqueda')}")
+        elif event["event"] == "maintenance":
+            _state["current"] = "Control de calidad, resumen y respaldo"
+        elif event["event"] == "finished":
+            _state["status"] = event["status"]
+            _state["source_counts"] = event["source_counts"]
+            _state["errors"].extend(str(item)[:160] for item in event.get("maintenance_failed", []))
+
+
+@contextmanager
+def scheduled_capture_progress() -> Iterator[Callable[[dict[str, Any]], None]]:
+    """Publish internal scheduler progress through refresh_status() so the UI shows activity."""
+    with _lock:
+        _state.update(
+            running=True, done=0, total=0, created=0, errors=[], source_counts={},
+            started_at=time.time(), finished_at=None, current="Captura programada",
+            mode="scheduled", status="running", market_ids=[],
+        )
+    try:
+        yield _apply_capture_event
+    except Exception as exc:
+        with _lock:
+            _state["errors"].append(str(exc)[:160])
+            _state["status"] = "failed"
+        raise
+    finally:
+        with _lock:
+            if _state["status"] == "running":
+                _state["status"] = "success"
+            _state.update(running=False, current=None, finished_at=time.time())
+
+
 def _run_exhaustive(market_ids: list[str], cities: list[str]) -> None:
     """Run the regular capture pipeline with a wider one-off search window and publish progress."""
     from radar.capture import run_capture
 
-    def report(event: dict[str, Any]) -> None:
-        with _lock:
-            if event["event"] == "started":
-                _state["total"] = int(event["total"])
-                _state["market_ids"] = list(event["market_ids"])
-            elif event["event"] == "step":
-                _state["done"] += 1
-                _state["current"] = event.get("current")
-                _state["created"] += int(event.get("created", 0))
-                if event.get("failed"):
-                    _state["errors"].append(f"Falló: {event.get('current', 'búsqueda')}")
-            elif event["event"] == "maintenance":
-                _state["current"] = "Control de calidad, resumen y respaldo"
-            elif event["event"] == "finished":
-                _state["status"] = event["status"]
-                _state["source_counts"] = event["source_counts"]
-                _state["errors"].extend(str(item)[:160] for item in event.get("maintenance_failed", []))
-
     run_capture(cities=cities, market_ids=market_ids, max_age_days=10, lima_limit=100, city_limit=50,
-                no_rotation=True, progress=report)
+                no_rotation=True, progress=_apply_capture_event)
 
 
 def start_exhaustive_refresh() -> dict[str, Any]:

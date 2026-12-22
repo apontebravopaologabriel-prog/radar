@@ -130,3 +130,24 @@ def test_failed_capture_preserves_last_success_and_has_retry_backoff(monkeypatch
     assert not scheduler.is_due(datetime.now(UTC))
     assert scheduler.is_due(datetime.now(UTC)+timedelta(minutes=16))
     assert scheduler._running is False
+
+
+def test_scheduled_capture_reports_progress_through_refresh_status(monkeypatch):
+    from radar import refresh
+
+    observed = []
+
+    def fake_capture(log=print, progress=None, **_):
+        observed.append(refresh.refresh_status()["running"])
+        if progress:
+            progress({"event": "started", "total": 2, "market_ids": ["industrial_engineering"]})
+            progress({"event": "step", "current": "computrabajo · analista", "created": 3})
+            observed.append((refresh.refresh_status()["done"], refresh.refresh_status()["created"]))
+            progress({"event": "finished", "status": "success", "source_counts": {}})
+        return {"status": "success"}
+
+    monkeypatch.setattr("radar.capture.run_capture", fake_capture)
+    scheduler._capture()
+    assert observed == [True, (1, 3)]
+    final = refresh.refresh_status()
+    assert final["running"] is False and final["mode"] == "scheduled" and final["created"] == 3

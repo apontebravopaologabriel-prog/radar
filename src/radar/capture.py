@@ -248,6 +248,9 @@ def run_capture(
                       "created": int(stats.get("created", 0)) if isinstance(stats, dict) else 0,
                       "failed": stats is None})
     checkpoint.finish()
+    from radar.source_fetch import close_worker
+
+    close_worker()
     if progress:
         progress({"event": "maintenance"})
     run_step("quality: repair-data", repair_data_quality)

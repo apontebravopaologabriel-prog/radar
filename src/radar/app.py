@@ -133,6 +133,20 @@ def main() -> None:
         threading.Thread(target=server.run, daemon=True, name="radar-api").start()
         if not wait_until_ready(port):
             raise SystemExit("Radar no pudo iniciar la API. Revisa el registro en la carpeta de estado.")
+    from radar.updates import register_shutdown
+
+    def _request_shutdown() -> None:
+        if server is not None:
+            server.should_exit = True
+        try:
+            import webview  # type: ignore[import-not-found]
+
+            for win in list(getattr(webview, "windows", ())):
+                win.destroy()
+        except Exception:
+            logging.getLogger(__name__).debug("Window close during update failed", exc_info=True)
+
+    register_shutdown(_request_shutdown)
     try:
         blocked = open_window(url)
         if not blocked and server is not None:
@@ -142,6 +156,7 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        register_shutdown(None)
         if server is not None:
             server.should_exit = True
 

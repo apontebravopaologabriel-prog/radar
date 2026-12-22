@@ -7,6 +7,7 @@ from PyInstaller.utils.hooks import collect_submodules
 ROOT = Path(SPECPATH).parent
 FRONTEND = ROOT / 'frontend' / 'out'
 PACKAGE = ROOT / 'src' / 'radar'
+ICON = ROOT / 'packaging' / 'radar.ico'
 for asset in ('radar.html', 'ajustes.html', 'maplibre/maplibre-gl-worker.mjs'):
     if not (FRONTEND / asset).is_file():
         raise SystemExit(f'Missing {asset}. Build the frontend first.')
@@ -27,7 +28,8 @@ def program(entry, name, console):
     script = ROOT / 'packaging' / f'entry_{entry}.py'
     analysis = Analysis([str(script)], pathex=[str(ROOT / 'src')], datas=datas, hiddenimports=hidden,
                         excludes=['tkinter', 'matplotlib', 'pytest', 'ruff'])
-    exe = EXE(PYZ(analysis.pure), analysis.scripts, [], exclude_binaries=True, name=name, console=console)
+    exe_icon = str(ICON) if (not console and ICON.is_file()) else None
+    exe = EXE(PYZ(analysis.pure), analysis.scripts, [], exclude_binaries=True, name=name, console=console, icon=exe_icon)
     return exe, analysis.binaries, analysis.datas
 
 

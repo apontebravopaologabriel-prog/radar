@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date, timedelta
 from typing import Any
 
 from radar.db.database import connection
@@ -18,6 +19,16 @@ _VISIBLE_PUBLICATION_WINDOW = f"""(CASE
         THEN date(substr(j.published_at, 1, min(length(j.published_at) - 1, 19)), '{PERU_UTC_OFFSET_HOURS} hours')
     ELSE date(substr(j.published_at, 1, 19))
     END) BETWEEN %s AND date(%s, '-1 day')"""
+
+
+def _publication_window_clause(start: str, end: str) -> tuple[str, list[str]]:
+    """Index-friendly ISO prefix pre-filter (+/-1 day for any timezone offset) plus exact Peru calendar-day check."""
+    prefilter_start = (date.fromisoformat(start) - timedelta(days=1)).isoformat()
+    prefilter_end = (date.fromisoformat(end) + timedelta(days=1)).isoformat()
+    return (
+        f"j.published_at >= %s AND j.published_at < %s AND {_VISIBLE_PUBLICATION_WINDOW}",
+        [prefilter_start, prefilter_end, start, end],
+    )
 
 
 def list_jobs(
@@ -50,6 +61,7 @@ def list_jobs(
     strict_salary_period: bool = False,
     market_sample: bool = False,
     include_secondary: bool = False,
+    include_description: bool = True,
 ) -> list[dict[str, Any]]:
     from radar.query_context import CURRENT_QUERY
 
@@ -121,11 +133,12 @@ def list_jobs(
         if market_id
         else "LEFT JOIN job_areas ja ON ja.job_id=j.id AND ja.is_primary=1 LEFT JOIN industrial_areas ia ON ia.id=ja.area_id"
     )
-    clauses = ["j.duplicate_status = 'canonical'", "j.published_at IS NOT NULL", _VISIBLE_PUBLICATION_WINDOW]
+    start, end = visible_date_bounds(max_age_days)
+    pub_clause, pub_params = _publication_window_clause(start, end)
+    clauses = ["j.duplicate_status = 'canonical'", "j.published_at IS NOT NULL", pub_clause]
     if not include_inactive:
         clauses.extend(["j.is_active = 1", "COALESCE(j.application_status, 'unknown') NOT IN ('closed', 'expired')"])
-    start, end = visible_date_bounds(max_age_days)
-    params: list[Any] = [market_id, start, end] if market_id else [start, end]
+    params: list[Any] = [market_id, *pub_params] if market_id else list(pub_params)
     if profile_mode not in {"market", "saved"}:
         raise ValueError("Perfil de búsqueda inválido")
     if profile_mode == "saved":
@@ -247,6 +260,13 @@ def list_jobs(
         clauses.append(
             "NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id=j.id AND a.status IN ('applied','responded','interview','offer','rejected')) AND NOT EXISTS (SELECT 1 FROM processes p WHERE p.job_id=j.id)"
         )
+    need_desc = include_description or bool(work_days or labor_regime or contract_type or education_path or exclude_terms or place or near)
+    desc_col = (
+        "j.description_clean"
+        if need_desc
+        else "CASE WHEN j.location_cache IS NOT NULL THEN '' ELSE j.description_clean END"
+    )
+    has_desc_col = "NULL" if need_desc else "(substr(COALESCE(j.description_clean, ''), 1, 1) <> '')"
     limit_clause = ""
     if limit is not None:
         params.append(max(limit, 1))
@@ -256,21 +276,58 @@ def list_jobs(
         j.work_mode, j.salary_min, j.salary_max, j.salary_currency,
         (SELECT source_url FROM job_sources js WHERE js.job_id=j.id ORDER BY js.last_seen_at DESC LIMIT 1) AS source_url,
         j.published_at, {area_column} AS primary_area, j.sector, {relevance}.relevance_tier, {relevance}.relevance_score,
-        {relevance}.relevance_evidence, j.description_clean,
+        {relevance}.relevance_evidence, {desc_col},
         j.hours_per_week, j.schedule_text, j.application_status, j.application_checked_at,
         COALESCE(jus.status, 'visible') AS user_status, jus.reason AS user_reason,
         EXISTS (SELECT 1 FROM job_user_favorites juf WHERE juf.job_id=j.id) AS is_favorite,
-        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period, j.country, j.apply_type, j.employment_type, j.analysis_facts
+        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period, j.country, j.apply_type, j.employment_type, j.analysis_facts,
+        j.location_cache, j.content_hash, {has_desc_col}
         FROM jobs j {market_join} LEFT JOIN companies c ON c.id=j.company_id
         LEFT JOIN job_user_status jus ON jus.job_id=j.id
         WHERE {" AND ".join(clauses)} ORDER BY j.published_at DESC NULLS LAST, j.detected_at DESC{limit_clause}"""
     with connection() as conn:
         rows = conn.execute(sql, params).fetchall()
-    result = [dict(_row_to_dict(row[:-2]), employment_type=row[-2], analysis_facts=row[-1]) for row in rows]
-    if geo_scope == "lima_callao":
-        from radar.geolocation import in_lima_metro
+    result = [
+        dict(
+            _row_to_dict(row[:-5]),
+            employment_type=row[-5],
+            analysis_facts=row[-4],
+            location_cache=row[-3],
+            content_hash=row[-2],
+            **({"has_description": bool(row[-1])} if row[-1] is not None else {}),
+        )
+        for row in rows
+    ]
+    if not need_desc or geo_scope == "lima_callao":
+        from radar.geolocation import decode_location_cache, infer_job_location, point_in_lima_metro
 
-        result = [j for j in result if in_lima_metro(j.get("location"), j.get("title"), j.get("description"))]
+        stale: list[dict[str, Any]] = []
+        for job in result:
+            if (job.get("country") or "PE").strip().upper() != "PE":
+                continue
+            hit, point = decode_location_cache(
+                job.get("location_cache"), job.get("location"), job.get("title"), job.get("content_hash")
+            )
+            if hit:
+                job["_location_point"] = point
+            elif not need_desc and job.get("location_cache") is not None:
+                stale.append(job)
+            else:
+                job["_location_point"] = infer_job_location(job.get("location"), job.get("title"), job.get("description"))
+        if stale:
+            with connection() as conn:
+                desc_map = dict(
+                    conn.execute(
+                        "SELECT id, description_clean FROM jobs WHERE id IN (SELECT value FROM json_each(%s))",
+                        (json.dumps([job["id"] for job in stale]),),
+                    ).fetchall()
+                )
+            for job in stale:
+                job["_location_point"] = infer_job_location(
+                    job.get("location"), job.get("title"), desc_map.get(job["id"])
+                )
+    if geo_scope == "lima_callao":
+        result = [j for j in result if point_in_lima_metro(j.get("_location_point"))]
     if place or near:
         from radar.geolocation import infer_job_location, infer_location
 
@@ -478,12 +535,13 @@ def list_favorite_jobs(
     ]
     params: list[Any] = []
     if max_age_days is not None and max_age_days > 0:
+        pub_clause, pub_params = _publication_window_clause(*visible_date_bounds(max_age_days))
         where_clauses.extend([
             "j.is_active = 1",
             "j.published_at IS NOT NULL",
-            _VISIBLE_PUBLICATION_WINDOW,
+            pub_clause,
         ])
-        params.extend(visible_date_bounds(max_age_days))
+        params.extend(pub_params)
     if preferred:
         where_clauses.extend(["j.is_active = 1", "COALESCE(j.application_status, 'unknown') NOT IN ('closed', 'expired')"])
     sql = _USER_LIST_SQL.format(
@@ -542,16 +600,17 @@ def skill_overview(
     include_applied: bool = True,
 ) -> dict[str, Any]:
     """Resume demanda de skills y la cruza con el último perfil local."""
+    pub_clause, pub_params = _publication_window_clause(*visible_date_bounds(max_age_days))
     clauses = [
         "j.is_active = 1",
         "COALESCE(j.application_status, 'unknown') NOT IN ('closed', 'expired')",
         "j.duplicate_status = 'canonical'",
         "j.published_at IS NOT NULL",
-        _VISIBLE_PUBLICATION_WINDOW,
+        pub_clause,
         "j.relevance_tier IN ('core', 'adjacent')",
         "NOT EXISTS (SELECT 1 FROM job_user_status jus2 WHERE jus2.job_id=j.id AND jus2.status='hidden')",
     ]
-    params: list[Any] = list(visible_date_bounds(max_age_days))
+    params: list[Any] = list(pub_params)
     if not include_applied:
         clauses.append("NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id=j.id AND a.status IN ('applied','responded','interview','offer','rejected')) AND NOT EXISTS (SELECT 1 FROM processes p WHERE p.job_id=j.id)")
     if area:
@@ -724,6 +783,7 @@ def recommendations(
         extra_filters.append("AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id=j.id AND a.status IN ('applied','responded','interview','offer','rejected')) AND NOT EXISTS (SELECT 1 FROM processes p WHERE p.job_id=j.id)")
     extra_filter_sql = ("\n            " + "\n            ".join(extra_filters)) if extra_filters else ""
 
+    pub_clause, pub_params = _publication_window_clause(*visible_date_bounds(max_age_days))
     with connection() as conn:
         rows = conn.execute(
             f"""SELECT j.id, j.title, c.name, j.location,
@@ -741,9 +801,9 @@ def recommendations(
             AND m.relevance_tier IN ('core','adjacent')
             AND COALESCE(j.application_status, 'unknown') NOT IN ('closed', 'expired')
             AND j.published_at IS NOT NULL
-            AND {_VISIBLE_PUBLICATION_WINDOW}{extra_filter_sql}
+            AND {pub_clause}{extra_filter_sql}
             ORDER BY js.total_score DESC, j.published_at DESC, j.relevance_score DESC LIMIT %s""",
-            (active_pack().id, profile["id"], revision, *visible_date_bounds(max_age_days), -1 if limit is None else min(max(limit, 1), 50)),
+            (active_pack().id, profile["id"], revision, *pub_params, -1 if limit is None else min(max(limit, 1), 50)),
         ).fetchall()
     jobs = []
     for x in rows:

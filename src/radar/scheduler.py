@@ -100,24 +100,31 @@ def run_now() -> bool:
 def _capture() -> None:
     global _running
     from radar.capture import run_capture
+    from radar.refresh import scheduled_capture_progress
 
     try:
         with capture_lock() as acquired:
             if not acquired:
                 return  # Try on the next scheduler tick without recording a failed attempt.
             try:
-                with (state_dir() / "refresh.log").open("a", encoding="utf-8") as handle:
+                with scheduled_capture_progress() as report, (state_dir() / "refresh.log").open("a", encoding="utf-8") as handle:
                     def write_log(line: str) -> None:
                         handle.write(line + "\n")
                         handle.flush()
 
-                    result = run_capture(log=write_log)
+                    result = run_capture(log=write_log, progress=report)
                 state = result.get("status", "success") if isinstance(result, dict) else "failed"
                 set_setting("refresh_last_status", state)
                 if state in {"success", "partial"}:
                     set_setting("refresh_last_completed_at", datetime.now(UTC).isoformat(timespec="seconds"))
                 if state == "success":
                     set_setting("refresh_last_at", datetime.now(UTC).isoformat(timespec="seconds"))
+                created = int(result.get("created", 0)) if isinstance(result, dict) else 0
+                if created > 0:
+                    from radar.notifications import notify
+
+                    label = "oferta nueva" if created == 1 else "ofertas nuevas"
+                    notify("Radar", f"Actualización completada: {created} {label}.")
             except Exception:
                 log.exception("La captura programada falló")
                 set_setting("refresh_last_status", "failed")

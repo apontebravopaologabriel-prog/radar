@@ -155,7 +155,7 @@
 .term-prompt button { border: 1px solid var(--line); border-radius: 4px; background: transparent; color: var(--muted); min-height: 28px; padding: 0 8px; font: inherit; cursor: pointer; }
 
 .radar-mark { flex: none; }
-.radar-mark-sweep { transform-origin: 8px 8px; }
+.radar-mark-sweep { transform-box: view-box; transform-origin: 8px 8px; }
 .radar-mark.is-spinning .radar-mark-sweep { animation: radar-sweep 1.4s linear infinite; }
 @keyframes radar-sweep { to { transform: rotate(360deg); } }
 

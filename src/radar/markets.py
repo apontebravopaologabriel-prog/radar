@@ -114,6 +114,15 @@ def backfill_market(market_id: str) -> int:
     if _BACKFILL_WARM.get(cache_key) == stamp:
         return 0
 
+    def has_pending():
+        with connection() as conn:
+            return bool(conn.execute(
+                """SELECT EXISTS(SELECT 1 FROM jobs j
+                LEFT JOIN job_market_classifications m ON m.job_id=j.id AND m.market_id=%s
+                WHERE m.job_id IS NULL OR m.rules_hash<>%s
+                OR (j.content_hash IS NOT NULL AND m.content_hash IS NOT j.content_hash))""", (market_id, version),
+            ).fetchone()[0])
+
     def pending():
         with connection() as conn:
             return conn.execute(
@@ -124,7 +133,7 @@ def backfill_market(market_id: str) -> int:
                 OR (j.content_hash IS NOT NULL AND m.content_hash IS NOT j.content_hash)""", (market_id, version),
             ).fetchall()
 
-    if not pending():
+    if not has_pending():
         _BACKFILL_WARM[cache_key] = (*_db_stamp(db_file), version)
         return 0
     changed = 0

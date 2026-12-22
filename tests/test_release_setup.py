@@ -193,3 +193,87 @@ def test_spanish_months_do_not_invent_missing_months():
     result=cv_import.parse_text('Ana Perez\nExperiencia laboral\nAnalista de procesos\nEmpresa: ACME SAC\nenero 2023 - diciembre 2024\n• Reportes de Excel\nHabilidades\nExcel', 'industrial_engineering')
     assert result['experience'][0]['company']=='ACME SAC'
     assert result['experience'][0]['to']=='2024-12'
+
+
+def test_update_check_caches_validates_url_and_notifies_once(monkeypatch):
+    from radar import updates
+
+    assert updates.is_newer('1.2.0', '1.1.0') is True
+    assert updates.is_newer('1.1.0', '1.1.0') is False
+    assert updates.is_newer('1.0.9', '1.1.0') is False
+    assert updates._safe_release_url('https://evil.example/payload.exe', 'o/r') == 'https://github.com/o/r/releases/latest'
+    assert updates._safe_asset_url('https://evil.example/Radar-Setup-9.9.0.exe', 'o/r') is None
+    assert updates._safe_asset_url('https://github.com/o/r/releases/download/v9.9.0/Radar-Setup-9.9.0.exe', 'o/r') is not None
+
+    calls = []
+    sent = []
+    monkeypatch.setattr(updates, '_fetch_latest_release', lambda repo: calls.append(repo) or {
+        'latest': '9.9.0',
+        'url': f'https://github.com/{repo}/releases/tag/v9.9.0',
+        'installer_name': 'Radar-Setup-9.9.0.exe',
+        'installer_url': f'https://github.com/{repo}/releases/download/v9.9.0/Radar-Setup-9.9.0.exe',
+        'checksums_url': f'https://github.com/{repo}/releases/download/v9.9.0/SHA256SUMS.txt',
+    })
+    monkeypatch.setattr(updates, 'notify', lambda title, msg: sent.append((title, msg)) or True)
+    monkeypatch.delenv('PYTEST_CURRENT_TEST', raising=False)
+
+    first = updates.check_for_update()
+    second = updates.check_for_update()
+    assert first['update_available'] is True and first['latest'] == '9.9.0'
+    assert second == first
+    assert len(calls) == 1  # served from 24h cache on second check
+    assert len(sent) == 1   # OS notified at most once per release
+
+
+def test_self_update_verifies_sha256_before_launching_installer(monkeypatch, tmp_path):
+    import hashlib
+
+    from fastapi.testclient import TestClient
+
+    from radar import updates
+    from radar.api import app
+
+    monkeypatch.setattr(updates, '_install_state', {'status': 'idle', 'progress': 0, 'version': None, 'error': None})
+    # Non-Windows/non-frozen rejects self-update cleanly.
+    monkeypatch.setattr(updates, 'can_self_update', lambda: False)
+    assert TestClient(app).post('/api/updates/install').status_code == 400
+
+    payload = b'fake-installer-binary-bytes'
+    good_hash = hashlib.sha256(payload).hexdigest()
+    launched = []
+    exited = []
+    monkeypatch.setattr(updates.tempfile, 'gettempdir', lambda: str(tmp_path))
+    monkeypatch.setattr(updates, '_launch_windows_updater', lambda p: launched.append(p))
+    monkeypatch.setattr(updates, '_schedule_exit', lambda: exited.append(True))
+
+    # Mismatched SHA-256 deletes file and refuses to launch installer.
+    monkeypatch.setattr(updates, '_download_bytes', lambda url, limit: f"{'0' * 64}  Radar-Setup-9.9.0.exe\n".encode())
+    def write_installer(url, dest, on_progress):
+        dest.write_bytes(payload)
+        on_progress(50)
+        return good_hash
+    monkeypatch.setattr(updates, '_download_installer', write_installer)
+    updates._run_install('9.9.0', 'Radar-Setup-9.9.0.exe', 'https://github.com/o/r/releases/download/v9.9.0/Radar-Setup-9.9.0.exe', 'https://github.com/o/r/releases/download/v9.9.0/SHA256SUMS.txt')
+    assert updates.install_status()['status'] == 'failed'
+    assert 'SHA-256' in (updates.install_status()['error'] or '')
+    assert launched == [] and not (tmp_path / 'radar-updates' / 'Radar-Setup-9.9.0.exe').exists()
+
+    # Valid SHA-256 hands off to the detached updater and schedules exit.
+    monkeypatch.setattr(updates, '_download_bytes', lambda url, limit: f"{good_hash.upper()}  Radar-Setup-9.9.0.exe\n".encode())
+    updates._run_install('9.9.0', 'Radar-Setup-9.9.0.exe', 'https://github.com/o/r/releases/download/v9.9.0/Radar-Setup-9.9.0.exe', 'https://github.com/o/r/releases/download/v9.9.0/SHA256SUMS.txt')
+    assert updates.install_status()['status'] == 'installing'
+    assert len(launched) == 1 and exited == [True]
+    assert launched[0].read_bytes() == payload
+
+
+def test_windows_packaging_embeds_icon_and_enables_desktop_shortcut():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    assert (root / 'packaging' / 'radar.ico').is_file()
+    iss = (root / 'packaging' / 'radar.iss').read_text(encoding='utf-8')
+    assert 'SetupIconFile=radar.ico' in iss
+    desktop_line = next(line for line in iss.splitlines() if 'Name: "desktopicon"' in line)
+    assert 'unchecked' not in desktop_line
+    spec = (root / 'packaging' / 'radar.spec').read_text(encoding='utf-8')
+    assert 'radar.ico' in spec and 'icon=exe_icon' in spec

@@ -1,7 +1,7 @@
 {
   "name": "radar-frontend",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.1.1",
   "scripts": {
     "dev": "node scripts/copy-maplibre-worker.mjs && next dev",
     "prebuild": "node scripts/copy-maplibre-worker.mjs",

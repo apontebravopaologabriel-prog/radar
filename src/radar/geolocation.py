@@ -478,8 +478,66 @@ def infer_job_location(
 
 @lru_cache(maxsize=4096)
 def in_lima_metro(location, title=None, description=None):
-    point = infer_job_location(location, title, description)
+    return point_in_lima_metro(infer_job_location(location, title, description))
+
+
+def point_in_lima_metro(point: LocationPoint | None) -> bool:
     return bool(point and (point.precision == "district" or point.label == "Lima"))
+
+
+LOCATION_CACHE_VERSION = 1
+
+
+def encode_location_cache(
+    location: str | None,
+    title: str | None,
+    description: str | None,
+    content_hash: str | None,
+) -> str | None:
+    """Serialize approximate inferred location keyed by inputs so list queries skip description regexes."""
+    if not content_hash:
+        return None
+    point = infer_job_location(location, title, description)
+    payload = {
+        "v": LOCATION_CACHE_VERSION,
+        "loc": location or "",
+        "t": title or "",
+        "ch": content_hash,
+        "p": (
+            [point.latitude, point.longitude, point.label, point.precision, point.confidence, point.source, point.place_id]
+            if point is not None
+            else None
+        ),
+    }
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+
+def decode_location_cache(
+    raw: str | None,
+    location: str | None,
+    title: str | None,
+    content_hash: str | None,
+) -> tuple[bool, LocationPoint | None]:
+    if not raw or not content_hash:
+        return False, None
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return False, None
+    if (
+        not isinstance(parsed, dict)
+        or parsed.get("v") != LOCATION_CACHE_VERSION
+        or parsed.get("ch") != content_hash
+        or parsed.get("loc") != (location or "")
+        or parsed.get("t") != (title or "")
+    ):
+        return False, None
+    point_data = parsed.get("p")
+    if point_data is None:
+        return True, None
+    if isinstance(point_data, list) and len(point_data) == 7:
+        return True, LocationPoint(*point_data)
+    return False, None
 
 
 @lru_cache(maxsize=4096)
@@ -554,9 +612,10 @@ def infer_country_code(location: str | None, fallback: str = "PE") -> str:
 def with_location(job: dict) -> dict:
     """Decorate a listing with the same approximate point used by map and analysis."""
     cc = (job.get("country") or "PE").strip().upper() or "PE"
+    cleaned = {k: v for k, v in job.items() if k not in {"_location_point", "location_cache", "content_hash"}}
     if cc != "PE":
         meta = _COUNTRIES_BY_CODE.get(cc)
-        return {**job,
+        return {**cleaned,
                 "country_code": cc,
                 "country_name": country_name(cc),
                 "latitude": meta["latitude"] if meta else None,
@@ -570,10 +629,16 @@ def with_location(job: dict) -> dict:
                 "location_precision": "country" if meta else "unknown",
                 "location_confidence": 0.4 if meta else 0,
                 "geocoding_source": "country-centroid" if meta else None}
-    point = infer_job_location(job.get("location"), job.get("title"), job.get("description"))
+    if "_location_point" in job:
+        point = job["_location_point"]
+    else:
+        hit, cached_point = decode_location_cache(
+            job.get("location_cache"), job.get("location"), job.get("title"), job.get("content_hash")
+        )
+        point = cached_point if hit else infer_job_location(job.get("location"), job.get("title"), job.get("description"))
     prov = _point_province(point)
     dep = _point_department(point)
-    return {**job,
+    return {**cleaned,
             "country_code": "PE",
             "country_name": "Perú",
             "latitude": point.latitude if point else None,

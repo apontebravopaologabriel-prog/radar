@@ -235,3 +235,40 @@ def test_compact_database_prunes_observations_and_orphaned_markets_without_delet
         assert conn.execute("SELECT count(*) FROM jobs").fetchone()[0] == jobs_before
         assert conn.execute("SELECT count(*) FROM job_market_classifications WHERE market_id='deleted_market'").fetchone()[0] == 0
         assert conn.execute("SELECT raw_payload FROM job_sources WHERE job_id=%s", (job_id,)).fetchone()[0] == "{}"
+
+
+def test_location_cache_used_on_slim_queries_and_handles_stale_or_missing():
+    from radar.db.repository import backfill_location_cache
+    from radar.geolocation import with_location
+
+    ingest_jobs([
+        RawJob(
+            "t",
+            "Analista de Operaciones",
+            "Gamma SAC",
+            "https://e.com/loc1",
+            location="Lima",
+            description="Sede de trabajo: San Isidro. Requiere Excel y procesos.",
+            published_at=datetime.now(UTC),
+        ),
+    ])
+    slim_rows = list_jobs(limit=None, geo_scope="lima_callao", include_description=False)
+    row = next(r for r in slim_rows if r["title"] == "Analista de Operaciones")
+    assert row["has_description"] is True
+    assert row["description"] == ""
+    assert with_location(row)["district"] == "San Isidro"
+
+    # Stale cache entry falls back to reading description_clean accurately.
+    with connection() as conn:
+        conn.execute("UPDATE jobs SET location_cache='{\"v\":0}' WHERE id=%s", (row["id"],))
+    stale_rows = list_jobs(limit=None, geo_scope="lima_callao", include_description=False)
+    stale_row = next(r for r in stale_rows if r["id"] == row["id"])
+    assert with_location(stale_row)["district"] == "San Isidro"
+
+    # Backfill populates NULL or stale location_cache entries.
+    with connection() as conn:
+        conn.execute("UPDATE jobs SET location_cache=NULL WHERE id=%s", (row["id"],))
+    assert backfill_location_cache() >= 1
+    with connection() as conn:
+        cached = conn.execute("SELECT location_cache FROM jobs WHERE id=%s", (row["id"],)).fetchone()[0]
+    assert cached is not None and "San Isidro" in cached

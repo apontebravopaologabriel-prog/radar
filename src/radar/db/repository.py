@@ -191,8 +191,12 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                 sector = infer_sector(raw)
                 hours_per_week, schedule_text = extract_schedule(raw)
                 from radar.analysis import compute_analysis_facts
+                from radar.geolocation import encode_location_cache
 
                 facts_json = compute_analysis_facts(raw.description, schedule_text)
+                clean_desc = clean_description(raw.description)
+                c_hash = content_hash(raw)
+                loc_cache = encode_location_cache(raw.location or None, raw.title, clean_desc, c_hash) if raw.location else None
                 classified = classify(raw, pack)
                 relevance = infer_relevance(
                     raw,
@@ -219,24 +223,25 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                         seniority=%s, required_degree_min=%s, required_years_min=%s, work_mode=%s, sector=%s, sector_confidence=%s,
                         relevance_tier=%s, relevance_score=%s, relevance_evidence=%s,
                         hours_per_week=%s, schedule_text=%s, analysis_facts=%s,
+                        location_cache=CASE WHEN %s IS NOT NULL THEN %s ELSE NULL END,
                         application_status=COALESCE(NULLIF(%s, 'unknown'), application_status),
                         application_checked_at=COALESCE(%s, application_checked_at),
                         application_status_source=COALESCE(NULLIF(%s, 'unknown'), application_status_source),
                         published_at=COALESCE(%s, published_at) WHERE id=%s""",
-                        (application_status, content_hash(raw), raw.title, normalize_text(raw.title), raw.location or None,
-                         normalize_text(raw.location) if raw.location else None, country, country, company_id, raw.description, clean_description(raw.description), salary_min,
+                        (application_status, c_hash, raw.title, normalize_text(raw.title), raw.location or None,
+                         normalize_text(raw.location) if raw.location else None, country, country, company_id, raw.description, clean_desc, salary_min,
                          salary_max, salary_currency, salary_period, salary_source, seniority, required_degree_min, required_years_min, work_mode,
                          sector, 0.75 if sector else None, relevance.tier, relevance.score, relevance.evidence,
                          hours_per_week, schedule_text, facts_json,
+                         raw.location or None, loc_cache,
                          application_status, raw.application_checked_at, application_source,
                          raw.published_at, job_id),
                     )
                     _write_areas(conn, job_id, classified)
                     stats["updated"] += 1
                 else:
-                    clean_desc = clean_description(raw.description)
                     title_norm = normalize_text(raw.title)
-                    c_hash = content_hash(raw)
+                    loc_cache = encode_location_cache(raw.location, raw.title, clean_desc, c_hash)
                     dup_parent = _find_canonical_duplicate(
                         conn,
                         source_id=source_id,
@@ -250,8 +255,8 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                     dup_status = "merged" if dup_parent else "canonical"
                     row = conn.execute(
                         """INSERT INTO jobs(company_id,title,title_normalized,location,location_normalized,country,description_raw,description_clean,
-                        salary_min,salary_max,salary_currency,salary_period,salary_source,published_at,seniority,required_degree_min,required_years_min,work_mode,employment_type,sector,sector_confidence,relevance_tier,relevance_score,relevance_evidence,hours_per_week,schedule_text,analysis_facts,application_status,application_checked_at,application_status_source,apply_type,canonical_fingerprint,content_hash,duplicate_group_id,duplicate_status)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                        salary_min,salary_max,salary_currency,salary_period,salary_source,published_at,seniority,required_degree_min,required_years_min,work_mode,employment_type,sector,sector_confidence,relevance_tier,relevance_score,relevance_evidence,hours_per_week,schedule_text,analysis_facts,location_cache,application_status,application_checked_at,application_status_source,apply_type,canonical_fingerprint,content_hash,duplicate_group_id,duplicate_status)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
                         (
                             company_id,
                             raw.title,
@@ -280,6 +285,7 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                             hours_per_week,
                             schedule_text,
                             facts_json,
+                            loc_cache,
                             application_status,
                             raw.application_checked_at,
                             application_source,
@@ -408,10 +414,11 @@ def repair_data_quality() -> dict[str, int]:
             """SELECT id, title, location, description_raw, work_mode,
             salary_min, salary_max, salary_currency, salary_period, salary_source, sector,
             hours_per_week, schedule_text, sector_confidence, relevance_tier, relevance_score, relevance_evidence,
-            seniority, required_degree_min, required_years_min, analysis_facts
+            seniority, required_degree_min, required_years_min, analysis_facts, location_cache, description_clean, content_hash
             FROM jobs"""
         ).fetchall()
         from radar.analysis import compute_analysis_facts
+        from radar.geolocation import encode_location_cache
 
         pending = 0
         for row in rows:
@@ -480,10 +487,11 @@ def repair_data_quality() -> dict[str, int]:
             if (row[18], row[19]) != (required_degree_min, required_years_min):
                 stats["requirements_repaired"] += 1
             facts_json = compute_analysis_facts(raw.description, schedule_text)
+            loc_cache = encode_location_cache(row[2], row[1], row[22] if row[22] is not None else clean_description(row[3]), row[23])
             new_job = (mode, salary_min, salary_max, salary_currency, salary_period, salary_source, sector, sector_confidence,
                        relevance.tier, relevance.score, relevance.evidence, hours_per_week, schedule_text, seniority,
-                       required_degree_min, required_years_min, facts_json)
-            old_job = (row[4], row[5], row[6], row[7], row[8], row[9], row[10], row[13], row[14], row[15], row[16], row[11], row[12], row[17], row[18], row[19], row[20])
+                       required_degree_min, required_years_min, facts_json, loc_cache)
+            old_job = (row[4], row[5], row[6], row[7], row[8], row[9], row[10], row[13], row[14], row[15], row[16], row[11], row[12], row[17], row[18], row[19], row[20], row[21])
             new_areas = {(area_ids[a.value], idx == 0, a.evidence, a.confidence)
                          for idx, a in enumerate([classified.primary_area, *classified.secondary_areas]) if a.value in area_ids}
             new_skills = {(skill_ids[skill], evidence.requirement_type, evidence.evidence)
@@ -499,9 +507,9 @@ def repair_data_quality() -> dict[str, int]:
                     salary_currency=%s, salary_period=%s, salary_source=%s,
                     sector=%s, sector_confidence=%s, relevance_tier=%s, relevance_score=%s,
                     relevance_evidence=%s, hours_per_week=%s, schedule_text=%s, seniority=%s,
-                    required_degree_min=%s, required_years_min=%s, analysis_facts=%s WHERE id=%s""",
+                    required_degree_min=%s, required_years_min=%s, analysis_facts=%s, location_cache=%s WHERE id=%s""",
                     (*new_job[:6], sector, sector_confidence, relevance.tier, relevance.score, relevance.evidence,
-                     hours_per_week, schedule_text, seniority, required_degree_min, required_years_min, facts_json, row[0]),
+                     hours_per_week, schedule_text, seniority, required_degree_min, required_years_min, facts_json, loc_cache, row[0]),
                 )
             if derived_changed:
                 # Rebuild derived areas/skills so classifier fixes apply to old jobs too.
@@ -1095,3 +1103,42 @@ def track_application(job_id: str, status: str = "saved", notes: str | None = No
             )
         conn.commit()
     return str(application_id)
+
+
+def backfill_location_cache(batch_size: int = 500, max_rows: int = 25000) -> int:
+    """Populate jobs.location_cache for existing active canonical offers outside DB write locks."""
+    from radar.geolocation import LOCATION_CACHE_VERSION, encode_location_cache
+
+    prefix = f'{{"v":{LOCATION_CACHE_VERSION},%'
+    updated = 0
+    while updated < max_rows:
+        limit = min(batch_size, max_rows - updated)
+        with connection() as conn:
+            rows = conn.execute(
+                """SELECT id, location, title, description_clean, content_hash
+                FROM jobs
+                WHERE is_active = 1 AND duplicate_status = 'canonical' AND country = 'PE'
+                  AND content_hash IS NOT NULL
+                  AND (location_cache IS NULL OR location_cache NOT LIKE %s)
+                ORDER BY published_at DESC NULLS LAST
+                LIMIT %s""",
+                (prefix, limit),
+            ).fetchall()
+        if not rows:
+            break
+        prepared = [
+            (encode_location_cache(loc, title, desc, ch), job_id, ch)
+            for job_id, loc, title, desc, ch in rows
+        ]
+        with connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            for cache_json, job_id, ch in prepared:
+                if cache_json is not None:
+                    updated += conn.execute(
+                        "UPDATE jobs SET location_cache=%s WHERE id=%s AND content_hash IS %s",
+                        (cache_json, job_id, ch),
+                    ).rowcount
+            conn.commit()
+        if len(rows) < limit:
+            break
+    return updated

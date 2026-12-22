@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
+import threading
 from contextlib import asynccontextmanager
 from typing import Annotated, Any, Literal
 
@@ -48,11 +50,30 @@ from radar.security import LocalGuardMiddleware, restrict_umask
 
 FRONTEND_OUT = frontend_dir()
 
+def _warm_startup() -> None:
+    """Pre-warm in-process caches and recent location cache off the request path."""
+    if os.getenv("PYTEST_CURRENT_TEST"):
+        return
+    try:
+        from radar.careers import active_pack
+        from radar.company_registry import company_records
+        from radar.db.repository import backfill_location_cache
+        from radar.markets import backfill_market
+
+        pack = active_pack()
+        company_records()
+        backfill_market(pack.id)
+        backfill_location_cache()
+    except Exception:
+        logging.getLogger(__name__).debug("Startup warmup skipped", exc_info=True)
+
+
 @asynccontextmanager
 async def _lifespan(_: FastAPI):
     from radar import scheduler
 
     scheduler.start()  # solo si no hay temporizador de systemd (Windows, macOS, instalador)
+    threading.Thread(target=_warm_startup, daemon=True, name="radar-warmup").start()
     yield
     scheduler.stop()
 
@@ -134,17 +155,19 @@ if FRONTEND_OUT.exists():
 
 def _slimmed(job: dict[str, Any], slim: bool) -> dict[str, Any]:
     if slim:
-        job["has_description"] = bool(job.get("description"))
+        if "has_description" not in job:
+            job["has_description"] = bool(job.get("description"))
         job.pop("description", None)
     return job
 
 
-def _with_location(job: dict[str, Any]) -> dict[str, Any]:
+def _with_location(job: dict[str, Any], *, records: dict[str, Any] | None = None) -> dict[str, Any]:
     from radar.company_registry import company_key, company_records
     from radar.geolocation import with_location
 
     enriched = with_location(job)
-    registry = company_records().get(company_key(job.get("company")))
+    table = company_records() if records is None else records
+    registry = table.get(company_key(job.get("company")))
     if registry and (registry['ruc'] or registry.get('candidates')):
         enriched["company_registry"] = registry
     return enriched
@@ -373,14 +396,17 @@ def jobs(
         education_path=education_path,
         skill=skill,
         relevance_tier=relevance_tier,
+        include_description=not slim,
     )
+    from radar.company_registry import company_records
     from radar.db.queries import attach_job_scores
 
     attach_job_scores(rows, market_id)
     if labor_regime != "general_sin_mype":
         rows.sort(key=lambda row: (row.get("score") is None, -(row.get("score") or 0)))
     page = rows[offset : offset + limit] if limit is not None else rows[offset:]
-    return {"jobs": [_slimmed(_with_location(row), slim) for row in page], "total": len(rows), "offset": offset}
+    records = company_records()
+    return {"jobs": [_slimmed(_with_location(row, records=records), slim) for row in page], "total": len(rows), "offset": offset}
 
 
 @app.get("/api/jobs/{job_id}/description", response_model=JobDescription, response_model_exclude_unset=True)
@@ -435,10 +461,14 @@ def map_jobs(
         include_unlisted_salary=include_unlisted_salary,
         source=source,
         relevance_tier=relevance_tier,
+        include_description=not slim,
     )
+    from radar.company_registry import company_records
+
+    records = company_records()
     features = []
     for row in rows:
-        item = _slimmed(_with_location(row), slim)
+        item = _slimmed(_with_location(row, records=records), slim)
         if item["latitude"] is None or item["longitude"] is None:
             continue
         features.append(

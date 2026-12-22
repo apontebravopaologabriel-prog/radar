@@ -141,7 +141,7 @@ def _schema_section(start_marker: str, end_marker: str) -> str:
     return text[start : text.index(end_marker, start)]
 
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 
 def _relax_hidden_reason_check(conn: sqlite3.Connection) -> None:
@@ -202,6 +202,8 @@ def _ensure_runtime_schema(conn: sqlite3.Connection) -> None:
             conn.execute("ALTER TABLE jobs ADD COLUMN required_years_min INTEGER")
         if "analysis_facts" not in columns:
             conn.execute("ALTER TABLE jobs ADD COLUMN analysis_facts TEXT")
+        if "location_cache" not in columns:
+            conn.execute("ALTER TABLE jobs ADD COLUMN location_cache TEXT")
         if "apply_type" not in columns:
             conn.execute("ALTER TABLE jobs ADD COLUMN apply_type TEXT NOT NULL DEFAULT 'unknown'")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS jobs_fingerprint_unique_idx ON jobs (canonical_fingerprint)")
@@ -217,6 +219,7 @@ def _ensure_runtime_schema(conn: sqlite3.Connection) -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS applications_job_idx ON applications (job_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS jobs_relevance_idx ON jobs (relevance_tier, relevance_score DESC, is_active)")
         conn.execute("CREATE INDEX IF NOT EXISTS jobs_active_canonical_pub_idx ON jobs (is_active, duplicate_status, published_at DESC)")
+        conn.execute("CREATE INDEX IF NOT EXISTS jobs_visible_window_idx ON jobs (is_active, duplicate_status, published_at DESC, id, country, application_status)")
         conn.execute("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (now()))")
         conn.execute(
             "CREATE TABLE IF NOT EXISTS agent_usage (id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()), provider TEXT NOT NULL, "

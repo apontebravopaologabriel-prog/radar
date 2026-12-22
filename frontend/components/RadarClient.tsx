@@ -26,6 +26,7 @@ import MarketControls from "./MarketControls";
 import FirstRun from "./settings/FirstRun";
 import RadarDialog from "./settings/RadarDialog";
 import RefreshPanel from "./settings/RefreshPanel";
+import ReleaseNotice from "./ReleaseNotice";
 import { useMarketRefresh } from "./settings/useMarketRefresh";
 import { refreshMessage } from "../lib/refresh-api";
 import { IconEyeOff, JobCard, LoadingDots, OfferSignalCard, ViewIcon } from "./radar/JobCards";
@@ -52,18 +53,25 @@ function sortByScoreDesc(items: Job[]) {
   return [...items].sort((a, b) => Number(a.score == null) - Number(b.score == null) || (b.score ?? 0) - (a.score ?? 0));
 }
 
+function sameFilters(a: Filters, b: Filters) {
+  return (Object.keys(a) as (keyof Filters)[]).every((key) => a[key] === b[key]);
+}
+
+const MARKET_FOCUS_CACHE_KEY = "radar.market.focus.v1";
+
 export default function RadarClient({ onAgentContextChange }: { onAgentContextChange?: (context: AgentContext) => void }) {
   const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS);
   const currentFiltersRef = useRef(filters);
   currentFiltersRef.current = filters;
   const [markets, setMarkets] = useState<Market[]>([]);
+  const [cachedFocus, setCachedFocus] = useState<Record<string, boolean>>({});
   const [marketReady, setMarketReady] = useState(false);
   const [hasOffers, setHasOffers] = useState<boolean | null>(null);
   const [refreshOpen, setRefreshOpen] = useState(false);
   const marketId = filters.market_id || "industrial_engineering";
   const currentMarket = markets.find((market) => market.id === marketId);
   const focusAreas = currentMarket?.focus_areas || [];
-  const hasFocus = focusAreas.length > 0;
+  const hasFocus = currentMarket ? focusAreas.length > 0 : Boolean(cachedFocus[marketId]);
   const catalog = [...new Set([...(currentMarket?.areas.core || []), ...(currentMarket?.areas.adjacent || [])])];
   const areaChoices = hasFocus ? focusAreas : catalog;
   const [marketRevision, setMarketRevision] = useState(0);
@@ -74,18 +82,36 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
   const refreshMarketResults = useCallback(() => setMarketRevision((current) => current + 1), []);
   useEffect(() => {
     const controller = new AbortController();
+    let previous: { filters?: Filters; skill?: string } | null = null;
+    let savedMarket: string | null = null;
+    try {
+      previous = JSON.parse(sessionStorage.getItem("radar.explore.filters.v1") || "null") as { filters?: Filters; skill?: string } | null;
+      savedMarket = previous?.filters?.market_id || localStorage.getItem("radar.market");
+      const storedFocus = JSON.parse(localStorage.getItem(MARKET_FOCUS_CACHE_KEY) || "null") as Record<string, boolean> | null;
+      if (savedMarket && storedFocus && typeof storedFocus[savedMarket] === "boolean") {
+        const optimistic = { ...INITIAL_FILTERS, ...previous?.filters, market_id: savedMarket, relevance_tier: "market" };
+        setCachedFocus(storedFocus);
+        setFilters((current) => (sameFilters(current, optimistic) ? current : optimistic));
+        setDraftSearch(optimistic.search);
+        setSelectedSkill(previous?.skill || null);
+        setMarketReady(true);
+      }
+    } catch { /* Storage is optional. */ }
     fetchMarkets(controller.signal).then(({ markets: choices, active, has_offers }) => {
       setMarkets(choices);
       setHasOffers(has_offers);
-      setFilters({ ...INITIAL_FILTERS, market_id: active });
-      try {
-        const previous = JSON.parse(sessionStorage.getItem("radar.explore.filters.v1") || "null") as { filters?: Filters; skill?: string } | null;
-        const saved = previous?.filters?.market_id || localStorage.getItem("radar.market");
-        if (saved && choices.some((market) => market.id === saved)) {
-          const restored = { ...INITIAL_FILTERS, ...previous?.filters, market_id: saved, relevance_tier: "market" };
-          setFilters(restored); setDraftSearch(restored.search); setSelectedSkill(previous?.skill || null);
-        }
-      } catch { /* Storage is optional. */ }
+      const focusMap = Object.fromEntries(choices.map((market) => [market.id, (market.focus_areas?.length ?? 0) > 0]));
+      setCachedFocus(focusMap);
+      try { localStorage.setItem(MARKET_FOCUS_CACHE_KEY, JSON.stringify(focusMap)); } catch { /* Storage is optional. */ }
+      let target: Filters = { ...INITIAL_FILTERS, market_id: active };
+      let targetSkill: string | null = null;
+      if (savedMarket && choices.some((market) => market.id === savedMarket)) {
+        target = { ...INITIAL_FILTERS, ...previous?.filters, market_id: savedMarket, relevance_tier: "market" };
+        targetSkill = previous?.skill || null;
+      }
+      setFilters((current) => (sameFilters(current, target) ? current : target));
+      setDraftSearch(target.search);
+      setSelectedSkill((current) => (current === targetSkill ? current : targetSkill));
       setMarketReady(true);
     }).catch((reason) => { if (reason.name !== "AbortError") { setStatusError("No se pudo cargar la lista de mercados."); setMarketReady(true); } });
     return () => controller.abort();
@@ -97,9 +123,20 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     } catch { /* Storage is optional. */ }
   }, [marketId, marketReady]);
   useEffect(() => {
-    const onFocus = () => refreshMarketResults();
+    // Only refresh on focus after the window was actually blurred, so initial launch never aborts the first fetch.
+    let wasBlurred = false;
+    const onBlur = () => { wasBlurred = true; };
+    const onFocus = () => {
+      if (!wasBlurred) return;
+      wasBlurred = false;
+      refreshMarketResults();
+    };
+    window.addEventListener("blur", onBlur);
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
+    };
   }, [refreshMarketResults]);
   const changeMarket = (id: string) => {
     const next = { ...INITIAL_FILTERS, market_id: id };
@@ -801,7 +838,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
           <button className={activeView === "map" ? "active" : ""} type="button" aria-label="Mapa" title="Mapa" onClick={() => selectView("map")}><span aria-hidden="true">◎</span></button>
           <button className={activeView === "analysis" ? "active" : ""} type="button" aria-label="Análisis" title="Análisis" onClick={() => selectView("analysis")}><span aria-hidden="true">▦</span></button>
           <button className={activeView === "applications" ? "active" : ""} type="button" aria-label="Mi búsqueda" title="Mi búsqueda" onClick={() => selectView("applications")}><span aria-hidden="true">✓</span></button>
-          <button type="button" aria-label="Actualizar ofertas" title="Actualizar ofertas" aria-haspopup="dialog" onClick={() => setRefreshOpen(true)}>
+          <button className={refresh.state?.running ? "is-refreshing" : ""} type="button" aria-label="Actualizar ofertas" title="Actualizar ofertas" aria-haspopup="dialog" onClick={() => setRefreshOpen(true)}>
             <span className="refresh-icon" aria-hidden="true"><RadarMark size={18} spinning={refresh.state?.running} />{refresh.state?.running && <i />}</span>
             {refresh.state?.running && <small className="refresh-progress" role="status">{refreshMessage(refresh.state)}</small>}
           </button>
@@ -952,6 +989,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
 
       </section>
       {toast && <div className="terminal-toast" role="status"><span>{toast.message}</span>{toast.undo && <button type="button" onClick={() => toast.undo?.()}>[u] deshacer</button>}</div>}
+      <ReleaseNotice />
     </main>
   );
 }

@@ -34,7 +34,8 @@ export function useMarketRefresh(onComplete?: (result: RefreshState) => void) {
         const next = await fetchRefreshStatus();
         if (!active || generation.current !== id) return;
         receive(next);
-        if (next.running) timer = window.setTimeout(check, 2000);
+        // Poll fast while running; check occasionally while idle so scheduled captures show up in the rail.
+        timer = window.setTimeout(check, next.running ? 2000 : 30000);
       } catch {
         if (!active || generation.current !== id) return;
         setDisconnected(true);

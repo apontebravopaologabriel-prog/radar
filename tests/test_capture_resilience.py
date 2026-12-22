@@ -7,11 +7,17 @@ import pytest
 
 from radar import capture, scheduled_capture, scheduler
 from radar.settings import get_setting, set_setting
-from radar.source_fetch import SourceFetchError, run_in_process
+from radar.source_fetch import SourceFetchError, close_worker, run_in_process
 
 
 def return_value():
     return [1, 2, 3]
+
+
+def worker_pid():
+    import os
+
+    return os.getpid()
 
 
 def forbidden():
@@ -42,11 +48,16 @@ def test_worker_results_and_errors():
 
 
 def test_timeout_terminates_worker(tmp_path):
+    first_pid = run_in_process(worker_pid, (), 10)
+    assert run_in_process(worker_pid, (), 10) == first_pid  # reuses warm worker across steps
     marker = tmp_path / "late"
     with pytest.raises(TimeoutError):
         run_in_process(delayed_write, (str(marker),), 1)
     time.sleep(2.2)
     assert not marker.exists()
+    second_pid = run_in_process(worker_pid, (), 10)
+    assert second_pid != first_pid  # fresh worker spawned after timeout
+    close_worker()
 
 
 @pytest.fixture
