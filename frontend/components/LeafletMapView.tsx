@@ -14,7 +14,7 @@ const PERU_CENTER: L.LatLngExpression = [-9.2, -75.5];
 const PERU_ZOOM = 5.5;
 const WORLD_CENTER: L.LatLngExpression = [15.0, -20.0];
 const WORLD_ZOOM = 2.3;
-const DARK_RASTER_TILES = "https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png";
+const DARK_RASTER_TILES = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}";
 const DISTRICT_COLORS = ["#111111", "#202020", "#363636", "#555555", "#858585", "#c8c8c8"];
 
 function escapeHtml(value: string) {
@@ -106,7 +106,7 @@ export default function LeafletMapView({ jobs, mode, radarCenter, radarRadiusKm,
   useEffect(() => {
     if (!containerRef.current) return;
     const map = L.map(containerRef.current, { minZoom: 1, maxZoom: 17, zoomControl: false, attributionControl: false, preferCanvas: true }).setView(INITIAL_CENTER, INITIAL_ZOOM);
-    L.tileLayer(DARK_RASTER_TILES, { subdomains: "abcd", maxZoom: 19 }).addTo(map);
+    L.tileLayer(DARK_RASTER_TILES, { maxZoom: 17, maxNativeZoom: 16 }).addTo(map);
     const onZoom = () => setGeoVersion((v) => v + 1);
     map.on("zoomend", onZoom);
     mapRef.current = map;
