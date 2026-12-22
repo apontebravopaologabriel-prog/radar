@@ -8,6 +8,10 @@ Use a **clean checkout** for every distributable build, never a working copy con
 2. Run the [verification commands](operations.md#verification), including `npm run api:check` with the project Python environment active. Update the version in `pyproject.toml`, `src/radar/__init__.py` and both frontend manifests together.
 3. Review Git author/committer metadata, branches, tags and downloadable releases separately. Use a GitHub-provided no-reply address for public commits. If an old revision contains personal data, coordinate a backup and explicit approval before replacing refs or removing releases. A history rewrite cannot recall downloads, forks or caches. Rotate any exposed credentials first.
 
+## Source installation
+
+Run **Actions → CI → Run workflow** to exercise `python instalar.py --smoke` on Windows and macOS runners with isolated data and automatic refresh disabled. This checks installation, API startup, static HTML and MCP registration. It does not test a graphical window, macOS Gatekeeper or Windows 10/11 compatibility on a clean desktop.
+
 ## Windows x64
 
 Run **Actions → Windows installer → Run workflow** for a preview artifact. Python 3.12, Node 22, PyInstaller and Inno Setup 6 build a per-user installer with the existing AppId. The job installs it in a temporary directory and runs `Radar.exe --smoke` against isolated local storage. The CLI, MCP server and desktop share one application directory. No signing certificate is used.

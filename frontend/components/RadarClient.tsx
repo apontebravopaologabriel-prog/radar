@@ -808,6 +808,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
         {marketReady && markets.length > 0 && <FirstRun markets={markets} current={marketId} onMarket={changeMarket} refresh={refresh} />}
         {refreshOpen && <RadarDialog title="Actualizar ofertas" onClose={() => setRefreshOpen(false)}>
           <RefreshPanel markets={markets} initialMarket={marketId} refresh={refresh} />
+          <a className="m-link" href="/ajustes#actualizaciones">Configurar frecuencia automática →</a>
         </RadarDialog>}
         <aside id="radar-controls-panel" className={`sidebar tool-${filtersAvailable && filtersOpen ? "filters" : activeView !== "map" ? "analysis" : mode === "radar" ? "radar" : "districts"} ${(filtersAvailable && filtersOpen) || (activeView === "map" && mode === "radar") ? "is-open" : ""}`}>
           <MarketControls markets={markets} marketId={marketId} onMarket={changeMarket} />

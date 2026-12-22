@@ -55,19 +55,18 @@ export default function AgentDock({ context }: { context?: AgentContext }) {
 
   useEffect(() => { api.agentSettings().then(setSettings).catch(() => setSettings(null)); }, []);
   useEffect(() => {
-    let saved: Partial<Geometry & { open: boolean; minimized: boolean; mode: Mode; pinWidth: number }> = {};
+    let saved: Partial<Geometry & { mode: Mode; pinWidth: number }> = {};
     try { saved = JSON.parse(localStorage.getItem(KEY) ?? "{}"); } catch { /* sin almacenamiento */ }
     const base = defaults();
     setGeo(clamp({ x: saved.x ?? base.x, y: saved.y ?? base.y, w: saved.w ?? base.w, h: saved.h ?? base.h }));
-    setOpen(saved.open === true || window.location.hash === "#agente");
-    setMinimized(saved.minimized === true);
+    setOpen(window.location.hash === "#agente");
     setMode(saved.mode === "pinned" ? "pinned" : "float");
     setPinWidth(Math.min(Math.max(saved.pinWidth ?? 420, PIN_MIN), PIN_MAX));
   }, []);
   useEffect(() => {
     if (!geo) return;
-    try { localStorage.setItem(KEY, JSON.stringify({ ...geo, open, minimized, mode, pinWidth })); } catch { /* sin almacenamiento */ }
-  }, [geo, open, minimized, mode, pinWidth]);
+    try { localStorage.setItem(KEY, JSON.stringify({ ...geo, mode, pinWidth })); } catch { /* sin almacenamiento */ }
+  }, [geo, mode, pinWidth]);
 
   // Al fijar el panel, el mapa cede ese ancho y se le avisa del cambio de tamaño.
   useEffect(() => {

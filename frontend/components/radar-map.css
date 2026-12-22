@@ -16,13 +16,26 @@
 .radar-minimal .map-header { top: 18px; right: 18px; left: 76px; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; transition: none; }
 .radar-minimal .map-context { display: grid; gap: 6px; min-width: 0; pointer-events: auto; }
 .radar-minimal .map-context select { width: 240px; max-width: 100%; height: 35px; margin: 0; padding: 0 8px; background: #202020; border: 1px solid #555; color: #ddd; font-size: 12px; }
+.radar-minimal .map-context select, .radar-minimal .radar-center-menu { color-scheme: dark; scrollbar-width: thin; scrollbar-color: #686868 #202020; }
+@supports (appearance: base-select) {
+  .radar-minimal .map-context select, .radar-minimal .map-context select::picker(select) { appearance: base-select; }
+  .radar-minimal .map-context select { display: flex; align-items: center; justify-content: space-between; }
+  .radar-minimal .map-context select::picker(select) {
+    max-height: min(55vh, 460px); overflow-y: auto; overscroll-behavior: contain;
+    background: #202020; color: #ddd; border: 1px solid #555; scrollbar-width: thin; scrollbar-color: #686868 #202020;
+  }
+  .radar-minimal .map-context option { padding: 6px 10px; font-size: 12px; }
+  .radar-minimal .map-context option::checkmark { display: none; }
+  .radar-minimal .map-context option:checked { box-shadow: inset 2px 0 #ddd; background: #333; }
+  .radar-minimal .map-context option:is(:hover, :focus) { background: #484848; color: white; }
+}
 .radar-minimal .map-context small { width: max-content; max-width: 100%; padding: 2px 4px; color: #bdbdbd; background: #202020; font-size: 11px; }
 .radar-minimal .map-view-toggle { margin: 0; align-self: flex-start; background: #202020; }
 .radar-minimal .map-view-toggle .view-tab { height: 35px; padding: 0 10px; text-transform: none; font-size: 12px; }
 .radar-minimal .sidebar.tool-filters { top: auto; bottom: 65px; right: 18px; width: min(320px, calc(100% - 94px)); max-height: calc(100% - 128px); overflow-y: auto; overflow-x: hidden; padding: 14px; border: 1px solid #555; }
 .radar-minimal .primary-filters { display: grid; grid-template-columns: minmax(0, 1fr) 124px; align-items: end; gap: 8px; margin-top: 12px; }
 .radar-minimal .mode-rail button { position: relative; }
-.refresh-progress { position: absolute; left: calc(100% + 8px); padding: 8px; background: #212121; border: 1px solid #555; color: #ddd; white-space: nowrap; font-size: 11px; }
+.refresh-progress { position: absolute; left: 100%; padding: 8px; background: #212121; border: 1px solid #555; color: #ddd; white-space: nowrap; font-size: 11px; }
 .radar-minimal .offer-scroll-empty { display: block; font-size: 12px; color: #bbb; }
 .empty-action { border: 0; background: transparent; font: inherit; padding: 4px; text-decoration: underline; color: #eee; cursor: pointer; }
 .radar-minimal .filter-section > details { border-top: 1px solid #444; padding: 6px 0; }

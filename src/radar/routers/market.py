@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from subprocess import TimeoutExpired
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from radar import __version__, tools
+from radar import __version__, system, tools
 from radar.agent.loop import agent_enabled, read_only
 from radar.agent.provider import load_config
 from radar.careers import (
@@ -255,6 +256,36 @@ def refresh(payload: RefreshRequest) -> dict[str, Any]:
 @router.get("/refresh/status", response_model=RefreshStatus, response_model_exclude_unset=True)
 def refresh_state() -> dict[str, Any]:
     return refresh_status()
+
+
+class ScheduleRequest(BaseModel):
+    days: int = Field(strict=True, ge=0, le=system.MAX_INTERVAL_DAYS)
+
+
+class RefreshSchedule(BaseModel):
+    backend: Literal["systemd", "internal"]
+    days: int
+    state: str | None
+    next_run: str | None
+    last_run: str | None
+
+
+@router.get("/refresh/schedule", response_model=RefreshSchedule)
+def refresh_schedule() -> dict[str, Any]:
+    try:
+        return system.schedule_status()
+    except (RuntimeError, OSError, TimeoutExpired) as exc:
+        raise HTTPException(503, "No se pudo consultar la programación automática.") from exc
+
+
+@router.put("/refresh/schedule", response_model=RefreshSchedule)
+def update_refresh_schedule(payload: ScheduleRequest) -> dict[str, Any]:
+    try:
+        return system.set_schedule(payload.days)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except (RuntimeError, OSError, TimeoutExpired) as exc:
+        raise HTTPException(503, "No se pudo aplicar la frecuencia. Revisa el planificador local.") from exc
 
 
 class CaptureCoverageRow(BaseModel):

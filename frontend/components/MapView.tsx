@@ -35,17 +35,7 @@ const PERU_ZOOM = 5.3;
 const WORLD_CENTER: [number, number] = [-20.0, 15.0];
 const WORLD_ZOOM = 2.05;
 
-function supportsWebGL2(): boolean {
-  try {
-    const canvas = document.createElement("canvas");
-    const gl = canvas.getContext("webgl2");
-    return Boolean(gl && !gl.isContextLost());
-  } catch {
-    return false;
-  }
-}
-
-function pointFeatures(jobs: Job[]): FeatureCollection<Point, Job> {
+function pointFeatures(jobs: Job[]): FeatureCollection<Point, Pick<Job, "id">> {
   return {
     type: "FeatureCollection",
     features: jobs
@@ -53,7 +43,7 @@ function pointFeatures(jobs: Job[]): FeatureCollection<Point, Job> {
       .map((job) => ({
         type: "Feature",
         geometry: { type: "Point", coordinates: [job.longitude as number, job.latitude as number] },
-        properties: job,
+        properties: { id: job.id },
       })),
   };
 }
@@ -228,10 +218,9 @@ export default function MapView(props: MapViewProps) {
   const countriesReadyRef = useRef(false);
   const countriesLoadingRef = useRef(false);
   const countryStateCodesRef = useRef(new Set<string>());
-  const [webglAvailable, setWebglAvailable] = useState<boolean | null>(null);
+  // MapLibre throws when WebGL2 is unavailable. Avoid creating a second context to probe it.
+  const [webglAvailable, setWebglAvailable] = useState(true);
   const [mapReady, setMapReady] = useState(false);
-
-  useEffect(() => { setWebglAvailable(supportsWebGL2()); }, []);
 
   useEffect(() => { modeRef.current = mode; }, [mode]);
   useEffect(() => { selectJobRef.current = onSelectJob; selectDistrictRef.current = onSelectDistrict; selectDepartmentRef.current = onSelectDepartment; selectCountryRef.current = onSelectCountry; pickCenterRef.current = onPickRadarCenter; });
@@ -360,8 +349,8 @@ export default function MapView(props: MapViewProps) {
   }
 
   useEffect(() => {
-    if (webglAvailable !== true) return;
-    if (!containerRef.current) return;
+    if (!webglAvailable || !containerRef.current) return;
+    const districts = loadDistrictGeoJson().then(normalizeDistrictGeoJson).catch(() => null);
     maplibregl.setWorkerUrl(`${window.location.origin}/maplibre/maplibre-gl-worker.mjs`); // ver scripts/copy-maplibre-worker.mjs
     let map: MapLibreMap;
     try {
@@ -384,7 +373,8 @@ export default function MapView(props: MapViewProps) {
       if (!loaded) setWebglAvailable(false);
     });
 
-    map.on("load", () => {
+    // Local overlays only need the style, not the last remote basemap tile.
+    map.once("style.load", () => {
       loaded = true;
       map.addSource("districts", { type: "geojson", data: { type: "FeatureCollection", features: [] }, promoteId: "district_key", tolerance: 0.5, buffer: 32 });
       map.addLayer({
@@ -416,15 +406,13 @@ export default function MapView(props: MapViewProps) {
         layout: { "text-field": ["concat", ["get", "district"], " · ", ["to-string", ["get", "job_count"]]], "text-size": 11, "text-font": ["Noto Sans Regular"], "text-anchor": "center", "text-allow-overlap": false, "text-ignore-placement": false },
         paint: { "text-color": "#bdbdbd", "text-halo-color": "#050505", "text-halo-width": 1.2 },
       });
-      loadDistrictGeoJson()
-        .then((payload) => {
-          const source = map.getSource("districts") as maplibregl.GeoJSONSource;
-          source.setData(normalizeDistrictGeoJson(payload));
-          districtsReadyRef.current = true;
-          setModeVisibility(map, modeRef.current, Boolean(radarDistrictKeyRef.current));
-          window.setTimeout(() => syncDistrictState(map, jobsRef.current, selectedDistrictRef.current), 150);
-        })
-        .catch(() => undefined);
+      districts.then(async (payload) => {
+        if (!payload || mapRef.current !== map) return;
+        await (map.getSource("districts") as maplibregl.GeoJSONSource).setData(payload);
+        if (mapRef.current !== map) return;
+        districtsReadyRef.current = true;
+        syncDistrictState(map, jobsRef.current, selectedDistrictRef.current);
+      }).catch(() => { if (mapRef.current === map) setWebglAvailable(false); });
       map.addSource("departments", { type: "geojson", data: { type: "FeatureCollection", features: [] }, promoteId: "department_key", tolerance: 0.5, buffer: 32 });
       map.addLayer({
         id: "department-fill",
@@ -498,7 +486,7 @@ export default function MapView(props: MapViewProps) {
       map.addLayer({ id: "radar-lines", type: "line", source: "radar-rings", paint: { "line-color": ["case", ["boolean", ["get", "active"], false], "#ffffff", "#858585"], "line-width": ["case", ["boolean", ["get", "active"], false], 2.4, 1], "line-opacity": ["case", ["boolean", ["get", "active"], false], 0.98, 0.72], "line-dasharray": [2, 2] } });
       map.addSource("radar-labels", { type: "geojson", data: radarLabelFeatures(radarCenter, radarCounts, radarRadiusKm) });
       map.addLayer({ id: "radar-labels", type: "symbol", source: "radar-labels", layout: { "text-field": ["get", "label"], "text-size": 11, "text-font": ["Noto Sans Regular"], "text-anchor": "bottom", "text-offset": [0, -0.3], "text-allow-overlap": false, "text-ignore-placement": false }, paint: { "text-color": ["case", ["boolean", ["get", "active"], false], "#ffffff", "#9a9a9a"], "text-halo-color": "#050505", "text-halo-width": 1.4 } });
-      setModeVisibility(map, mode, Boolean(radarDistrictKey));
+      setModeVisibility(map, modeRef.current, Boolean(radarDistrictKeyRef.current));
       setMapReady(true);
       map.once("idle", () => setModeVisibility(map, modeRef.current, Boolean(radarDistrictKeyRef.current)));
     });
@@ -604,8 +592,8 @@ export default function MapView(props: MapViewProps) {
       applyMode();
       map.once("idle", reapplyWhenIdle);
     }
-    else map.once("load", applyMode);
-    return () => { map.off("load", applyMode); map.off("idle", reapplyWhenIdle); };
+    else map.once("style.load", applyMode);
+    return () => { map.off("style.load", applyMode); map.off("idle", reapplyWhenIdle); };
   }, [mode, radarDistrictKey]);
 
   useEffect(() => {
@@ -667,15 +655,14 @@ export default function MapView(props: MapViewProps) {
       syncRadarState();
       map.once("idle", syncRadarState);
     } else {
-      map.once("load", syncRadarState);
+      map.once("style.load", syncRadarState);
     }
     return () => {
-      map.off("load", syncRadarState);
+      map.off("style.load", syncRadarState);
       map.off("idle", syncRadarState);
     };
   }, [mode, radarCenter, radarRadiusKm, radarDistrictKey, radarCounts, mapReady]);
 
   if (webglAvailable === false) return <LeafletMapView {...props} />;
-  if (webglAvailable === null) return <div className="map-loading">Preparando mapa…</div>;
   return <div ref={containerRef} className="map-canvas" aria-label="Mapa de ofertas laborales de Lima" />;
 }

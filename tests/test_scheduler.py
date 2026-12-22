@@ -37,6 +37,47 @@ def test_schedule_is_managed_without_systemd(monkeypatch):
     assert system.schedule_status()["available"] is True
 
 
+def test_schedule_api_persists_only_valid_intervals(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from radar.api import app
+
+    monkeypatch.setenv("RADAR_INTERNAL_SCHEDULER", "0")
+    path = "/api/refresh/schedule"
+    with TestClient(app) as client:
+        assert client.get(path).json()["days"] == 7
+        for days in (1, 30, 0):
+            assert client.put(path, json={"days": days}).json()["days"] == days
+            assert client.get(path).json()["days"] == days
+        for invalid in (-1, 31, True, 1.5, "0"):
+            assert client.put(path, json={"days": invalid}).status_code == 422
+        assert client.get(path).json()["next_run"] is None
+        assert get_setting("refresh_every_days") == "0"
+
+
+def test_schedule_api_does_not_mistake_disabled_timer_for_active(tmp_path, monkeypatch):
+    from subprocess import CompletedProcess
+
+    from fastapi.testclient import TestClient
+
+    from radar.api import app
+
+    timer = tmp_path / "radar-refresh.timer"
+    timer.write_text("[Timer]\nOnUnitActiveSec=2d\n")
+    monkeypatch.setattr(scheduler, "systemd_timer_installed", lambda: True)
+    monkeypatch.setattr(system, "timer_path", lambda: timer)
+    monkeypatch.setattr(system.shutil, "which", lambda name: "systemctl")
+    monkeypatch.setattr(system, "_systemctl", lambda *args: CompletedProcess(args, 3, stdout="inactive"))
+    path = "/api/refresh/schedule"
+    with TestClient(app) as client:
+        status = client.get(path).json()
+        assert status["backend"] == "systemd" and status["days"] == 0 and status["next_run"] is None
+        assert client.put(path, json={"days": 0}).status_code == 503
+        monkeypatch.setattr(system, "_systemctl", lambda *args: CompletedProcess(args, 0, stdout="active"))
+        assert client.get(path).json()["days"] == 2
+        assert client.put(path, json={"days": 3}).json()["days"] == 3
+
+
 def test_tick_runs_one_capture_at_a_time_and_records_the_time(monkeypatch):
     done = []
     def successful_capture(log=print, **_):

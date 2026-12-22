@@ -5,7 +5,9 @@ All paths assume the repository root directory. Data lives in `~/.local/share/ra
 
 ## Install
 
-Use Python 3.11+ and Node 22 with npm. The commands below include development tools. For a user-only install, `python -m pip install -e .` is sufficient. The environment file is optional.
+For a source install, use `python3 instalar.py` on macOS/Linux or `py -3.12 instalar.py` on Windows 10/11 x64. It creates a local virtual environment, installs Radar (including desktop and JobSpy extras on Windows), runs `npm ci` and the static build, then starts `radar-app`. Use the virtual environment's `radar-app` directly for subsequent launches. Keep the project folder in place. No global Chromium or SQLite installation is needed. On macOS the default browser opens; the Windows installer uses WebView2 and needs neither Python nor Node installed separately.
+
+Manual alternative: use Python 3.11+ and Node 22 with npm. The commands below include development tools. For a user-only install, `python -m pip install -e .` is sufficient. The environment file is optional.
 
 On Windows, after extracting the source ZIP, run in PowerShell at the repository root:
 
@@ -169,6 +171,8 @@ already running on the port it only opens the window. `radar-app --smoke` starts
 frontend and the MCP tools, and exits.
 
 ## Scheduled refresh
+
+Open **Ajustes → Actualizaciones** (`/ajustes#actualizaciones`) to check the scheduler and change the interval. The UI uses `GET /api/refresh/schedule` and `PUT /api/refresh/schedule` with `{"days": 7}` (integer 1–30; 0 disables automatic runs). The backend selects the existing user timer or the internal scheduler. Only the explicit save action changes the interval. A manual refresh has its own market selection and does not change the schedule.
 
 The optional JSON setting `capture_market_ids` selects scheduled markets, for example
 `["industrial_engineering", "sistemas_software"]`. Without it, capture uses the reference career.

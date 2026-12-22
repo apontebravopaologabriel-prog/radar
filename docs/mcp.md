@@ -4,7 +4,7 @@ Radar works without either agent. The optional internal chat understands the cur
 
 ## Connect a client
 
-1. Open **Ajustes → IA → Integración externa (MCP)** and choose your client.
+1. Open **Ajustes → Clientes MCP** (`/ajustes#mcp`) and choose your client.
 2. Copy the snippet or command. For Claude Desktop, Cursor and Gemini CLI, you can also install after confirming. Choose **Otro cliente** for generic stdio JSON.
 3. Restart the client and run `health` to check the connection.
 

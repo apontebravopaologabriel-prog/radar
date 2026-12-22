@@ -427,6 +427,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/refresh/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Refresh Schedule */
+        get: operations["refresh_schedule_api_refresh_schedule_get"];
+        /** Update Refresh Schedule */
+        put: operations["update_refresh_schedule_api_refresh_schedule_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/refresh/status": {
         parameters: {
             query?: never;
@@ -1365,6 +1383,22 @@ export interface components {
             /** Places */
             places?: string[];
         };
+        /** RefreshSchedule */
+        RefreshSchedule: {
+            /**
+             * Backend
+             * @enum {string}
+             */
+            backend: "systemd" | "internal";
+            /** Days */
+            days: number;
+            /** Last Run */
+            last_run: string | null;
+            /** Next Run */
+            next_run: string | null;
+            /** State */
+            state: string | null;
+        };
         /** RefreshSourceCounts */
         RefreshSourceCounts: {
             /** Failed */
@@ -1458,6 +1492,11 @@ export interface components {
             median: number;
             /** Period */
             period: string;
+        };
+        /** ScheduleRequest */
+        ScheduleRequest: {
+            /** Days */
+            days: number;
         };
         /** SkillGain */
         SkillGain: {
@@ -2566,6 +2605,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CaptureCoverageRow"][];
+                };
+            };
+        };
+    };
+    refresh_schedule_api_refresh_schedule_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefreshSchedule"];
+                };
+            };
+        };
+    };
+    update_refresh_schedule_api_refresh_schedule_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefreshSchedule"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

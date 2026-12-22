@@ -31,6 +31,11 @@ def _systemctl(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True, timeout=20, check=False)
 
 
+def _update_timer(*args: str) -> None:
+    if _systemctl(*args).returncode:
+        raise RuntimeError(f"systemd no pudo aplicar el cambio ({args[0]}). Revisa radar-refresh.timer.")
+
+
 def _use_internal() -> bool:
     """Sin temporizador de systemd (Windows, macOS, instalador) manda el planificador interno."""
     from radar import scheduler
@@ -54,7 +59,10 @@ def schedule_status() -> dict[str, Any]:
     text = timer_path().read_text(encoding="utf-8")
     interval = re.search(r"^OnUnitActiveSec=(\S+)", text, re.MULTILINE)
     on_boot = re.search(r"^OnBootSec=(\S+)", text, re.MULTILINE)
-    state = _systemctl("is-active", TIMER_UNIT).stdout.strip() or None
+    active = _systemctl("is-active", TIMER_UNIT)
+    if active.returncode not in (0, 3):
+        raise RuntimeError("No se pudo consultar el temporizador de Radar en systemd.")
+    state = active.stdout.strip() or None
     next_run = last_run = None
     listing = _systemctl("list-timers", TIMER_UNIT, "--output=json", "--no-pager").stdout
     try:
@@ -63,13 +71,16 @@ def schedule_status() -> dict[str, Any]:
         next_run, last_run = stamp(row.get("next")), stamp(row.get("last"))
     except (ValueError, TypeError):
         pass
-    from radar.scheduled_capture import next_due, read_state
+    from radar.scheduled_capture import interval_days, next_due, read_state
 
     persisted = read_state()
-    if persisted and interval and re.fullmatch(r"\d+d", interval.group(1)):
-        next_run = next_due(persisted, int(interval.group(1)[:-1]), datetime.now(UTC)).astimezone().isoformat(timespec="minutes")
+    days = 0 if state == "inactive" else interval_days()
+    if persisted:
+        next_run = next_due(persisted, days, datetime.now(UTC)).astimezone().isoformat(timespec="minutes")
         last_run = persisted.get("completed_at", last_run)
-    return {"available": True, "every": interval.group(1) if interval else None,
+    if not days:
+        next_run = None
+    return {"available": True, "backend": "systemd", "days": days, "every": interval.group(1) if interval and days else None,
             "on_boot": on_boot.group(1) if on_boot else None, "state": state, "next_run": next_run, "last_run": last_run}
 
 
@@ -83,12 +94,16 @@ def set_schedule(days: int, on_boot: bool | None = None) -> dict[str, Any]:
         return {"changed": "desactivada" if days == 0 else f"cada {days} día(s)", **scheduler.status()}
     _require_systemd()
     if days == 0:
-        _systemctl("disable", "--now", TIMER_UNIT)
+        _update_timer("disable", "--now", TIMER_UNIT)
         return {"changed": "desactivada", **schedule_status()}
     if not 1 <= days <= MAX_INTERVAL_DAYS:
         raise ValueError(f"days debe estar entre 1 y {MAX_INTERVAL_DAYS} (0 la desactiva)")
     path = timer_path()
     text = path.read_text(encoding="utf-8")
+    if "[Timer]\n" not in text:
+        raise ValueError("El archivo radar-refresh.timer no contiene la sección [Timer].")
+    if not re.search(r"^OnUnitActiveSec=", text, re.MULTILINE):
+        text = text.replace("[Timer]\n", "[Timer]\nOnUnitActiveSec=\n", 1)
     text = re.sub(r"^OnUnitActiveSec=.*$", f"OnUnitActiveSec={days}d", text, flags=re.MULTILINE)
     text = re.sub(r"^Description=.*$", f"Description=Run Radar market refresh every {days} day(s)", text, flags=re.MULTILINE)
     if on_boot is False:
@@ -98,9 +113,9 @@ def set_schedule(days: int, on_boot: bool | None = None) -> dict[str, Any]:
     if "OnCalendar=" not in text:
         text = text.replace("[Timer]\n", "[Timer]\nOnCalendar=hourly\n", 1)
     path.write_text(text, encoding="utf-8")
-    _systemctl("daemon-reload")
-    _systemctl("enable", "--now", TIMER_UNIT)
-    _systemctl("restart", TIMER_UNIT)
+    _update_timer("daemon-reload")
+    _update_timer("enable", "--now", TIMER_UNIT)
+    _update_timer("restart", TIMER_UNIT)
     return {"changed": f"cada {days} día(s)", **schedule_status()}
 
 

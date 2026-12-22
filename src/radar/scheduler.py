@@ -79,7 +79,7 @@ def set_days(value: int) -> None:
 def status() -> dict[str, Any]:
     interval = days()
     upcoming, last = next_run(), last_run()
-    return {"available": True, "backend": "internal", "every": f"{interval}d" if interval else None,
+    return {"available": True, "backend": "internal", "days": interval, "every": f"{interval}d" if interval else None,
             "state": "active" if interval and _thread is not None and _thread.is_alive() else ("inactive" if not interval else "stopped"),
             "next_run": upcoming.astimezone().isoformat(timespec="minutes") if upcoming else None,
             "last_run": last.astimezone().isoformat(timespec="minutes") if last else None, "running": _running,

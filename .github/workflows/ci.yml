@@ -4,8 +4,34 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
+  source-install:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: python instalar.py --smoke
+        env:
+          RADAR_DB_PATH: ${{ runner.temp }}/radar-smoke/radar.db
+          RADAR_STATE_DIR: ${{ runner.temp }}/radar-smoke/state
+          RADAR_INTERNAL_SCHEDULER: '0'
+          RADAR_SECRETS_BACKEND: file
+          NEXT_TELEMETRY_DISABLED: '1'
+
   python:
     runs-on: ${{ matrix.os }}
     strategy:

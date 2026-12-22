@@ -70,8 +70,8 @@ The map opens in Ofertas, sorted by fit points descending when a profile is conf
 - `/radar`: Next.js static export. `RadarClient.tsx` holds filters, offer list, selection and views;
   `MapView.tsx` renders MapLibre (districts choropleth, clusters, radar radii); `LeafletMapView.tsx` is the
   automatic fallback when WebGL2 is missing. It draws bundled Lima/Callao district boundaries on a
-  dark background without requesting external tiles. Detection happens before MapLibre is created.
-- `/ajustes`: four sections for the factual CV, search, AI and backups. Internal chat and MCP share the AI section but work independently. The desktop always uses the lightweight graphite renderer; there is no appearance preference.
+  dark background without requesting external tiles. MapLibre's constructor detects WebGL2 failure without a second GPU context. District geometry loads alongside the base style. Local layers attach on `style.load` rather than waiting for remote tiles, and district state is applied when `setData()` resolves. Job points send only the ID to the map worker.
+- `/ajustes`: separate sections for the factual CV, search, updates, AI, MCP clients and backups. Internal chat and MCP work independently. The chat starts closed on normal navigation; only its layout is restored. The desktop always uses the lightweight graphite renderer; there is no appearance preference.
 - Map controls use opaque graphite surfaces. The district selector replaces the permanent ranking.
   Filters show market, search, area, period and modality first, with advanced criteria collapsed. `/api/markets` returns the active career, an unfiltered offer-existence flag and each pack's skill names. A browser dismissal is not a completed CV: the welcome dialog keeps those decisions separate. A single manual-refresh watcher stays mounted in RadarClient when the dialog closes; the first additions refresh the map and completion refreshes the map or active analysis. The optional tour highlights the real controls without changing the current view. Loading is shown
   inside the tray while data is requested. The agent uses a floating window when pinning would leave

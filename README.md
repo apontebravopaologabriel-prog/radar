@@ -10,25 +10,26 @@ Encuentra ofertas de trabajo en Perú, compara lo que piden las empresas y lleva
 
 ## Instalar
 
-### Windows de 64 bits
+**No necesitas instalar Chromium ni un servidor de base de datos.** Radar crea su propio archivo SQLite local. El instalador de Windows incluye Python y la interfaz ya compilada. Desde el código, SQLite viene con la distribución oficial de Python.
 
-En la sección **Releases** de este repositorio, busca la versión **1.1.0 o posterior** y descarga `Radar-Setup-<versión>.exe` y `SHA256SUMS.txt`. Compara el SHA-256 del instalador con el publicado antes de abrirlo. El instalador no tiene firma digital. Si no puedes verificar su procedencia, no lo ejecutes.
+### Windows 10 y 11 · 64 bits (x64)
 
-**Si solo ves v1.0.2**, esa versión todavía no incluye este inicio guiado. Usa el código de esta rama siguiendo la [guía de instalación desde el código](docs/operations.md#install).
+1. Busca **1.1.0 o posterior** en [Releases](https://github.com/apontebravopaologabriel-prog/radar/releases). **Si solo ves 1.0.2**, usa la opción desde el código de abajo para obtener la nueva interfaz.
+2. Descarga `Radar-Setup-<versión>.exe` y `SHA256SUMS.txt`. En PowerShell, desde Descargas, ejecuta `Get-FileHash .\Radar-Setup-1.1.0.exe -Algorithm SHA256` (ajusta la versión). Compara el resultado. El instalador no está firmado: si no puedes verificar el origen o la suma no coincide, no lo ejecutes.
+3. Abre el instalador y luego **Radar** desde Inicio. La ventana usa [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), habitual en Windows 11 y muchos equipos Windows 10. Si la ventana no arranca, Radar intenta abrir el navegador predeterminado.
 
-### Linux y macOS
+### macOS, Linux y Windows desde el código
 
-Descarga **Code → Download ZIP**, descomprime el proyecto y abre una terminal en la carpeta que contiene `pyproject.toml`. Necesitas Python 3.11 o posterior, Node.js 22 y npm.
+1. Instala [Python 3.12](https://www.python.org/downloads/) y [Node.js 22 con npm](https://nodejs.org/en/download). No hace falta Git. En macOS se usa el navegador predeterminado; no hay un `.dmg` publicado.
+2. Descarga **Code → Download ZIP**, descomprime el archivo y abre Terminal o PowerShell en la carpeta que contiene `instalar.py`. Usa una carpeta donde puedas escribir.
+3. Ejecuta el comando correspondiente. La primera vez necesita internet para preparar `.venv` y compilar la interfaz. Al terminar, abre Radar.
 
-```bash
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -e .
-(cd frontend && npm ci && npm run build)
-radar-app
-```
+| Sistema | Instalar y abrir | Volver a abrir desde esa carpeta |
+| --- | --- | --- |
+| macOS o Linux | `python3 instalar.py` | `.venv/bin/radar-app` |
+| Windows (PowerShell) | `py -3.12 instalar.py` | `.\.venv\Scripts\radar-app.exe` |
 
-Las siguientes veces basta con ejecutar `.venv/bin/radar-app` desde la misma carpeta. Si prefieres usar el navegador, ejecuta `.venv/bin/radar-api` y abre [Radar local](http://127.0.0.1:8100/radar). Para añadir Indeed y LinkedIn desde el código, instala el extra `jobspy` indicado en [Operaciones](docs/operations.md#ingestion).
+Si se abre el navegador, deja la terminal abierta. Puedes entrar en [Radar local](http://127.0.0.1:8100/radar) y detener el servidor con `Ctrl+C`. Chromium solo es necesario para el lanzador opcional de escritorio de Linux. [Instalación manual](docs/operations.md#install) · [Añadir Indeed y LinkedIn en macOS o Linux](docs/operations.md#ingestion)
 
 ## Primeros pasos
 
@@ -58,7 +59,7 @@ Las siguientes veces basta con ejecutar `.venv/bin/radar-app` desde la misma car
 
 ## Actualizar ofertas
 
-Pulsa **↻** en la barra izquierda o ve a **Ajustes → Búsqueda → Actualización de ofertas**. Elige mercado y tipo de búsqueda.
+Pulsa **↻ Actualizar ofertas** a la izquierda, encima de Ajustes, o ve a **Ajustes → Actualizaciones**. Elige el mercado y el tipo de búsqueda y pulsa **Actualizar ahora**. No necesitas el agente.
 
 | Opción | Cuándo usarla |
 | --- | --- |
@@ -67,7 +68,13 @@ Pulsa **↻** en la barra izquierda o ve a **Ajustes → Búsqueda → Actualiza
 | Exhaustiva · todo Perú | Para ampliar la cobertura nacional. Puede tardar varias horas. |
 | Opciones avanzadas | Para explorar distritos de Lima y Callao, departamentos o trabajo remoto internacional. |
 
-Cerrar el cuadro de progreso no detiene la búsqueda. Mantén Radar abierto. Si algún portal falla, revisa **Búsquedas por portal**. Una muestra parcial no significa que no haya ofertas. El mapa muestra inicialmente los últimos siete días. La actualización automática es independiente de la manual y, por defecto, es semanal.
+Cerrar el cuadro de progreso no detiene la búsqueda. Mantén Radar abierto. Si algún portal falla, revisa **Búsquedas por portal**. Una muestra parcial no significa que no haya ofertas. El mapa muestra inicialmente los últimos siete días. La actualización manual no cambia la frecuencia automática.
+
+## Configurar Radar
+
+- **Ajustes → Actualizaciones:** elige entre 1 y 30 días o **Desactivada · solo manual** y pulsa **Guardar frecuencia**. El valor inicial es semanal. En Windows y macOS, deja Radar en ejecución; si la actualización vence mientras está cerrado, se comprueba al volver a abrir. En Linux puede encargarse el temporizador de usuario de systemd.
+- **Ajustes → Clientes MCP:** elige Claude Desktop, Cursor o Gemini CLI y copia la configuración o confirma la instalación. Para Claude Code copia el comando; para otros clientes usa la configuración manual. Reinicia el cliente y pídele ejecutar `health` de Radar. [Permisos y privacidad de MCP](docs/mcp.md).
+- **Ajustes → Datos:** crea un respaldo de la base antes de actualizar. Los archivos del CV y las claves se respaldan por separado.
 
 ## Privacidad
 

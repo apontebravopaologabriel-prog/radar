@@ -11,11 +11,12 @@ import AgentSettingsPanel from "./AgentSettingsPanel";
 import CustomCareerForm from "./CustomCareerForm";
 import McpConnect from "./McpConnect";
 import { SettingsRefresh } from "./RefreshPanel";
+import RefreshSchedule from "./RefreshSchedule";
 import CaptureAudit from "./CaptureAudit";
 import "./settings.css";
 
 const STOP_LABELS: Record<string, string> = { exhausted: "Páginas agotadas", repeated: "Página repetida", budget: "Al límite", stale: "Página antigua", restricted: "Restricción", failed: "Falló", empty: "Sin resultados", sparse: "Pocos resultados", unverified: "Fin no verificado" };
-const TABS = { perfil: "Mi CV", busqueda: "Búsqueda", ia: "IA", datos: "Datos" } as const;
+const TABS = { perfil: "Mi CV", busqueda: "Búsqueda", actualizaciones: "Actualizaciones", ia: "IA", mcp: "Clientes MCP", datos: "Datos" } as const;
 type SettingsTab = keyof typeof TABS;
 const WEIGHT_LABELS: Record<string, string> = {
   area: "Área", skills: "Competencias", seniority: "Nivel", education: "Formación", location: "Ubicación", preference: "Modalidad",
@@ -135,7 +136,7 @@ export default function SettingsView({ onError }: { onError: (error: unknown) =>
   useEffect(() => {
     const navigate = () => {
       const hash = window.location.hash.slice(1);
-      setTab(hash === "mercados" ? "busqueda" : hash === "agente" || hash === "conectar" ? "ia" :
+      setTab(hash === "mercados" ? "busqueda" : hash === "agente" ? "ia" : hash === "conectar" ? "mcp" :
         hash === "apariencia" ? "datos" : Object.hasOwn(TABS, hash) ? hash as SettingsTab : "perfil");
     };
     navigate();
@@ -158,7 +159,7 @@ export default function SettingsView({ onError }: { onError: (error: unknown) =>
         <a href="/radar?guia">Guía rápida →</a>
       </nav>
       <div className="set-content">
-        {(tab === "perfil" || tab === "busqueda") && !career && <p className="m-sub" role={loadError ? "alert" : "status"}>{loadError ? "No se pudo cargar la carrera." : "Cargando…"}</p>}
+        {(tab === "perfil" || tab === "busqueda" || tab === "actualizaciones") && !career && <p className="m-sub" role={loadError ? "alert" : "status"}>{loadError ? "No se pudo cargar la carrera." : "Cargando…"}</p>}
         {tab === "perfil" && career && <MyCvProfile career={career} />}
 
         {tab === "busqueda" && career && <>
@@ -175,10 +176,7 @@ export default function SettingsView({ onError }: { onError: (error: unknown) =>
             <button type="button" className="m-link" onClick={() => setShowCustom(!showCustom)}>{showCustom ? "Cancelar" : "Mi carrera no está en la lista"}</button>
             {showCustom && <CustomCareerForm onError={onError} onCreated={(next) => { updateCareer(next); setShowCustom(false); setNote("Carrera creada."); }} />}
           </section>
-          <section className="set-section">
-            <h2>Actualización de ofertas</h2>
-            <SettingsRefresh key={career.active} markets={career.tracks} initialMarket={career.active} />
-          </section>
+          <p className="m-sub"><a className="m-link" href="#actualizaciones">Actualizar ofertas o cambiar la frecuencia →</a></p>
           <details className="set-section set-advanced">
             <summary>Pesos del encaje · Avanzado</summary>
             {Object.entries(WEIGHT_LABELS).map(([key, label]) => <label className="m-slider" key={key}>
@@ -192,7 +190,15 @@ export default function SettingsView({ onError }: { onError: (error: unknown) =>
           {note && <p className="m-sub" role="status">{note}</p>}
         </>}
 
-        {tab === "ia" && <><AgentSettingsPanel onError={onError} /><McpConnect onError={onError} /></>}
+        {tab === "actualizaciones" && <>
+          <RefreshSchedule />
+          {career && <section className="set-section">
+            <h2>Actualización manual</h2>
+            <SettingsRefresh key={career.active} markets={career.tracks} initialMarket={career.active} />
+          </section>}
+        </>}
+        {tab === "ia" && <><AgentSettingsPanel onError={onError} /><a className="m-link" href="#mcp">Conectar un cliente MCP →</a></>}
+        {tab === "mcp" && <McpConnect onError={onError} />}
         {tab === "datos" && <DataSettings onError={onError} />}
       </div>
     </div>
