@@ -200,6 +200,8 @@ def _resolve_target_jobs(
     for job in rows:
         if job.get("user_application") or job.get("application_status") == "closed":
             continue
+        if job.get("apply_type") == "external_ats":
+            continue
         url = str(job.get("url") or "")
         host = (urlsplit(url).hostname or "").lower()
         detected = (

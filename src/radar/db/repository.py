@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from difflib import SequenceMatcher
 from typing import Any
 
-from radar.apply_runner import classify_apply_type
+from radar.apply_runner import VALID_APPLY_TYPES, classify_apply_type
 from radar.careers import CareerPack, active_pack, effective_weights, list_packs
 from radar.classify import classify, infer_seniority
 from radar.db.database import connection, database_path
@@ -186,9 +186,8 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                 inferred_mode = infer_work_mode(raw)
                 work_mode = inferred_mode if inferred_mode != "unknown" else (raw.work_mode or "unknown")
                 seniority = infer_seniority(raw)
-                clean_desc_for_requirements = clean_description(raw.description)
-                required_degree_min, _degree_quote = required_degree(clean_desc_for_requirements)
-                required_years_min, _years_quote = required_years(clean_desc_for_requirements)
+                required_degree_min, _degree_quote = required_degree(raw.description)
+                required_years_min, _years_quote = required_years(raw.description)
                 sector = infer_sector(raw)
                 hours_per_week, schedule_text = extract_schedule(raw)
                 from radar.analysis import compute_analysis_facts
@@ -284,7 +283,9 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                             application_status,
                             raw.application_checked_at,
                             application_source,
-                            classify_apply_type(raw.url),
+                            raw.raw_payload.get("apply_type")
+                            if isinstance(raw.raw_payload, dict) and raw.raw_payload.get("apply_type") in VALID_APPLY_TYPES
+                            else classify_apply_type(raw.url),
                             fp,
                             c_hash,
                             dup_parent,
@@ -398,8 +399,8 @@ def repair_data_quality() -> dict[str, int]:
         area_ids = {name: area_id for area_id, name in conn.execute("SELECT id, name FROM industrial_areas").fetchall()}
         skill_ids = {name: skill_id for skill_id, name in conn.execute("SELECT id, name FROM skills").fetchall()}
         current_areas: dict[str, set[tuple]] = {}
-        for job_id, area_id, primary, evidence in conn.execute("SELECT job_id, area_id, is_primary, evidence FROM job_areas").fetchall():
-            current_areas.setdefault(job_id, set()).add((area_id, bool(primary), evidence))
+        for job_id, area_id, primary, evidence, confidence in conn.execute("SELECT job_id, area_id, is_primary, evidence, confidence FROM job_areas").fetchall():
+            current_areas.setdefault(job_id, set()).add((area_id, bool(primary), evidence, confidence))
         current_skills: dict[str, set[tuple]] = {}
         for job_id, skill_id, requirement, evidence in conn.execute("SELECT job_id, skill_id, requirement_type, evidence FROM job_skills").fetchall():
             current_skills.setdefault(job_id, set()).add((skill_id, requirement, evidence))
@@ -433,9 +434,8 @@ def repair_data_quality() -> dict[str, int]:
             inferred_mode = infer_work_mode(raw)
             mode = inferred_mode if inferred_mode != "unknown" else (row[4] or "unknown")
             seniority = infer_seniority(raw)
-            clean_desc_for_requirements = clean_description(raw.description)
-            required_degree_min, _degree_quote = required_degree(clean_desc_for_requirements)
-            required_years_min, _years_quote = required_years(clean_desc_for_requirements)
+            required_degree_min, _degree_quote = required_degree(raw.description)
+            required_years_min, _years_quote = required_years(raw.description)
             inferred_sector = infer_sector(raw)
             sector = inferred_sector or row[10]
             hours_per_week, schedule_text = extract_schedule(raw)
@@ -455,6 +455,9 @@ def repair_data_quality() -> dict[str, int]:
                     text_salary.period,
                 )
                 salary_period = text_salary.period
+            elif row[9] == 'description' and raw.description:
+                # Do not revive an old bonus or ceiling rejected by the current parser.
+                salary_min = salary_max = salary_currency = salary_period = None
             else:
                 salary_min, salary_max, salary_currency = normalize_salary(
                     raw.salary_min, raw.salary_max, raw.salary_currency, raw.salary_period
@@ -481,7 +484,7 @@ def repair_data_quality() -> dict[str, int]:
                        relevance.tier, relevance.score, relevance.evidence, hours_per_week, schedule_text, seniority,
                        required_degree_min, required_years_min, facts_json)
             old_job = (row[4], row[5], row[6], row[7], row[8], row[9], row[10], row[13], row[14], row[15], row[16], row[11], row[12], row[17], row[18], row[19], row[20])
-            new_areas = {(area_ids[a.value], idx == 0, a.evidence)
+            new_areas = {(area_ids[a.value], idx == 0, a.evidence, a.confidence)
                          for idx, a in enumerate([classified.primary_area, *classified.secondary_areas]) if a.value in area_ids}
             new_skills = {(skill_ids[skill], evidence.requirement_type, evidence.evidence)
                           for skill, evidence in classified.skills if skill in skill_ids}

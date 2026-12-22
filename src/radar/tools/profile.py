@@ -317,7 +317,7 @@ def list_favorites(limit: int = 20, offset: int = 0, max_age_days: int | None = 
     limit, offset = min(max(limit, 1), 30), max(offset, 0)
     rows = list_favorite_jobs(limit=limit + 1, offset=offset, max_age_days=max_age_days, preferred=preferred)
     fields = ("id", "title", "company", "location", "work_mode", "published_at", "url",
-              "application_status", "application_checked_at", "user_application", "schedule_text", "hours_per_week",
+              "application_status", "application_checked_at", "user_application", "apply_type", "schedule_text", "hours_per_week",
               "salary_min", "salary_max", "salary_currency", "salary_period")
     return {
         "jobs": [{key: row[key] for key in fields} for row in rows[:limit]],

@@ -267,6 +267,42 @@ _DESC_LOCATION_CLAUSE = re.compile(
     r"(?:lugar\s+de\s+trabajo|sede(?:\s+de\s+trabajo)?|ubicaci[oó]n|distrito|provincia|planta\s+en|almac[eé]n\s+en|oficinas?\s+en|laborar\s+en)\s*[:\-*]?\s*([^\n.;]{3,55})",
     re.IGNORECASE,
 )
+_PROVINCE_DESC_CLAUSE = re.compile(
+    r"(?:lugar\s+de\s+trabajo\s*[:\-*]?|sedes?(?:\s+de\s+trabajo)?\s*[:\-]|ubicaci[oó]n(?:\s+del\s+puesto)?\s*[:\-]|campamento(?:\s+minero)?(?:\s+en)?|unidad\s+minera\s+(?:en|ubicada\s+en)|proyecto\s+en|operaci[oó]n(?:\s+ubicada)?\s+en|residir\s+en\s*[:\-]?|disponibilidad\s+para\s+laborar\s+en|r[eé]gimen\s+\d{1,2}\s*[x×]\s*\d{1,2}\s+(?:en|para))\s*([^\n.;]{3,75})",
+    re.IGNORECASE,
+)
+# Exclude Lima streets/landmarks, beverage "pisco", and ambiguous free-text words when overriding Lima HQ postings.
+_NON_PLACE_PREFIX = re.compile(
+    r"\b(?:av|avenida|jr|jiron|calle|prol|prolongacion|psje|pasaje|urb|urbanizacion|parque|ovalo|wong|vivanda|hiraoka|casino|universidad|banco|cerveceria|radio)\s+(?:de\s+)?[a-z0-9]+"
+)
+_FALSE_PROVINCE_TERMS = re.compile(
+    r"\b(?:plaza\s+san\s+martin|san\s+martin\s+de\s+porres|vinos?\s+y\s+piscos?|pisco\s+sour|bodega\s+de\s+pisco|licores\s+y\s+piscos?|castilla|imperial)\b"
+)
+_LIMA_BASE_HINT = re.compile(r"\b(?:lima|cajamarquilla|sede\s+corporativa|oficina\s+central|modalidad\s+remot[ao]|remoto|remota|viaj)\b")
+
+
+def _non_lima_place(text: str | None, *, context: str | None = None) -> LocationPoint | None:
+    """Resolve an unambiguous non-Lima-Metro city/department from a title or worksite clause."""
+    norm = normalize_text(text)
+    if not norm:
+        return None
+    if context and _LIMA_BASE_HINT.search(normalize_text(context)):
+        return None
+    cleaned = _FALSE_PROVINCE_TERMS.sub(" ", norm)
+    cleaned = _NON_PLACE_PREFIX.sub(" ", cleaned)
+    if _LIMA_BASE_HINT.search(cleaned) or _DISTRICT_INDEX.search(cleaned):
+        return None
+    dep = _DEPARTMENT_INDEX.search(cleaned)
+    if dep is not None:
+        return _resolve_in_department(cleaned, dep.label) or dep
+    if re.search(r"\bchilca\b", cleaned) and re.search(r"\bcanete\b", cleaned):
+        return _resolve("chilca, canete")
+    return _CITY_INDEX.search(cleaned)
+
+
+def _has_lima_in_title(title: str | None) -> bool:
+    norm = normalize_text(title)
+    return bool(norm and (re.search(r"\blima\b", norm) or _DISTRICT_INDEX.search(norm)))
 
 
 def mentioned_district_spans(text: str) -> list[tuple[int, int, str]]:
@@ -413,7 +449,20 @@ def infer_job_location(
             if refined is not None:
                 return refined
         return base
-    if base is not None and (base.precision == "district" or base.label != "Lima"):
+    if base is not None and base.precision != "district" and base.label != "Lima":
+        return base
+    # Corporate accounts often post provincial worksites under their Lima HQ district ("San Isidro", "Lima").
+    if base is not None and (base.precision == "district" or base.label == "Lima"):
+        from_title_prov = _non_lima_place(title)
+        if from_title_prov is not None:
+            return from_title_prov
+        if description and not _has_lima_in_title(title):
+            for match in _PROVINCE_DESC_CLAUSE.finditer(description):
+                window = description[max(0, match.start() - 32):match.end()]
+                from_desc_prov = _non_lima_place(match.group(1), context=window)
+                if from_desc_prov is not None:
+                    return from_desc_prov
+    if base is not None and base.precision == "district":
         return base
     if title:
         from_title = infer_location(title)

@@ -5,6 +5,20 @@ All paths assume the repository root directory. Data lives in `~/.local/share/ra
 
 ## Install
 
+Use Python 3.11+ and Node 22 with npm. The commands below include development tools. For a user-only install, `python -m pip install -e .` is sufficient. The environment file is optional.
+
+On Windows, after extracting the source ZIP, run in PowerShell at the repository root:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[desktop,jobspy]"
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run build
+.\.venv\Scripts\radar-app.exe
+```
+
+On Linux or macOS:
+
 ```bash
 cp .env.example .env
 python3 -m venv .venv && . .venv/bin/activate
@@ -70,7 +84,7 @@ ingest-radar --source computrabajo --query "practicante de procesos" --location 
 .venv/bin/radar refresh --mode districts
 ```
 
-- `radar refresh --mode` (and Settings → Search → Tipo de captura) supports `regular` (market + 8 rotating Lima/Callao districts + rotating national queries), `incremental` (2-day window, smaller per-step budget), `districts` (all 50 Lima/Callao districts on Computrabajo, rotating families), and `deep` (all 50 districts and all pack national queries). Scheduled runs always use `regular`. Interrupted runs store a 24-hour checkpoint in `app_settings` and resume at search boundaries when repeated with the same mode and scope.
+- `radar refresh --mode` (and ↻ or Settings → Search → Tipo de actualización) supports `regular` (market + 8 rotating Lima/Callao districts + rotating national queries), `incremental` (2-day window, smaller per-step budget), `districts` (all 50 Lima/Callao districts on Computrabajo, rotating families), `regions` (departments), `global` (international remote) and `deep` (all 50 districts and all pack national queries). Scheduled runs always use `regular`. Interrupted runs store a 24-hour checkpoint in `app_settings` and resume at search boundaries when repeated with the same mode and scope.
 - Card discovery runs before detail downloads for Computrabajo, Empleos Perú and LinkedIn: cards outside the freshness window are discarded before fetching details, and unchanged cards checked within 3 days reuse stored details instead of re-downloading. HTTP 403/429 responses are recorded explicitly (`restricted`) without masking them as empty results.
 
 - Computrabajo reads public result cards and detail pages over native HTTP by default. The optional legacy
@@ -251,7 +265,7 @@ nohup .venv/bin/radar-api >>~/.local/state/radar/api.log 2>&1 &
 
 ## Saving application status and hiding offers
 
-The offer tray has a local title and company search. The map's «Formación admitida» filter reads saved descriptions at query time, so existing offers use the current parser without a backfill. The strict shortlist is still available through the favorites API or MCP with `preferred=true`; it checks the chosen reference-market conditions and required education. The tray shows all saved favorites. Configure ranking from Settings → Search, choose the reference market and save. Fields are neutral until configured. Weekday and Saturday closing times are separate optional limits in the non-rotating schedule. Empty times impose no cut-off. AI and application tracking are optional and do not block setup. Reset conditions with «Sin condiciones» and save; role, area, location, level and modality fields remain independent.
+The offer tray has a local title and company search. The map's «Formación requerida o aceptada» filter reads saved descriptions at query time, so existing offers use the current parser without a backfill. The strict shortlist is still available through the favorites API or MCP with `preferred=true`; it checks the chosen reference-market conditions and required education. The tray shows all saved favorites. Configure ranking from Settings → Search, choose the reference market and save. Fields are neutral until configured. Weekday and Saturday closing times are separate optional limits in the non-rotating schedule. Empty times impose no cut-off. AI and application tracking are optional and do not block setup. Reset conditions with «Sin condiciones» and save; role, area, location, level and modality fields remain independent.
 
 Use the star for offers of interest that are not yet submitted. In **Mi búsqueda → Pegar enlace**, paste a public job URL to save it as a favorite or record an application you already sent. If the portal does not provide a title, add it manually. Recording a submission through import preserves any existing application progress and never applies on your behalf. The chat agent is not required.
 
@@ -322,9 +336,7 @@ Manual logical backup: `sqlite3 ~/.local/share/radar/radar.db ".backup '/path/ra
 ## First-run CV setup
 
 Setup accepts local text PDF/DOCX drafts and requires review/confirmation before updating factual history.
-Reopen import from Settings → Mi CV. First confirmed setup starts capture; profile updates and
-draft saves do not. Imported originals are kept in `cv_imports/`; include them with the factual CV in
-backups. See [cv.md](cv.md).
+Reopen import from Settings → Mi CV. Saving a CV never starts a search. The welcome screen saves the selected reference market independently of the profile. «Comenzar a buscar ofertas» starts one normal manual refresh for that market. «Explorar sin buscar ahora» skips that request; scheduled updates are independent. Use `/radar?inicio` to reopen setup, or Settings → Guía rápida (`/radar?guia`) to replay just the tour. WebView2 stores its browser profile under the state folder; do not share it. Imported originals are kept in `cv_imports/`; include them with the factual CV in backups. See [cv.md](cv.md).
 
 ## Default portal coverage
 

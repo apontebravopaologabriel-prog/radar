@@ -58,8 +58,8 @@ Custom packs created from the UI are limited to 20 areas, 60 skills and 12 keywo
 
 ## How the engines use a pack
 
-- **Areas:** `classify.py` scores each area (title match 3, strong description mention 0.8 up to 3, weak term
-  0.25). Under 1.5 the offer is `Otras`. See [database.md](database.md#classification).
+- **Areas:** `classify.py` counts the longest title anchor once and caps duty keywords at 2.4. Explicit occupation anchors and independent action/object witnesses add weight. Requirements supply skills, not area points. With insufficient evidence, retain `Otras` rather than guessing.
+- Industrial adapts the [14 IISE ISEBoK areas](https://iise.org/Details.aspx?id=43631). Production planning belongs to operations, plant execution to manufacturing, business analytics to information engineering, and complex system architecture/integration to system design. A degree in systems alone is not a role. Systems/Software uses a separate occupational taxonomy, not the ISEBoK.
 - **Relevance:** `taxonomy.py` maps the primary area to `core`, `adjacent` or `out_of_focus`.
 - **Skills:** alias matching in title and description, with evidence kept per offer.
 - **Score:** `scoring.py` combines the six weighted dimensions and shows the breakdown. Users can
@@ -72,7 +72,7 @@ Custom packs created from the UI are limited to 20 areas, 60 skills and 12 keywo
 Packs may provide `area_evidence_rules`, keyed by an existing area. Each rule accepts `title_any`
 (qualifying title phrases), `title_none` (local title conflicts), and `duty_groups`: each group has
 nonempty `actions` and `objects` arrays. A qualifying title or an action followed by a domain object
-within 160 characters in a duty clause is required before that area can be assigned. Action stems
+within 100 characters in a duty clause is required unless `allow_keywords` permits fallback (still respecting `title_none`). `domain_qualifiers` lists excluded phrases allowed as industry qualifiers only for explicit role matches. Action stems
 are explicit pack data. A group's optional `gap_excludes` phrases reject an action/object association
 when the intervening text indicates tool use or an unrelated standard. Contextual evidence can satisfy
 the minimum area threshold; unrelated tools

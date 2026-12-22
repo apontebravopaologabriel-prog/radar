@@ -1,36 +1,40 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { api, type Career } from "../../lib/desktop-api";
-import { setupApi } from "../../lib/setup-api";
+import { useState } from "react";
+import { api } from "../../lib/desktop-api";
+import type { Market } from "../../lib/markets-api";
 import CvImportPanel from "../CvImportPanel";
-import RefreshPanel from "./RefreshPanel";
+import MarketControls from "../MarketControls";
 
-export default function Onboarding({ onDone, onError, onPause }: { onDone: () => void; onError: (e: unknown) => void; onPause?: () => void }) {
-  const [career, setCareer] = useState<Career | null>(null);
-  const [market, setMarket] = useState("");
-  const [name, setName] = useState("");
+export default function Onboarding({ markets, initial, onReady }: {
+  markets: Market[]; initial: string; onReady: (id: string, search: boolean) => void;
+}) {
+  const [market, setMarket] = useState(initial);
   const [saved, setSaved] = useState(false);
-  const [firstRun, setFirstRun] = useState(false);
-  useEffect(() => {
-    let active = true;
-    Promise.all([api.career(), setupApi.state(), api.me()]).then(([c, state, me]) => {
-      if (!active) return;
-      setCareer(c); setMarket(state.draft?.career_id ?? c.active); setName(me.name); setFirstRun(!state.completed);
-    }).catch(onError);
-    return () => { active = false; };
-  }, [onError]);
-  if (!career) return <p className="m-empty">Cargando…</p>;
-  if (saved) return <div className="m-stack">
-    <header className="m-head"><span className="m-eyebrow">[LISTO]</span><h1>Tu CV está guardado</h1><p>Puedes actualizarlo cuando quieras en Mi CV.</p></header>
-    {firstRun && <RefreshPanel places={["Lima"]} autoStart onError={onError} />}
-    <button className="m-primary" onClick={onDone}>Ver mis oportunidades de hoy</button>
-  </div>;
-  return <div className="m-stack mycv-profile">
-    <header className="m-head"><span className="m-eyebrow">[INICIO]</span><h1>¿Qué oportunidades buscas?</h1><p>Explora por distrito o añade tu CV para ver qué requisitos cumples. El análisis se hace en tu equipo.</p></header>
-    {onPause && <button type="button" onClick={onPause}>Explorar sin CV</button>}
-    <section className="m-card"><label>Mercado · Lima/Callao<select value={market} onChange={(event) => setMarket(event.target.value)}>{career.tracks.map((track) => <option key={track.id} value={track.id}>{track.name}</option>)}</select></label></section>
-    <CvImportPanel key={market} careerId={market} initialName={name} allowManual onSaved={() => { try { localStorage.setItem("radar.market", market); } catch { /* Optional. */ } setSaved(true); }} />
-    {onPause && <button type="button" onClick={onPause}>Continuar después</button>}
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function enter(search: boolean) {
+    setBusy(true);
+    try {
+      if (!saved) await api.setCareer(market);
+      onReady(market, search);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "No se pudo guardar el mercado.");
+      setBusy(false);
+    }
+  }
+  return <div className="m-stack">
+    <header className="m-head">
+      <h1>{saved ? "Tu CV está guardado" : "¿Qué oportunidades buscas?"}</h1>
+      <p>Explora ofertas, compara requisitos y organiza tus postulaciones. No necesitas una cuenta ni una clave de IA.</p>
+    </header>
+    {!saved && <MarketControls markets={markets} marketId={market} onMarket={setMarket} />}
+    <p className="m-sub">Radar consulta portales públicos para tu mercado. La actualización automática puede ejecutarse mientras esté abierto. Tus datos se guardan en este equipo.</p>
+    {error && <p role="alert">{error}</p>}
+    <button type="button" className="m-primary" disabled={busy} onClick={() => void enter(true)}>Comenzar a buscar ofertas</button>
+    {!saved && <details className="mycv-profile"><summary>Importar mi CV o completarlo a mano (opcional)</summary>
+      <CvImportPanel key={market} careerId={market} allowManual onSaved={() => setSaved(true)} />
+    </details>}
+    <button className="m-link" disabled={busy} onClick={() => void enter(false)}>Explorar sin buscar ahora</button>
   </div>;
 }

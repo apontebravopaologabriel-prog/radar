@@ -234,7 +234,7 @@ class JobSpySource:
             if detail.get("description"):
                 job.description = detail["description"]
                 job.detail_fetched = True
-            for key in ("job_level", "job_function", "work_from_home_type"):
+            for key in ("job_level", "job_function", "work_from_home_type", "apply_type"):
                 if detail.get(key):
                     job.raw_payload[key] = detail[key]
             if detail.get("employment_type"):
@@ -242,6 +242,14 @@ class JobSpySource:
             mode = _work_mode(detail.get("work_from_home_type"), job.work_mode)
             job.work_mode = mode
         return jobs
+
+    @staticmethod
+    def _linkedin_apply_type(html_text: str) -> str | None:
+        if "apply-link-onsite" in html_text:
+            return "easy_apply"
+        if "apply-link-offsite" in html_text:
+            return "external_ats"
+        return None
 
     @staticmethod
     def _fetch_linkedin_detail(job_id: str) -> dict[str, Any]:
@@ -271,6 +279,7 @@ class JobSpySource:
             "job_level": criteria.get("Seniority level", "").lower() or None,
             "job_function": criteria.get("Job function") or None,
             "work_from_home_type": criteria.get("Workplace type") or None,
+            "apply_type": JobSpySource._linkedin_apply_type(response.text),
         }
 
     def _row_to_job(self, row: dict[str, Any]) -> RawJob:

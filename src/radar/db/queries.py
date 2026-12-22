@@ -49,6 +49,7 @@ def list_jobs(
     include_inactive: bool = False,
     strict_salary_period: bool = False,
     market_sample: bool = False,
+    include_secondary: bool = False,
 ) -> list[dict[str, Any]]:
     from radar.query_context import CURRENT_QUERY
 
@@ -158,8 +159,30 @@ def list_jobs(
         else:
             clauses.append("j.seniority = %s")
             params.append(seniority)
-    if area:
-        clauses.append(f"{area_column} = %s")
+    if area in {'@focus', '@other'}:
+        from radar.careers import active_pack, load_pack
+
+        pack = load_pack(market_id) if market_id else active_pack()
+        catalog = pack.core_areas | pack.adjacent_areas
+        focus = catalog.intersection((get_profile() or {}).get('target_roles', []))
+        selected = focus if area == '@focus' else catalog - focus
+        if selected:
+            params.append(json.dumps(sorted(selected)))
+            if area == '@focus' and include_secondary and market_id:
+                clauses.append("EXISTS (SELECT 1 FROM json_each(m.areas) a WHERE json_extract(a.value,'$.name') IN (SELECT value FROM json_each(%s)))")
+            elif area == '@focus' and include_secondary:
+                clauses.append('EXISTS (SELECT 1 FROM job_areas a JOIN industrial_areas i ON i.id=a.area_id WHERE a.job_id=j.id AND i.name IN (SELECT value FROM json_each(%s)))')
+            else:
+                clauses.append(f'{area_column} IN (SELECT value FROM json_each(%s))')
+        elif area == '@other':
+            clauses.append('0=1')
+    elif area and area != '@all':
+        if include_secondary and market_id:
+            clauses.append("EXISTS (SELECT 1 FROM json_each(m.areas) a WHERE json_extract(a.value,'$.name')=%s)")
+        elif include_secondary:
+            clauses.append('EXISTS (SELECT 1 FROM job_areas a JOIN industrial_areas i ON i.id=a.area_id WHERE a.job_id=j.id AND i.name=%s)')
+        else:
+            clauses.append(f"{area_column} = %s")
         params.append(area)
     if search:
         clauses.append("(j.title LIKE %s OR c.name LIKE %s OR j.description_clean LIKE %s OR j.location LIKE %s)")
@@ -237,7 +260,7 @@ def list_jobs(
         j.hours_per_week, j.schedule_text, j.application_status, j.application_checked_at,
         COALESCE(jus.status, 'visible') AS user_status, jus.reason AS user_reason,
         EXISTS (SELECT 1 FROM job_user_favorites juf WHERE juf.job_id=j.id) AS is_favorite,
-        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period, j.country, j.employment_type, j.analysis_facts
+        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period, j.country, j.apply_type, j.employment_type, j.analysis_facts
         FROM jobs j {market_join} LEFT JOIN companies c ON c.id=j.company_id
         LEFT JOIN job_user_status jus ON jus.job_id=j.id
         WHERE {" AND ".join(clauses)} ORDER BY j.published_at DESC NULLS LAST, j.detected_at DESC{limit_clause}"""
@@ -395,7 +418,7 @@ def list_hidden_jobs() -> list[dict[str, Any]]:
         j.hours_per_week, j.schedule_text, j.application_status, j.application_checked_at,
         jus.status AS user_status, jus.reason AS user_reason,
         EXISTS (SELECT 1 FROM job_user_favorites f WHERE f.job_id=j.id) AS is_favorite,
-        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period, j.country
+        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period, j.country, j.apply_type
         FROM jobs j
         LEFT JOIN companies c ON c.id=j.company_id
         LEFT JOIN job_areas ja ON ja.job_id=j.id AND ja.is_primary=1
@@ -432,7 +455,7 @@ _USER_LIST_SQL = """SELECT j.id, j.title, c.name AS company, j.location, j.senio
         j.hours_per_week, j.schedule_text, j.application_status, j.application_checked_at,
         COALESCE(jus.status, 'visible') AS user_status, jus.reason AS user_reason,
         EXISTS (SELECT 1 FROM job_user_favorites f WHERE f.job_id=j.id) AS is_favorite,
-        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period, j.country{extra}
+        (SELECT a.status FROM applications a WHERE a.job_id=j.id) AS user_application, j.salary_period, j.country, j.apply_type{extra}
         FROM jobs j
         {join}
         LEFT JOIN companies c ON c.id=j.company_id
@@ -935,6 +958,7 @@ def _row_to_dict(row: tuple[Any, ...]) -> dict[str, Any]:
         "user_application",
         "salary_period",
         "country",
+        "apply_type",
     )
     result = dict(zip(keys, row, strict=True))
     result["id"] = str(result["id"])

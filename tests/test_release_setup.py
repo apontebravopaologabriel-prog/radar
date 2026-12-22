@@ -108,6 +108,15 @@ def test_native_source_does_not_require_node(monkeypatch):
     assert ComputrabajoSource().search('analista', 'Lima') == []
 
 
+def test_desktop_remembers_first_run_in_its_own_state_directory(monkeypatch, tmp_path):
+    from radar import app
+
+    renderer = Mock()
+    monkeypatch.setitem(sys.modules, 'webview', renderer)
+    assert app.open_window('http://127.0.0.1:8100/radar')
+    renderer.start.assert_called_once_with(private_mode=False, storage_path=str(tmp_path / 'state' / 'webview'))
+
+
 def test_renderer_failure_opens_browser(monkeypatch):
     from radar import app
 

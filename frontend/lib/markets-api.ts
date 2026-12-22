@@ -1,6 +1,6 @@
 import { API_URL } from "./http";
 
-export type Market = { id: string; name: string; areas: { core: string[]; adjacent: string[] } };
+export type Market = { id: string; name: string; skills?: string[]; focus_areas?: string[]; areas: { core: string[]; adjacent: string[] } };
 export type Priorities = {
   min_salary?: number; max_km?: number; regime?: "any" | "general" | "avoid_mype";
   weekday_end?: string; saturday_end?: string;
@@ -18,7 +18,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   return response.json() as Promise<T>;
 }
-export const fetchMarkets = (signal?: AbortSignal) => request<{ markets: Market[] }>("/markets", { signal });
+export const fetchMarkets = (signal?: AbortSignal) => request<{ markets: Market[]; active: string; has_offers: boolean }>("/markets", { signal });
 export const fetchSearchProfile = (market: string, signal?: AbortSignal) => request<SearchProfile>(`/markets/${encodeURIComponent(market)}/profile`, { signal });
 export const saveSearchProfile = (market: string, preferences: SearchPreferences) => request<SearchProfile>(`/markets/${encodeURIComponent(market)}/profile`, {
   method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(preferences),

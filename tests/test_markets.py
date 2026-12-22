@@ -112,6 +112,22 @@ def test_saved_search_filters_and_skill_counts_share_the_same_market_scope():
     assert not list_jobs(market_id="industrial_engineering", profile_mode="saved")
 
 
+def test_first_market_is_saved_without_a_cv_and_distinguishes_an_empty_database():
+    from fastapi.testclient import TestClient
+
+    from radar.api import app
+
+    with TestClient(app) as client:
+        market = 'sistemas_software'
+        assert client.put('/api/career', json={'career_id': market}).status_code == 200
+        data = client.get('/api/markets').json()
+        assert data['active'] == market and not data['has_offers']
+        assert not client.get('/api/me/setup').json()['completed']
+        assert 'Python' in next(m['skills'] for m in data['markets'] if m['id'] == market)
+        ingest_jobs([RawJob('test', 'Desarrollador Python', 'Example', 'https://example.test/dev')])
+        assert client.get('/api/markets').json()['has_offers']
+
+
 def test_market_http_endpoints_validate_context_and_apply_saved_preferences():
     from fastapi.testclient import TestClient
 

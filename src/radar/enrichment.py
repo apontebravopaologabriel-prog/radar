@@ -13,13 +13,15 @@ def infer_work_mode(job: RawJob) -> str:
         f"{job.title} {job.location or ''} {job.description or ''} "
         f"{payload.get('work_from_home_type', '')}"
     )
+    text = re.sub(r'\b(?:soporte|monitoreo|acceso|escritorio|control|asistencia) remot[oa]\b', ' ', text)
+    text = re.sub(r'\b(?:no (?:es|ofrecemos|hay|aplica)|sin opcion de) (?:trabajo )?(?:remoto|hibrido|home office)\b', ' ', text)
     if any(
         phrase in text
         for phrase in (
             "hibrido",
             "hibrida",
             "hybrid",
-            "mixto",
+            "trabajo mixto", "modalidad mixta", "modalidad: mixta",
             "home office algunos dias",
             "dias remoto",
             "remoto y presencial",
@@ -74,6 +76,7 @@ def infer_sector(job: RawJob) -> str | None:
     # "Ingeniería industrial" often describes the candidate, not the employer's
     # sector. Remove that education phrase before classifying the market sector.
     text = re.sub(r"\b(?:ingenieria|ingeniero|ing)\s+industrial\b", " ", text)
+    text = re.sub(r'\bseguros? (?:de ley|de vida|de los (?:empleados|trabajadores)|complementarios?)\b', ' ', text)
     for sector, phrases in SECTOR_RULES:
         if any(phrase in text for phrase in phrases):
             return sector

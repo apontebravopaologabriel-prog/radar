@@ -72,7 +72,7 @@ export default function ApplicationsView({ items, today, onContextChange, proces
     </div>
     {recent.length > 0 && <input className="applications-search" type="search" aria-label="Buscar postulaciones" placeholder="Buscar puesto o empresa…" value={query} onChange={(event) => setQuery(event.target.value)} />}
     {error && <p className="applications-message" role="alert">{error}</p>}
-    {items && !filtered.length && <p className="applications-message">{query.trim() ? "Sin coincidencias." : onlyWaiting ? "No hay postulaciones sin respuesta de más de 14 días." : "No hay postulaciones recientes."}</p>}
+    {items && !filtered.length && <p className="applications-message">{query.trim() ? "Sin coincidencias." : onlyWaiting ? "No hay postulaciones sin respuesta de más de 14 días." : "Cuando envíes una solicitud, usa ✓ Postulé en la oferta para registrarla aquí."}</p>}
     <div className="applications-workspace">
       <ul className="applications-list">{visible.map((item) => <li key={item.id}>
         <button type="button" className="applications-row" aria-pressed={selected === item.id} onClick={() => setSelected(selected === item.id ? null : item.id)}>

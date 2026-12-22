@@ -50,11 +50,10 @@ def test_required_years_accepts_truncated_experiencia_spelling():
     assert months == 24 and quote
 
 
-def test_ingestion_extracts_requirements_from_clean_text(monkeypatch):
+def test_ingestion_preserves_section_boundaries_for_requirements(monkeypatch):
     from radar.db import repository
     from radar.db.database import connection
     from radar.db.repository import ingest_jobs
-    from radar.normalize import clean_description
 
     seen = []
     original = repository.required_degree
@@ -67,7 +66,7 @@ def test_ingestion_extracts_requirements_from_clean_text(monkeypatch):
     job = RawJob("x", "Analista de Procesos", "ACME", "https://example.com/clean-1",
                  description="<p>Requisitos: Bachiller en Ingeniería Industrial.</p>")
     ingest_jobs([job])
-    assert seen and seen[0] == clean_description(job.description)
+    assert seen and seen[0] == job.description
     with connection() as conn:
         row = conn.execute("SELECT required_degree_min FROM jobs WHERE title=%s", (job.title,)).fetchone()
     assert row[0] == 2
@@ -80,8 +79,7 @@ def test_ingestion_extracts_requirements_from_clean_text(monkeypatch):
     ("Requisito: contar con maestría en Ingeniería de Sistemas.", 3),
     ("Se requiere MBA o maestría en Administración.", 3),
     ("Grado de Maestro en Educación.", 3),
-    ("Doctorado en Investigación deseable.", 3),
-    ("Se valorará contar con maestría en Data Science.", 3),
+
 ])
 def test_required_degree_accepts_search_verbs_and_postgraduate_levels(text, expected):
     level, quote = required_degree(text)
@@ -100,6 +98,13 @@ def test_required_degree_keeps_requirement_before_benefits_in_same_clause():
     text = "Requisitos: Bachiller en Ingeniería Industrial. Beneficios: descuentos en maestrías y cursos."
     level, _ = required_degree(text)
     assert level == 2
+
+
+def test_desirable_qualifications_are_not_mandatory_minima():
+    assert required_degree('Doctorado en Investigación deseable.') == (None, '')
+    assert required_degree('Se valorará contar con maestría en Data Science.') == (None, '')
+    assert required_years('Experiencia deseable: 2 años en compras.') == (None, '')
+    assert required_years('Experiencia general mínima de 5 años. Experiencia específica de 2 años.')[0] == 60
 
 
 def test_required_degree_prefers_mandatory_over_preferred():

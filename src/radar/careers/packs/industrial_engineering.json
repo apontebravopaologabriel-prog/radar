@@ -19,7 +19,8 @@
    "Ergonomía y factores humanos",
    "Seguridad y riesgos",
    "Diseño y manufactura",
-   "Diseño de producto y desarrollo"
+   "Diseño de producto y desarrollo",
+   "Diseño e ingeniería de sistemas"
   ],
   "out_of_focus": [
    "Otras",
@@ -40,6 +41,7 @@
   "Información, analítica y sistemas": "informacion-analitica-sistemas",
   "Diseño y manufactura": "diseno-manufactura",
   "Diseño de producto y desarrollo": "diseno-producto-desarrollo",
+  "Diseño e ingeniería de sistemas": "diseno-ingenieria-sistemas",
   "Otras": "otras",
   "Ventas / Comercial": "ventas-comercial"
  },
@@ -100,7 +102,9 @@
    "project controller",
    "controller de proyectos",
    "analista de control de gestion",
-   "evaluacion economica"
+   "evaluacion economica", "ejecucion presupuestal", "desviaciones presupuestales",
+   "control presupuestario", "control presupuestal", "presupuestos", "analisis de costos",
+   "cost analyst", "cost control", "budget analyst", "financial controller"
   ],
   "Facilities, energía y mantenimiento": [
    "facilities",
@@ -183,16 +187,20 @@
    "supervisor de operaciones",
    "gestion de procesos",
    "analista de procesos",
+   "planeamiento de la produccion", "planeamiento y control de la produccion",
    "planeamiento operativo",
    "automatizacion",
    "automatizacion de procesos",
    "analista de planeamiento",
    "asistente de planeamiento",
    "planeamiento",
-   "planificacion operativa"
+   "planificacion operativa", "pcp", "plan maestro de produccion", "planificacion de la produccion",
+   "planeamiento de produccion", "planeamiento y control de produccion", "production planning",
+   "operations analyst", "process analyst", "productividad operativa"
   ],
   "Supply Chain, logística y compras": [
    "supply chain",
+   "programacion de rutas", "planificacion de rutas", "seguimiento de envios", "demand planner", "procurement analyst",
    "cadena de suministro",
    "logistica",
    "logistics",
@@ -311,13 +319,10 @@
    "jefe de planta",
    "plant manager",
    "supervisor de produccion",
-   "planeamiento de la produccion",
    "ingeniero de planta",
    "metalmecanico",
    "ensamble",
    "maquinista",
-   "planeamiento y control de la produccion",
-   "pcp",
    "operador de maquinas",
    "maquinas industriales",
    "operador de planta",
@@ -334,13 +339,60 @@
    "desarrollo de producto",
    "qfd",
    "ingeniero de producto",
-   "desarrollo de nuevos productos",
+   "desarrollo de nuevos productos", "desarrollo de prenda", "desarrollo de prendas",
    "diseno industrial",
    "disenador industrial",
    "investigacion y desarrollo",
    "r&d",
    "i+d"
+  ],
+  "Diseño e ingeniería de sistemas": [
+   "ingenieria de sistemas complejos", "ingenieria de sistemas industriales", "sistemas sociotecnicos",
+   "model based systems engineering", "model-based systems engineering", "mbse", "sysml",
+   "systems integration and verification", "arquitectura de sistemas industriales"
   ]
+ },
+ "area_evidence_rules": {
+  "Diseño e ingeniería de sistemas": {
+   "title_any": ["mbse", "ingenieria de sistemas complejos", "ingenieria de sistemas industriales", "sistemas sociotecnicos", "model-based systems engineering", "systems integration and verification"],
+   "duty_groups": [{"actions": ["disen", "integra", "valid", "model", "verific", "design", "integrat", "verify"], "objects": ["sistemas sociotecnicos", "sistemas industriales complejos", "sistemas multidisciplinarios", "arquitectura de sistemas industriales", "interfaces entre subsistemas", "arquitectura de sistemas complejos", "sysml", "mbse", "system of systems", "system requirements and interfaces"]}]
+  },
+  "Ingeniería económica y control": {
+   "allow_keywords": true,
+   "title_any": ["analista de costos", "control de costos", "analista de control financiero", "control de gestion financiera", "costos y presupuestos", "gestion financiera", "control de gestion", "presupuestal", "presupuestos", "cost analyst", "cost control", "budget analyst", "financial controller"],
+   "duty_groups": [{"actions": ["control", "gestion", "presupuest", "elabor", "monitore", "analiz", "evalu", "proyect", "administr", "seguimiento"], "objects": ["presupuesto", "presupuestos", "ejecucion presupuestal", "desviaciones presupuestales", "capex", "opex", "costos operativos", "costos de produccion", "control presupuestal", "rentabilidad de proyectos"]}]
+  },
+  "Operaciones y productividad": {
+   "allow_keywords": true,
+   "title_any": ["analista de procesos", "gestion de procesos", "gerente de operaciones", "jefe de operaciones", "operations manager", "mejora continua", "excelencia operacional", "pcp", "planeamiento de produccion", "planeamiento de la produccion", "planeamiento y control de produccion", "planeamiento y control de la produccion", "planificacion de la produccion", "production planning", "process analyst"],
+   "title_none": ["riesgo crediticio", "retail risk", "software solutions development", "pruebas de software", "data projects"],
+   "duty_groups": [{"actions": ["mejor", "optimiza", "model", "levanta", "redisen", "estandariz", "document", "program", "elabor", "planific", "gestion", "supervis"], "objects": ["procesos operativos", "procesos de negocio", "operaciones diarias", "productividad", "plan maestro de produccion", "capacidad de planta", "flujos de trabajo", "operaciones de planta", "operational efficiency"]}]
+  },
+  "Supply Chain, logística y compras": {
+   "allow_keywords": true,
+   "title_any": ["analista de compras", "analista de logistica", "analista de abastecimiento", "jefe de logistica", "jefe de compras", "jefe de abastecimiento", "gerente de logistica", "gerente de supply chain", "analista de inventarios", "operaciones logisticas", "procurement analyst", "supply chain analyst", "planeamiento de demanda", "planeamiento de la demanda", "demand planner", "planificador de demanda", "s&op"],
+   "duty_groups": [{"actions": ["gestion", "control", "supervis", "negoci", "emit", "program", "planific", "administr", "seguimiento", "concili"], "objects": ["inventarios", "inventario", "abastecimiento", "ordenes de compra", "ordenes de compras", "despachos", "kardex", "proveedores", "cadena de suministro"], "gap_excludes": ["areas de", "el area de", "departamento de"]}]
+  },
+  "Información, analítica y sistemas": {
+   "title_any": ["analista de datos", "analista de data", "analisis de datos", "integrador de datos", "analista de inteligencia de negocios", "especialista de bi", "modelador de datos", "analista de gestion de datos", "asistente de base de datos", "asistente de datos", "analista de analitica", "analista senior de datos", "analista de reporteria", "analista de automatizacion de datos", "analista de bi", "analista bi", "analista de power bi", "analista de informacion", "analista de reportes", "analista de reporting", "data analyst", "bi analyst", "analista funcional", "consultor funcional", "consultor sap", "consultor de sap", "consultor(a) sap", "analista de soluciones sap", "analista sap", "analista de sistemas erp", "consultor erp", "business intelligence", "inteligencia de negocios", "analitica de datos", "analitica de negocio", "analista de base de datos", "data analytics", "people analytics", "data projects", "data management", "jefe bi", "business analytics", "reporting analyst"],
+   "duty_groups": [
+    {"actions": ["constru", "elabor", "desarroll", "automatiz", "disen", "implement", "crea", "gestion", "integr", "build", "develop", "design"], "objects": ["dashboards", "dashboard", "tableros de gestion", "tableros de control", "modelos de datos", "reportes automatizados", "reportes automaticos", "soluciones analiticas", "integracion de datos", "inteligencia de negocios", "business intelligence", "cuadros de mando", "reporting systems"]},
+    {"actions": ["configur", "parametriz", "implement", "levant", "relev"], "objects": ["modulos sap", "modulos erp", "sistemas erp", "requerimientos funcionales", "modulos de odoo"]}
+   ]
+  },
+  "Diseño y manufactura": {
+   "allow_keywords": true,
+   "title_any": ["jefe de planta", "supervisor de planta", "supervisor de produccion", "jefe de produccion", "gerente de planta", "gerente de produccion", "plant manager", "manufacturing engineer"]
+  },
+  "Facilities, energía y mantenimiento": {
+   "allow_keywords": true,
+   "title_any": ["jefe de mantenimiento", "planificador de mantenimiento", "planner de mantenimiento", "supervisor de mantenimiento", "analista de mantenimiento", "servicios generales", "facility manager"]
+  },
+  "Diseño de producto y desarrollo": {
+   "allow_keywords": true,
+   "title_any": ["desarrollo de producto", "desarrollo de productos", "desarrollo de prenda", "desarrollo udp", "diseno de producto", "product development"],
+   "duty_groups": [{"actions": ["desarroll", "disen", "prototip"], "objects": ["nuevos productos", "prendas de vestir", "prototipos de producto"]}]
+  }
  },
  "out_of_focus_rules": {
   "Ventas / Comercial": [
@@ -350,6 +402,7 @@
    "comercial",
    "asesor comercial",
    "ejecutivo comercial",
+   "analista de propuestas",
    "coordinador comercial",
    "jefe de ventas",
    "supervisor de ventas",
@@ -1416,6 +1469,7 @@
   "cobranza",
   "cobranzas",
   "creditos",
+  "retail risk", "riesgo crediticio", "software solutions development", "analista tributario",
   "investment banking",
   "banca de inversion",
   "planeamiento financiero",

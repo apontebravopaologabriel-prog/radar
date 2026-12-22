@@ -126,3 +126,35 @@ def test_apply_api_endpoints_and_background_run(tmp_path, monkeypatch):
     assert posted.status_code == 200
     assert posted.json()["status"] == "needs_review"
     assert len(client.get(f"/api/apply/attempts?job_id={job_id}").json()["attempts"]) == 2
+
+
+def test_linkedin_apply_type_detection_and_external_ats_skipped():
+    from radar.apply_runner import _resolve_target_jobs
+    from radar.sources.jobspy import JobSpySource
+
+    assert JobSpySource._linkedin_apply_type('<button data-tracking-control-name="public_jobs_apply-link-onsite"></button>') == "easy_apply"
+    assert JobSpySource._linkedin_apply_type('<a data-tracking-control-name="public_jobs_apply-link-offsite"></a>') == "external_ats"
+    assert JobSpySource._linkedin_apply_type("<html></html>") is None
+
+    ingest_jobs([
+        RawJob(
+            "JobSpy/LinkedIn", "Analista Easy", "Empresa A", "https://www.linkedin.com/jobs/view/1001",
+            external_id="li-1001", location="Lima", description="x", published_at=datetime.now(UTC),
+            raw_payload={"apply_type": "easy_apply"},
+        ),
+        RawJob(
+            "JobSpy/LinkedIn", "Analista Externo", "Empresa B", "https://www.linkedin.com/jobs/view/1002",
+            external_id="li-1002", location="Lima", description="x", published_at=datetime.now(UTC),
+            raw_payload={"apply_type": "external_ats"},
+        ),
+    ])
+    with connection() as conn:
+        rows = conn.execute("SELECT id, title, apply_type FROM jobs ORDER BY title").fetchall()
+    by_title = {r[1]: (r[0], r[2]) for r in rows}
+    assert by_title["Analista Easy"][1] == "easy_apply"
+    assert by_title["Analista Externo"][1] == "external_ats"
+    for job_id, _ in by_title.values():
+        set_job_favorite(job_id)
+
+    targets = _resolve_target_jobs(None, "linkedin", 10)
+    assert [t["title"] for t in targets] == ["Analista Easy"]

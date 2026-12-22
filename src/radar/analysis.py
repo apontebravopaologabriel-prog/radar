@@ -99,7 +99,7 @@ def compute_analysis_facts(description: str | None, schedule_text: str | None = 
     cond = _offer_conditions_text(clean or schedule_text or "")
     return json.dumps({
         "h": _desc_digest(clean),
-        "edu": _education_label_text(clean),
+        "edu": _education_label_text(description or ''),
         "wd": cond["work_days"][0],
         "sh": cond["shift"][0],
         "lr": cond["labor_regime"][0],
@@ -140,6 +140,7 @@ class AnalysisScope(BaseModel):
     max_age_days: int = Field(default=7, ge=1, le=365)
     search: str | None = None
     area: str | None = None
+    include_secondary: bool = False
     skill: str | None = None
     work_days: Literal["Lunes a viernes", "Lunes a sábado", "Otros", "No indicado"] | None = None
     labor_regime: Literal['sin_mype', 'general', 'general_sin_mype', 'mype', 'honorarios'] | None = None

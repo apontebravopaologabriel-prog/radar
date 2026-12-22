@@ -294,6 +294,26 @@ def test_infer_job_location_recovers_district_without_false_positive_substrings(
     assert infer_job_location("Lima", "Analista de Logística", "Lugar de trabajo: Ate Vitarte. Horario lunes a viernes.").label == "Ate"
 
 
+def test_infer_job_location_reassigns_provincial_hq_postings_without_lima_false_positives():
+    from radar.geolocation import in_lima_metro, infer_job_location, job_department
+
+    assert infer_job_location("San Isidro, Lima", "Ingeniero de Seguridad de Procesos / Ayacucho y Pisco", "").label == "Ayacucho"
+    assert in_lima_metro("San Isidro, Lima", "Ingeniero de Seguridad de Procesos / Ayacucho y Pisco", "") is False
+    assert infer_job_location("San Borja, Lima", "Técnico / Campamento en Cusco / Régimen 21x7", "").label == "Cusco"
+    assert infer_job_location("Lima", "Supervisor de Mantenimiento – Arequipa (14x7)", "").label == "Arequipa"
+    assert job_department("Miraflores, Lima", "Ingeniero de Calidad", "Requisitos: residir en San Juan de Marcona - Ica.") == "Ica"
+    assert infer_job_location("Lima", "Analista Contable", "Lugar de trabajo: Chilca, Cañete.").label == "Chilca, Cañete"
+    # Lima landmarks, streets, beverages, multi-site Lima, corporate HQ and travel-only stay in Lima.
+    assert infer_job_location("San Isidro, Lima", "Reponedores Wong Dos de Mayo", "").label == "San Isidro"
+    assert infer_job_location("Rímac, Lima", "Promotor Hiraoka Abancay", "").label == "Rímac"
+    assert infer_job_location("San Isidro, Lima", "Analista de Operaciones", "Oficina en Av. Arequipa 2450. Disponibilidad para viajar a Arequipa.").label == "San Isidro"
+    assert infer_job_location("Pachacámac, Lima", "Asistente de producción en Pachacamac", "Planta de producción de vinos y pisco.").label == "Pachacamac"
+    assert infer_job_location("San Juan de Miraflores, Lima", "Coordinador de Obras (Lima y Cañete)", "").label == "San Juan de Miraflores"
+    assert infer_job_location("San Borja, Lima", "Analista de Compras Locales", "Laborar en sede corporativa para la operación en Ancash (Antamina).").label == "San Borja"
+    assert infer_job_location("Lima", "Analista de Datos", "Sede Plaza San Martín. Planilla completa.").label == "Lima"
+    assert infer_job_location("Santiago de Surco, Lima", "Analista de Datos", "Lugar de trabajo: Unidad Minera Ica / Modalidad Remota.").label == "Santiago de Surco"
+
+
 def test_target_titles_require_area_evidence_and_operators_stay_out_of_focus():
     def tier(title, area=None):
         raw = RawJob("x", title, "ACME", "https://example.com", description="Excel y SAP.")

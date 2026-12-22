@@ -1,0 +1,83 @@
+name: Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      RADAR_INTERNAL_SCHEDULER: '0'
+      RADAR_SECRETS_BACKEND: file
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Check source and version
+        shell: pwsh
+        run: |
+          python scripts/check-public.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $version = (python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])").Trim()
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw 'Tag/version mismatch' }
+          "APP_VERSION=$version" >> $env:GITHUB_ENV
+      - run: python -m pip install -e '.[desktop,jobspy,dev]'
+      - run: python -m pytest tests/test_release_setup.py tests/test_markets.py
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - run: pyinstaller packaging/radar.spec --noconfirm
+      - name: Build and test the installed application
+        shell: pwsh
+        env:
+          RADAR_DB_PATH: ${{ runner.temp }}\radar-smoke\radar.db
+          RADAR_STATE_DIR: ${{ runner.temp }}\radar-smoke\state
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $compiler)) { choco install innosetup -y --no-progress }
+          & $compiler "/DAppVersion=$env:APP_VERSION" packaging\radar.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $installer = Get-Item "dist-installer\Radar-Setup-$env:APP_VERSION.exe"
+          $install = Join-Path $env:RUNNER_TEMP 'RadarTest'
+          $setup = Start-Process $installer.FullName -ArgumentList '/VERYSILENT','/NORESTART',"/DIR=`"$install`"" -Wait -PassThru
+          if ($setup.ExitCode) { throw 'Installation failed' }
+          $smoke = Start-Process "$install\Radar.exe" -ArgumentList '--smoke' -Wait -PassThru
+          if ($smoke.ExitCode) { throw 'Installed app smoke test failed' }
+          $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash
+          "$hash  $($installer.Name)" | Out-File dist-installer\SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: radar-windows
+          path: dist-installer/*
+          if-no-files-found: error
+
+  draft:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: radar-windows
+      - name: Prepare a draft for manual review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "Radar $GITHUB_REF_NAME" --notes 'Windows x64 · Instalador sin firma digital. Verifica SHA256SUMS.txt antes de instalar.' \
+            Radar-Setup-*.exe SHA256SUMS.txt

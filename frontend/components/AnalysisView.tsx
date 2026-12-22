@@ -149,9 +149,9 @@ function CompositionDonut({ rows, selectedValue, onSelect, showShare = false }: 
   </div>;
 }
 
-export default function AnalysisView({ scope, scopeLabels, resetRevision, onDetailOpenChange, onRestoreScope, onFacets, onApplyChartFilter, onContextChange, onToggleFavorite, onMarkApplied, onQuickHide }: {
+export default function AnalysisView({ scope, scopeLabels, captureRevision, resetRevision, onDetailOpenChange, onRestoreScope, onFacets, onApplyChartFilter, onContextChange, onToggleFavorite, onMarkApplied, onQuickHide }: {
   onFacets?: (facets: { departments: string[]; sectors: string[]; roles: string[] }) => void;
-  scope: AnalysisScope; scopeLabels: string[]; resetRevision: number; onDetailOpenChange: (open: boolean) => void;
+  scope: AnalysisScope; scopeLabels: string[]; captureRevision?: number; resetRevision: number; onDetailOpenChange: (open: boolean) => void;
   onRestoreScope: (scope: AnalysisScope) => void; onApplyChartFilter: (key: "skill" | "work_mode", value: string) => void; onContextChange?: (context: AgentContext["analysis"]) => void;
   onToggleFavorite: (job: Job) => Promise<Job | null>; onMarkApplied: (job: Job) => Promise<Job | null>;
   onQuickHide: (job: Job, onRestored?: () => void) => Promise<Job | null>;
@@ -196,7 +196,7 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
     fetchOverview(scopeKey, request.signal).then((next) => { if (!request.signal.aborted) { setData(next); setLoadedScope(scopeKey); } })
       .catch((reason) => { if (!request.signal.aborted) setError(reason instanceof Error ? reason.message : "No se pudo cargar el análisis."); });
     return () => request.abort();
-  }, [scopeKey, retry, tab, offerRevision]);
+  }, [scopeKey, retry, tab, offerRevision, captureRevision]);
   useEffect(() => {
     setQuestion(null);
     setSelection(null);
@@ -250,7 +250,7 @@ export default function AnalysisView({ scope, scopeLabels, resetRevision, onDeta
       request.abort();
       retryOffers.current = null;
     };
-  }, [scopeKey, question, selection, offerRevision]);
+  }, [scopeKey, question, selection, offerRevision, captureRevision]);
   useEffect(() => {
     const root = resultsRef.current;
     const sentinel = moreOffersRef.current;

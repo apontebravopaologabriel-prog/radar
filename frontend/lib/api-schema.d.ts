@@ -607,6 +607,11 @@ export interface components {
              */
             include_inactive?: boolean;
             /**
+             * Include Secondary
+             * @default false
+             */
+            include_secondary?: boolean;
+            /**
              * Include Unlisted Salary
              * @default false
              */
@@ -1692,6 +1697,7 @@ export interface operations {
                 empty?: boolean;
                 geo_scope?: ("lima_callao" | "peru" | "world") | null;
                 include_inactive?: boolean;
+                include_secondary?: boolean;
                 include_unlisted_salary?: boolean;
                 labor_regime?: ("sin_mype" | "general" | "general_sin_mype" | "mype" | "honorarios") | null;
                 latitude?: number | null;
@@ -1754,6 +1760,7 @@ export interface operations {
                 empty?: boolean;
                 geo_scope?: ("lima_callao" | "peru" | "world") | null;
                 include_inactive?: boolean;
+                include_secondary?: boolean;
                 include_unlisted_salary?: boolean;
                 labor_regime?: ("sin_mype" | "general" | "general_sin_mype" | "mype" | "honorarios") | null;
                 latitude?: number | null;
@@ -1813,6 +1820,7 @@ export interface operations {
                 empty?: boolean;
                 geo_scope?: ("lima_callao" | "peru" | "world") | null;
                 include_inactive?: boolean;
+                include_secondary?: boolean;
                 include_unlisted_salary?: boolean;
                 labor_regime?: ("sin_mype" | "general" | "general_sin_mype" | "mype" | "honorarios") | null;
                 latitude?: number | null;
@@ -2011,6 +2019,7 @@ export interface operations {
                 geo_scope?: string | null;
                 include_applied?: boolean;
                 include_hidden?: boolean;
+                include_secondary?: boolean;
                 include_unlisted_salary?: boolean;
                 labor_regime?: string | null;
                 limit?: number | null;

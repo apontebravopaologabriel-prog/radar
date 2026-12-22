@@ -1007,7 +1007,8 @@ def test_general_without_mype_prioritizes_large_companies(monkeypatch):
         RawJob('fixture', f'Analista de Operaciones {company}', company, f'https://e.com/{company}',
                location='San Isidro, Lima', description=description, published_at=now - timedelta(days=age))
         for company, age, description in [
-            ('Grande', 2, 'Primero 3 meses sin planilla, luego ingreso a planilla en Régimen General.'),
+            ('Grande', 2, 'Ingreso a planilla en Régimen General desde el primer día.'),
+            ('Diferida', 2, 'Primero 3 meses sin planilla, luego ingreso a planilla en Régimen General.'),
             ('Desconocida', 0, 'Ingreso a planilla bajo Régimen General.'),
             ('Acreditada', 0, 'Ingreso a planilla bajo Régimen General.'),
             ('Negada', 0, 'No ofrecemos planilla en Régimen General.'),

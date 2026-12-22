@@ -7,6 +7,7 @@ export const INITIAL_FILTERS: Filters = {
   profile_mode: "market",
   search: "",
   area: "",
+  include_secondary: "",
   seniority: "",
   work_mode: "",
   min_salary: "",

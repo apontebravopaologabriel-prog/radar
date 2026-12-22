@@ -82,7 +82,8 @@ export default function LeafletMapView({ jobs, mode, radarCenter, radarRadiusKm,
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    map.eachLayer((layer) => map.removeLayer(layer));
+    // Keep Leaflet's shared canvas alive across offer updates and filter changes.
+    map.eachLayer((layer) => { if (!(layer instanceof L.Renderer)) map.removeLayer(layer); });
     const prevMode = prevModeRef.current;
     prevModeRef.current = mode;
 

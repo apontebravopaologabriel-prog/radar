@@ -58,7 +58,10 @@ def open_window(url: str) -> bool:
         return False
     try:
         webview.create_window("Radar", url, width=1360, height=900, min_size=(900, 600))
-        webview.start()
+        from radar.paths import state_dir
+
+        # Keep first-run choices and saved views across WebView2 restarts.
+        webview.start(private_mode=False, storage_path=str(state_dir() / "webview"))
         return True
     except Exception:
         logging.getLogger(__name__).exception("Desktop renderer failed; opening the browser")
@@ -81,7 +84,8 @@ def smoke(port: int) -> int:
             return 1
         with urlopen(f"http://{HOST}:{free}/radar", timeout=5) as page:
             html_ok = page.status == 200 and b"<html" in page.read(2000).lower()
-        tools_ok = len(mcp._tool_manager.list_tools()) > 10
+        tools = {tool.name for tool in mcp._tool_manager.list_tools()}
+        tools_ok = {"health", "search_saved_jobs", "analyze_market", "list_active_processes"} <= tools
         jobspy_ok = _jobspy_works()
         print(json.dumps({"api": True, "frontend": html_ok, "mcp_tools": tools_ok, "jobspy_runtime": jobspy_ok, "port": free}))
         return 0 if html_ok and tools_ok and jobspy_ok else 1

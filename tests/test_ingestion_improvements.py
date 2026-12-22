@@ -1,5 +1,7 @@
 """Mejoras de cosecha: JobSpy hours_old/offset, paginación y liveness por API."""
 
+from datetime import UTC, datetime
+
 import pytest
 
 from radar import capture
@@ -262,7 +264,8 @@ def test_linkedin_details_only_second_phase_for_fresh_local_cards(monkeypatch):
 
     def fake_scrape_jobs(**kwargs):
         captured.update(kwargs)
-        base = {"site": "linkedin", "company": "ACME", "location": "Lima, Peru", "date_posted": "2026-12-10"}
+        base = {"site": "linkedin", "company": "ACME", "location": "Lima, Peru",
+                "date_posted": datetime.now(UTC).date().isoformat()}
         return _RowsFrame([
             {**base, "title": "Analista A", "job_url": "https://www.linkedin.com/jobs/view/111", "id": "li-111"},
             {**base, "title": "Analista B", "job_url": "https://www.linkedin.com/jobs/view/222", "id": "li-222"},

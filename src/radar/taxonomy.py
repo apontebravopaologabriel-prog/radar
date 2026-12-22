@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from radar.careers import CareerPack, default_pack
-from radar.classification_text import contains, context_evidence, job_text
+from radar.classification_text import contains, context_evidence, job_text, matches_any
 from radar.domain.models import RawJob
 from radar.normalize import normalize_text
 
@@ -51,7 +51,11 @@ def infer_relevance(
     tier = _tier_for_area(primary_area, pack)
 
     _COMMERCIAL_SOFT_EXCLUDES = {"comercial", "ventas", "analista comercial", "inteligencia comercial"}
-    excluded = next((phrase for phrase in pack.excluded_title_signals if contains(title, phrase)), None)
+    rule = pack.area_evidence_rules.get(primary_area, {})
+    # An explicit digital occupation can name the business domain it serves.
+    qualifiers = pack.domain_qualifiers if matches_any(title, rule.get('title_any')) else ()
+    excluded = next((phrase for phrase in pack.excluded_title_signals
+                     if phrase not in qualifiers and contains(title, phrase)), None)
     if excluded:
         has_core_target = excluded in _COMMERCIAL_SOFT_EXCLUDES and any(
             contains(title, phrase) for phrase in (*pack.target_titles, *pack.target_secondary_titles)
@@ -62,8 +66,7 @@ def infer_relevance(
     excluded_role = next((p for p in pack.excluded_role_signals if contains(description, p)), None)
     if excluded_role:
         return Relevance("out_of_focus", 0.9, f"Funciones fuera del mercado: {excluded_role}")
-    rule = pack.area_evidence_rules.get(primary_area)
-    if rule and not context_evidence(title, sections, rule):
+    if rule and not rule.get('allow_keywords') and not context_evidence(title, sections, rule):
         return Relevance("out_of_focus", 0.8, "Sin funciones o título suficientes para el área")
 
     operational = next((phrase for phrase in pack.operational_titles if contains(title, phrase)), None)

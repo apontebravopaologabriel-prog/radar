@@ -1451,6 +1451,7 @@
   "software engineer", "devops", "analista de sistemas", "soporte TI",
   "cloud engineer", "ciberseguridad", "analista de datos", "tech lead"
  ],
+ "domain_qualifiers": ["finanzas", "costos", "presupuestos", "logistica", "logistico", "almacen", "abastecimiento", "compras", "supply chain", "cadena de suministro"],
  "area_evidence_rules": {
   "Desarrollo de software": {
    "title_any": [
@@ -1465,9 +1466,10 @@
     "full stack",
     "fullstack",
     "analista programador",
+    "software solutions development", "software development engineer", "software developer",
     "desarrollo de software",
     "desarrollo web",
-    "programador de aplicaciones",
+    "programador de aplicaciones", "programador erp", "analista de software",
     "programador python",
     "programador java",
     "programador .net",
@@ -1528,7 +1530,7 @@
     "curricular",
     "curriculo",
     "inmobiliario",
-    "desarrollador comercial",
+    "desarrollador comercial", "desarrollador de ventas", "bi developer", "desarrollador bi", "desarrollador power bi", "desarrollador microsoft power bi",
     "programador de mantenimiento",
     "programador de produccion"
    ]
@@ -1804,7 +1806,7 @@
    "title_any": [
     "analista de sistemas",
     "analista funcional",
-    "analista programador",
+    "analista de aplicaciones erp", "consultor erp", "analista erp", "consultor odoo", "analista funcional sap", "business systems analyst",
     "consultor funcional",
     "consultor sap",
     "product owner",
@@ -1816,7 +1818,7 @@
     "ingeniero de sistemas",
     "trainee de sistemas",
     "trainee de tecnologia",
-    "consultor de sap",
+    "consultor de sap", "consultor(a) sap", "consultor(a) snr sap",
     "sap specialist",
     "sap consultant",
     "especialista sap",
@@ -1847,7 +1849,7 @@
       "deploy"
      ],
      "objects": [
-      "modulos",
+      "modulos erp", "modulos de odoo", "modulos de sap", "modulos de erp",
       "modulos sap",
       "soluciones sap",
       "requerimientos funcionales",
@@ -1877,18 +1879,7 @@
     "sistemas integrados de gestion",
     "sistema integrado de gestion",
     "sistemas de gestion de calidad",
-    "costos",
-    "finanzas",
-    "contable",
-    "contabilidad",
-    "logistica",
-    "operaciones logisticas",
-    "mantenimiento",
-    "almacen",
-    "compras",
-    "supply chain",
-    "fabricacion",
-    "produccion"
+    "analista contable", "analista de contabilidad", "mantenimiento mecanico", "mantenimiento industrial"
    ]
   },
   "Data / BI": {
@@ -1896,11 +1887,12 @@
     "analista bi",
     "analista de bi",
     "analista de power bi",
+    "analista de data", "analista de reporting", "analista de inteligencia de negocios", "bi analyst", "jefe bi", "data projects", "analitica de datos",
     "analista de datos",
     "data analyst",
     "business intelligence",
     "ingeniero bi",
-    "desarrollador bi",
+    "desarrollador bi", "bi developer", "desarrollador power bi", "desarrollador microsoft power bi", "especialista de bi",
     "data analytics",
     "people analytics",
     "reporting y data",
@@ -1932,13 +1924,10 @@
       "dashboards",
       "dashboard",
       "tableros",
-      "modelos de datos",
-      "power bi",
-      "tableau",
-      "power query",
+      "modelos de datos", "soluciones de bi", "informes interactivos", "reportes de inteligencia de negocios",
       "reportes automatizados",
       "reportes automaticos",
-      "pipelines"
+      "business intelligence"
      ]
     }
    ]
@@ -1963,7 +1952,7 @@
     "network engineer",
     "network administrator",
     "tecnico de sistemas",
-    "soporte administrativo y ti",
+    "soporte administrativo y ti", "soporte tecnico ti", "soporte tecnico informatico", "soporte tecnico en informatica",
     "soporte middleware",
     "soporte y sistemas",
     "operador de computo",
@@ -2069,6 +2058,7 @@
     "tech lead",
     "lider tecnico",
     "jefe de sistemas",
+    "jefe de ti", "jefe de tecnologia de la informacion", "jefe de tecnologias de la informacion", "it project manager", "gerente de sistemas", "gerente de transformacion digital",
     "gerente de ti",
     "gerente de tecnologia",
     "cto"

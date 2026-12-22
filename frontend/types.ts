@@ -13,6 +13,7 @@ export type Filters = {
   profile_mode?: string;
   search: string;
   area: string;
+  include_secondary?: string;
   seniority: string;
   work_mode: string;
   min_salary: string;

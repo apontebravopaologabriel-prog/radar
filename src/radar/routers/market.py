@@ -18,6 +18,7 @@ from radar.careers import (
     list_packs,
     load_pack,
 )
+from radar.db.database import connection
 from radar.db.queries import get_profile
 from radar.db.repository import recompute_other_market_scores, recompute_scores
 from radar.feed import (
@@ -374,11 +375,18 @@ def create_backup() -> dict[str, Any]:
 @router.get("/markets")
 def markets() -> dict:
     """Describe both independent market taxonomies without changing the active career."""
+    target_roles = (get_profile() or {}).get('target_roles', [])
+    with connection() as conn:
+        has_offers = bool(conn.execute('SELECT EXISTS(SELECT 1 FROM jobs)').fetchone()[0])
     return {
+        "active": active_pack().id,
+        "has_offers": has_offers,
         "markets": [
             {
                 "id": pack.id,
                 "name": pack.name,
+                "skills": sorted(skill.name for skill in pack.skills.values()),
+                "focus_areas": [area for area in target_roles if area in pack.core_areas | pack.adjacent_areas],
                 "areas": {"core": sorted(pack.core_areas), "adjacent": sorted(pack.adjacent_areas)},
             }
             for pack in list_packs()

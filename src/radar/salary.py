@@ -82,13 +82,11 @@ _NON_SALARY_AFTER = re.compile(
     re.IGNORECASE,
 )
 _BONUS_CONTEXT = re.compile(
-    r"\b(?:bono|movilidad|pasajes?|alimentaci[oó]n|alimentos?|asignaci[oó]n\s+familiar|tarjeta|provis|pluxee|edenred|sodexo|vales?|comisi[oó]n|utilidades|fallecimiento|c[oó]nyuge|refrig)\b",
+    r"\b(?:bonos?|bonificaci[oó]n|variable|movilidad|pasajes?|alimentaci[oó]n|alimentos?|asignaci[oó]n\s+familiar|tarjeta|provis|pluxee|edenred|sodexo|vales?|comisi[oó]n|comisiones|utilidades|fallecimiento|c[oó]nyuge|refrig)\b",
     re.IGNORECASE,
 )
-_MAIN_SALARY_CONTEXT = re.compile(
-    r"\b(?:sueldo|salario|remuneraci[oó]n|subvenci[oó]n|b[aá]sico|bruto|mensual|planilla|gana\s+hasta|ingreso)\b",
-    re.IGNORECASE,
-)
+_BASE_PAY = re.compile(r'\b(?:sueldos?|salarios?|remuneraci[oó]n|subvenci[oó]n|b[aá]sic[oa]|haber fijo|pago fijo|base salarial)\b', re.IGNORECASE)
+_CEILING = re.compile(r'\b(?:hasta|m[aá]ximo de|tope de)\s*:?\s*(?:s/\.?|usd|\$)?\s*$', re.IGNORECASE)
 _ISO_NUMBERS = {9000, 9001, 14000, 14001, 18001, 19011, 22000, 26000, 27000, 27001, 31000, 37001, 45001, 50001}
 
 
@@ -156,8 +154,13 @@ def _valid_candidate(
     # Ignore ISO / law / year references
     if re.search(r"\b(?:iso|ntp|nom|ohsas|ley|decreto|c[oó]digo|id|nro|n[°º]|año|egresad[oa]|promoci[oó]n)\s*$", before_line, re.IGNORECASE):
         return None
-    # Ignore small allowances/bonuses when the line is talking about a bonus rather than base pay
-    if minimum < 1000 and _BONUS_CONTEXT.search(before_line) and not _MAIN_SALARY_CONTEXT.search(before_line):
+    # Check the prefix of the actual amount, including text consumed by keyword matches.
+    prefix = before_line + text[match.start():match.start('min')]
+    if _CEILING.search(prefix):
+        return None
+    local = re.split(r'[;\n+]|(?<!/)\.\s+', prefix)[-1]
+    last_base = max((m.end() for m in _BASE_PAY.finditer(local)), default=0)
+    if _BONUS_CONTEXT.search(local[last_base:]):
         return None
     if not _is_plausible_amount(minimum, currency, explicit_currency=explicit_currency):
         return None
@@ -214,7 +217,9 @@ def extract_salary(description: str | None, title: str | None = None) -> SalaryI
             explicit_currency=has_curr,
         )
         if info:
-            priority = (4 if info.maximum is not None else 3) if info.minimum >= 1000 else 1
+            # Explicit base pay outranks a headline total or unrelated range.
+            fixed = re.search(r'\b(?:b[aá]sic[oa]|base|fij[oa])\b', match[0], re.IGNORECASE)
+            priority = (6 if fixed else 4) + int(info.maximum is not None)
             candidates.append((priority, info))
 
     # 3. Single explicit currency patterns ("S/ 1,500", "1,500 soles")

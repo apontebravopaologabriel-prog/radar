@@ -10,7 +10,7 @@ import MyCvProfile from "../MyCvProfile";
 import AgentSettingsPanel from "./AgentSettingsPanel";
 import CustomCareerForm from "./CustomCareerForm";
 import McpConnect from "./McpConnect";
-import RefreshPanel from "./RefreshPanel";
+import { SettingsRefresh } from "./RefreshPanel";
 import CaptureAudit from "./CaptureAudit";
 import "./settings.css";
 
@@ -155,12 +155,11 @@ export default function SettingsView({ onError }: { onError: (error: unknown) =>
     <div className="set-shell">
       <nav className="set-rail" aria-label="Secciones de ajustes">
         {Object.entries(TABS).map(([id, label]) => <a key={id} href={`#${id}`} aria-current={tab === id ? "page" : undefined}>{label}</a>)}
+        <a href="/radar?guia">Guía rápida →</a>
       </nav>
       <div className="set-content">
         {(tab === "perfil" || tab === "busqueda") && !career && <p className="m-sub" role={loadError ? "alert" : "status"}>{loadError ? "No se pudo cargar la carrera." : "Cargando…"}</p>}
-        {tab === "perfil" && career && <><MyCvProfile career={career} /><a className="m-link" href="/radar" onClick={() => {
-          try { localStorage.setItem("radar.tips.pending", "1"); } catch { /* Storage is optional. */ }
-        }}>Ver guía rápida →</a></>}
+        {tab === "perfil" && career && <MyCvProfile career={career} />}
 
         {tab === "busqueda" && career && <>
           <MarketProfileEditor key={career.active} reference={career.active} />
@@ -177,9 +176,8 @@ export default function SettingsView({ onError }: { onError: (error: unknown) =>
             {showCustom && <CustomCareerForm onError={onError} onCreated={(next) => { updateCareer(next); setShowCustom(false); setNote("Carrera creada."); }} />}
           </section>
           <section className="set-section">
-            <h2>Captura de ofertas</h2>
-            <p className="m-sub">Elige qué mercado actualizar. Puedes seguir usando Radar durante la captura.</p>
-            <RefreshPanel places={[]} onError={onError} chooseMarkets />
+            <h2>Actualización de ofertas</h2>
+            <SettingsRefresh key={career.active} markets={career.tracks} initialMarket={career.active} />
           </section>
           <details className="set-section set-advanced">
             <summary>Pesos del encaje · Avanzado</summary>

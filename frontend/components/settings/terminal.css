@@ -105,8 +105,16 @@
 .m-app.m-embedded { position: static; inset: auto; }
 
 /* Primer inicio en escritorio: ventana centrada sobre el mapa. */
-.firstrun-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: rgba(0, 0, 0, .72); }
-.m-app.firstrun-window { position: relative; inset: auto; width: min(680px, calc(100vw - 32px)); height: min(820px, calc(100vh - 32px)); border: 1px solid var(--muted); border-radius: 4px; overflow: hidden; }
+.m-app.radar-dialog { margin: auto; width: min(480px, calc(100vw - 32px)); height: fit-content; max-height: calc(100dvh - 32px); border: 1px solid #555; border-radius: 4px; padding: 0; overflow: hidden; }
+.m-app.radar-dialog:not([open]) { display: none; }
+.radar-dialog::backdrop { background: #000a; }
+.radar-dialog .m-main { flex: 0 1 auto; padding: 22px; }
+.radar-dialog .market-controls { margin: 0; }
+.radar-dialog .m-primary { margin-top: 0; }
+.radar-dialog summary, .m-refresh summary { cursor: pointer; padding-block: 6px; }
+.radar-dialog progress, .m-refresh progress { display: block; width: 100%; margin-top: 12px; accent-color: #ccc; }
+.m-refresh .m-sub { margin-top: 10px; overflow-wrap: anywhere; }
+.radar-dialog .firstrun-bar { flex-shrink: 0; }
 .firstrun-bar { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: #212121; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px; letter-spacing: .14em; }
 .firstrun-bar button { border: 0; background: transparent; color: var(--muted); cursor: pointer; font: inherit; }
 .firstrun-bar button:hover { color: var(--ink); }

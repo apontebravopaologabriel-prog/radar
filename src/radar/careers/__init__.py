@@ -64,6 +64,7 @@ class CareerPack:
     adjacent_title_signals: tuple[str, ...] = ()  # el título garantiza al menos adyacente
     area_evidence_rules: dict[str, dict] = field(default_factory=dict)
     excluded_role_signals: tuple[str, ...] = ()
+    domain_qualifiers: tuple[str, ...] = ()
     legacy_area_aliases: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -94,8 +95,12 @@ def _validate(raw: dict, source: str) -> None:
                | set(raw.get("area_evidence_rules", {}))) - known
     if unknown:
         raise CareerPackError(f"{source}: reglas para áreas no declaradas: {sorted(unknown)}")
+    qualifiers = raw.get('domain_qualifiers', [])
+    if not isinstance(qualifiers, list) or any(not isinstance(q, str) or q not in raw.get('excluded_title_signals', []) for q in qualifiers):
+        raise CareerPackError(f'{source}: domain_qualifiers debe ser un subconjunto de excluded_title_signals')
     for rule in raw.get("area_evidence_rules", {}).values():
-        if not isinstance(rule, dict) or set(rule) - {"title_any", "title_none", "duty_groups"}:
+        if (not isinstance(rule, dict) or set(rule) - {"title_any", "title_none", "duty_groups", "allow_keywords"}
+                or not isinstance(rule.get("allow_keywords", False), bool)):
             raise CareerPackError(f"{source}: regla contextual inválida")
         for key in ("title_any", "title_none"):
             if key in rule and (not isinstance(rule[key], list)
@@ -153,6 +158,7 @@ def parse_pack(raw: dict, source: str = "pack") -> CareerPack:
         operational_titles=tuple(normalize_text(t) for t in raw.get("operational_titles", [])),
         adjacent_title_signals=tuple(normalize_text(t) for t in raw.get("adjacent_title_signals", [])),
         area_evidence_rules=raw.get("area_evidence_rules", {}),
+        domain_qualifiers=tuple(normalize_text(t) for t in raw.get('domain_qualifiers', [])),
         excluded_role_signals=tuple(normalize_text(t) for t in raw.get("excluded_role_signals", [])),
         legacy_area_aliases=dict(raw.get("legacy_area_aliases", {})),
     )

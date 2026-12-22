@@ -18,6 +18,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - run: python scripts/check-public.py
       - run: pip install -e '.[dev]'
       - run: ruff check .
       - run: pytest

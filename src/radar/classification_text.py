@@ -8,7 +8,7 @@ from functools import cache, lru_cache
 
 from radar.normalize import normalize_text
 
-CLASSIFIER_VERSION = "2026-11-16.1"
+CLASSIFIER_VERSION = "2026-12-20.1"
 
 
 @cache
@@ -41,7 +41,9 @@ _HEADINGS = {
         "funciones", "funciones principales", "principales funciones", "responsabilidades",
         "responsabilidades principales", "principales responsabilidades", "responsibilities",
         "cuales seran tus principales responsabilidades", "que lograras", "como lo lograras",
-        "cual sera tu desafio", "objetivo del puesto", "mision del puesto",
+        "cual sera tu desafio", "objetivo del puesto", "mision del puesto", "mision", "tu mision",
+        "funciones principales del puesto", "funciones a realizar", "tus funciones", "objetivo del cargo",
+        "proposito del puesto", "cual es el reto", "que haras", "como impactaras en grande",
         "la persona responsable estara a cargo de",
         "tus responsabilidades", "tus principales responsabilidades", "the role", "about the role",
         "what you'll do", "what you will do", "your responsibilities", "your role", "job description",
@@ -50,7 +52,8 @@ _HEADINGS = {
     "requirements": (
         "requisitos", "requerimientos", "requisitos principales", "perfil", "qualifications",
         "requirements", "que buscamos", "que necesitamos de ti", "que te hara destacar",
-        "conocimientos y herramientas", "deseables",
+        "conocimientos y herramientas", "deseables", "que esperamos de ti", "requisitos del puesto",
+        "perfil del puesto", "habilidades requeridas",
         "requisitos candidato/a", "que perfil buscamos", "what you bring", "what we're looking for",
     ),
     "ignore": (
@@ -65,6 +68,25 @@ def _clean_heading(line: str) -> str:
     return normalize_text(re.sub(r"[*_#>¿?¡!📌✔️]", "", line)).strip(" .:-•\t")
 
 
+_SECTION = {name: key for key, names in _HEADINGS.items() for name in names}
+_INLINE = re.compile(r"(?<!\w)(" + '|'.join(re.escape(name) for name in sorted(
+    _SECTION.keys() - {'empresa'}, key=len, reverse=True)) + r")\s*:")
+_REQUIREMENT = re.compile(
+    r"^(?:experiencia|conocimientos?|manejo de|dominio de|bachiller|egresad[oa]|formacion|requerimos|"
+    r"se requiere|requisito|deseable|indispensable|experience|knowledge|proficiency|bachelor|required)\b"
+)
+
+
+def _blocks(description: str):
+    text = re.sub(r"<\s*(?:br\s*/?|/?(?:p|li|div|h[1-6])\b[^>]*)\s*>", "\n", description, flags=re.IGNORECASE)
+    for line in re.sub(r"<[^>]+>", " ", text).replace('•', '\n').splitlines():
+        clean = _clean_heading(line)
+        # Recover inline labels when a portal puts multiple sections on one line.
+        if ':' in clean:
+            clean = _INLINE.sub(r'\n\1:', clean).strip()
+        yield from (part.strip() for part in clean.split('\n'))
+
+
 @lru_cache(maxsize=128)
 def job_text(description: str | None) -> JobText:
     """Retain job sections and discard explicit employer/benefits blocks.
@@ -74,17 +96,12 @@ def job_text(description: str | None) -> JobText:
     """
     mode = "unknown"
     role, duties, requirements = [], [], []
-    # Common HTML breaks must not join an employer block to a duties heading.
-    text = re.sub(r"<\s*(?:br\s*/?|/p|/li|/div)\s*>", "\n", description or "", flags=re.IGNORECASE)
-    text = re.sub(r"<[^>]+>", " ", text)
-    for line in text.splitlines():
-        clean = _clean_heading(line)
+    for clean in _blocks(description or ''):
         if not clean:
             if mode == "intro":
                 mode = "unknown"
             continue
-        heading_mode = next((kind for kind, names in _HEADINGS.items()
-                             if any(clean == name or clean.startswith(name + ":") for name in names)), None)
+        heading_mode = _SECTION.get(clean.partition(':')[0].strip())
         if heading_mode:
             mode = heading_mode
             if ":" not in clean:
@@ -100,33 +117,39 @@ def job_text(description: str | None) -> JobText:
         if mode in {"ignore", "intro"}:
             continue
         role.append(clean)
-        if mode == "requirements" or clean.startswith((
-            "experiencia ", "conocimiento", "manejo de ", "dominio de ", "bachiller ",
-            "egresado ", "formacion ", "requerimos ", "se requiere ", "dominio ",
-            "experience ", "knowledge ", "proficiency ", "bachelor", "required ",
-        )):
-            requirements.append(clean)
-        else:
-            duties.extend(part.strip() for part in re.split(r"[;.!?]\s+", clean) if part.strip())
+        for clause in re.split(r'[;.!?]\s+', clean):
+            if mode == 'requirements' or _REQUIREMENT.match(clause):
+                requirements.append(clause)
+            elif clause:
+                duties.append(clause)
     return JobText("\n".join(role), tuple(duties), "\n".join(requirements))
+
+
+def matches_any(text: str, phrases) -> bool:
+    return bool(phrases and _alternatives(tuple(phrases)).search(text))
 
 
 def context_evidence(title: str, text: JobText, rule: dict) -> str | None:
     """Require a role title or an action and object in the same duty clause."""
-    if _alternatives(tuple(rule.get("title_none", []))).search(title):
+    if matches_any(title, rule.get('title_none')):
         return None
-    if _alternatives(tuple(rule.get("title_any", []))).search(title):
+    if matches_any(title, rule.get('title_any')):
         return title
-    for clause in text.duties:
-        if re.search(r"\b(?:no (?:se )?(?:realiz|desarroll|implement|requier)\w*|sin funciones de)\b", clause):
-            continue
-        for group in rule.get("duty_groups", []):
-            actions = _alternatives(tuple(group["actions"]), True)
-            objects = _alternatives(tuple(group["objects"]))
+    return next(duty_matches(text.duties, rule), None)
+
+
+def duty_matches(duties: tuple[str, ...], rule: dict):
+    """At most one witness per distinct duty; bare tool lists are not responsibilities."""
+    for group in rule.get('duty_groups', []):
+        actions = _alternatives(tuple(group['actions']), True)
+        objects = _alternatives(tuple(group['objects']))
+        for clause in dict.fromkeys(duties):
+            if not objects.search(clause) or re.search(
+                r'\b(?:no (?:se )?(?:realiz|desarroll|implement|requier|gestion|administr|constru|disen)\w*|sin funciones de)\b', clause
+            ):
+                continue
             for match in actions.finditer(clause):
-                local = clause[match.start():match.end() + 160]
-                for obj in objects.finditer(clause, match.end(), min(len(clause), match.end() + 160)):
-                    gap = clause[match.end():obj.start()]
-                    if not _alternatives(tuple(group.get("gap_excludes", []))).search(gap):
-                        return local
-    return None
+                obj = objects.search(clause, match.end(), min(len(clause), match.end() + 100))
+                if obj and not matches_any(clause[match.end():obj.start()], group.get('gap_excludes')):
+                    yield clause[match.start():obj.end() + 55]
+                    break

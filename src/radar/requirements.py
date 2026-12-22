@@ -20,7 +20,7 @@ def qualification_aliases():
 @lru_cache(maxsize=16)
 def clauses(description):
     text = job_text(description).role.replace("ing.", "ing")
-    return tuple(c.strip() for c in re.split(r"\n|;|(?<=[.!?])\s+", text) if c.strip())
+    return tuple(c.strip() for c in re.split(r"\n|;|(?<=[.!?])\s+|\s+-\s+(?=[a-z])", text) if c.strip())
 
 
 def assessment(status, reason, quote="", required=True, **extra):
@@ -283,10 +283,9 @@ def required_degree(description):
             continue
         candidates.append((min(level for _, level in levels), optional(clause), clause))
     mandatory = [c for c in candidates if not c[1]]
-    pool = mandatory or candidates
-    if not pool:
+    if not mandatory:
         return None, ""
-    level, _, quote = min(pool, key=lambda c: c[0])
+    level, _, quote = min(mandatory, key=lambda c: c[0])
     return level, quote
 
 
@@ -308,10 +307,11 @@ def required_years(description):
             continue
         candidates.append((round(_years_to_months(match[1], match[2])), optional(clause), clause))
     mandatory = [c for c in candidates if not c[1]]
-    pool = mandatory or candidates
-    if not pool:
+    if not mandatory:
         return None, ""
-    months, _, quote = min(pool, key=lambda c: c[0])
+    # A shorter specialty requirement cannot reduce the explicit total career minimum.
+    general = [c for c in mandatory if re.search(r'\bexperiencia (?:laboral )?(?:general|total)\b', c[2])]
+    months, _, quote = min(general or mandatory, key=lambda c: c[0])
     return months, quote
 
 

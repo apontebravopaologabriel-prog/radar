@@ -150,6 +150,7 @@ def _work_days(text: str) -> tuple[str, str]:
     if day:
         # Preserve continuing clauses such as a separate Saturday shift, but not unrelated sections.
         quote = DAY_SECTION.split(text[day.start():day.end() + 160], maxsplit=1)[0].strip()
+        quote = RECRUITING.split(quote, maxsplit=1)[0].strip()
         tail = NOT_WEEKEND.sub('', quote[day.end() - day.start():])
         optional = OPTIONAL_WEEKEND.search(tail)
         tail = OPTIONAL_WEEKEND.sub('', tail)
@@ -234,7 +235,9 @@ def work_conditions(description: str) -> dict[str, tuple[str, str]]:
     if general and (signal or (initial and not later_general)):
         regime = ('Por confirmar', ' · '.join((regimes['general'], _quote(text, signal or initial))))
     elif later_general and 'mype' not in regimes:
-        regime = ('Régimen General explícito', f'{_quote(text, initial)} · {regimes["general"]}')
+        # A future payroll promise is not the starting contract. Keep both quotes.
+        entry = 'Sin planilla explícito' if no_planilla else 'Honorarios explícitos'
+        regime = (entry, f'{_quote(text, initial)} · {regimes["general"]}')
     elif len(regimes) > 1:
         regime = ('Por confirmar', ' · '.join(regimes.values()))
     elif regimes:

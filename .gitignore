@@ -21,9 +21,20 @@ backups/
 .env.*
 !.env.example
 # Local personal data and exports
+*.pdf
+*.docx
+*.pfx
+*.pem
+*.key
+*.jsonl
+*.csv
+*.xlsx
 cv_master.json*
 cv_imports/
 secrets.json*
+auth.json
+webview/
+chromium/
 targets/
 cvs/
 photo.jpg

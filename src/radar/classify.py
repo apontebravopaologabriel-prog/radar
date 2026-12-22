@@ -4,7 +4,7 @@ import re
 from functools import cache
 
 from radar.careers import CareerPack, default_pack
-from radar.classification_text import contains, context_evidence, job_text
+from radar.classification_text import contains, duty_matches, job_text, matches_any
 from radar.domain.models import ClassifiedJob, Evidence, RawJob
 from radar.normalize import normalize_text
 from radar.requirements import required_years
@@ -55,13 +55,11 @@ def _title_contains(title: str, phrase: str) -> bool:
 
 
 def _area_score(title: str, description: str, phrases: tuple[str, ...], weak: frozenset[str]) -> tuple[float, str | None, bool]:
-    """Puntaje acumulado de un área: título 3, menciones fuertes en la descripción 0.8 (máx. 3) y
-    débiles 0.25 (máx. 2). Devuelve (puntaje, mejor frase, ¿hubo coincidencia en el título?)."""
-    score, best, in_title = 0.0, None, False
+    """Count the longest title anchor once; cap repeated and overlapping duty phrases."""
+    score, best, anchor = 0.0, None, None
     for phrase in sorted(phrases, key=len, reverse=True):
         if _title_contains(title, phrase):
-            score += 3.0 + len(phrase) / 100
-            best, in_title = best or phrase, True
+            anchor = anchor or phrase
             continue
         if phrase not in description:
             continue
@@ -69,7 +67,11 @@ def _area_score(title: str, description: str, phrases: tuple[str, ...], weak: fr
         if hits:
             score += (0.25 * min(hits, 2)) if phrase in weak else (0.8 * min(hits, 3))
             best = best or phrase
-    return score, best, in_title
+    return (min(score, 2.4) + (3.0 + len(anchor) / 100 if anchor else 0), anchor or best, bool(anchor))
+
+
+# Listing the teams a role liaises with is not evidence that the role belongs to those teams.
+_COUNTERPART = re.compile(r'\b(?:coordinar|coordinando|coordinacion|colaborar|colaboracion|comunicacion) con (?:las? )?(?:areas? de )?[^.;\n]{1,100}')
 
 
 def classify(job: RawJob, pack: CareerPack | None = None) -> ClassifiedJob:
@@ -78,12 +80,14 @@ def classify(job: RawJob, pack: CareerPack | None = None) -> ClassifiedJob:
     sections = job_text(job.description)
     description = normalize_text(sections.role).replace("_", " ")
     text = f"{title} {description}"
+    duties = _COUNTERPART.sub(' ', '\n'.join(sections.duties)).replace('_', ' ')
+    clauses = tuple(duties.splitlines())
     matched: list[tuple[float, int, Evidence]] = []
     commercial_title = None
     has_core_target = any(_contains(title, p) for p in (*pack.target_titles, *pack.target_secondary_titles))
     for area, phrases in pack.out_of_focus_rules.items():
         title_phrase = next((p for p in sorted(phrases, key=len, reverse=True) if _contains(title, p)), None)
-        phrase = title_phrase or next((p for p in phrases if p in description and len(_word(p).findall(description)) >= 3), None)
+        phrase = title_phrase or next((p for p in phrases if p in duties and len(_word(p).findall(duties)) >= 3), None)
         if phrase:
             commercial_title = commercial_title or title_phrase
             weight = (2.0 if has_core_target else 4.0) if title_phrase else 0.5
@@ -91,19 +95,32 @@ def classify(job: RawJob, pack: CareerPack | None = None) -> ClassifiedJob:
     excluded_title = next((p for p in pack.excluded_title_signals if _contains(title, p)), None)
     any_title_hit = False
     for order, (area, phrases) in enumerate(pack.area_rules.items()):
-        rule = pack.area_evidence_rules.get(area)
-        contextual = context_evidence(title, sections, rule) if rule else None
-        if rule and not contextual:
+        rule = pack.area_evidence_rules.get(area, {})
+        if matches_any(title, rule.get('title_none')):
             continue
-        score, phrase, in_title = _area_score(title, description, phrases, pack.weak_terms)
-        if contextual and score < MIN_AREA_SCORE:
-            score, phrase = MIN_AREA_SCORE, phrase or contextual[:160]
+        explicit = matches_any(title, rule.get('title_any'))
+        witnesses = list(dict.fromkeys(duty_matches(clauses, rule)))
+        if rule and not rule.get('allow_keywords') and not (explicit or witnesses):
+            continue
+        score, phrase, in_title = _area_score(title, duties, phrases, pack.weak_terms)
+        if explicit:
+            score = max(score, 3.0) + 2.5
+            in_title = True
+        # An incidental budget or vendor mention cannot define an occupation. Multiple
+        # independent duties can outweigh a hybrid title such as “Datos de Operaciones”.
+        if witnesses and (not rule.get('allow_keywords') or score >= MIN_AREA_SCORE or len(witnesses) >= 2):
+            score += 1.8 if len(witnesses) == 1 else 4.0
+            phrase = phrase or witnesses[0]
+        contextual = witnesses[0] if witnesses else title if explicit else None
+        if explicit and not phrase:
+            phrase = title
         if not phrase or score < MIN_AREA_SCORE:
             continue
         if commercial_title and not in_title:
             score -= 0.75
         any_title_hit = any_title_hit or in_title
-        matched.append((score, order, Evidence(area, min(0.92, 0.5 + score / 10), contextual[:220] if contextual else _evidence(text, phrase))))
+        quote = contextual[:220] if contextual else _evidence(title if in_title else duties, phrase)
+        matched.append((score, order, Evidence(area, min(0.92, 0.5 + score / 10), quote)))
     if excluded_title and not any_title_hit and not commercial_title:
         matched = [(0, 0, Evidence("Otras", 0.6, f"Título fuera del foco: {excluded_title}"))]
     excluded_role = next((p for p in pack.excluded_role_signals if contains(description, p)), None)

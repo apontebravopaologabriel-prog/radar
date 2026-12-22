@@ -18,7 +18,7 @@ DETAIL = "https://oferta.computrabajo.com/offer/"
 
 # Use standard HTML content negotiation while keeping Radar's identity explicit.
 HEADERS = {
-    "User-Agent": f"Mozilla/5.0 (compatible; Radar/{__version__}; +https://github.com/apontebravopaologabriel-prog/radar)",
+    "User-Agent": f"Mozilla/5.0 (compatible; Radar/{__version__}; Career Intelligence PE)",
     "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
     "Accept-Language": "es-PE,es;q=0.9",
 }

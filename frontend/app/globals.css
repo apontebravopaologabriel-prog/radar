@@ -633,6 +633,10 @@ solo ícono */
 .release-notice, .radar-tip { position: fixed; right: 24px; z-index: 65; background: #171717; border: 1px solid #555; color: #ddd; padding: 14px; font-size: 12px; box-shadow: 0 6px 24px #0008; }
 .release-notice { bottom: 24px; display: flex; align-items: center; gap: 14px; }
 .release-notice a { text-decoration: underline; }
-.radar-tip { top: 80px; width: min(340px, calc(100vw - 48px)); }
+.radar-tip { inset: auto; margin: 0; overflow: visible; width: min(340px, calc(100vw - 24px)); color-scheme: dark; }
+.radar-tip::backdrop { background: transparent; }
+.radar-tip::before { content: ''; position: fixed; z-index: -1; left: var(--tip-x); top: var(--tip-y); width: var(--tip-w); height: var(--tip-h); border: 1px solid white; box-shadow: 0 0 0 200vmax #0009; pointer-events: none; }
+.radar-tip h3 { margin-top: 6px; }
+.radar-tip button:last-child { background: #eee; color: #171717; margin-right: 0; }
 .radar-tip p { line-height: 1.6; margin: 12px 0; }
 .radar-tip button, .release-notice button { padding: 8px 12px; border: 1px solid #555; margin-right: 8px; cursor: pointer; }
