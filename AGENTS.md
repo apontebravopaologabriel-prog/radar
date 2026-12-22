@@ -58,6 +58,16 @@ Frontend (`frontend/`):
 - Maintenance (`system.py` `run_maintenance`): closed `TASKS` include `repair_data`, `expire_stale`, `check_applications`, `market_snapshot`, `backup`, `deduplicate_jobs` (cross-portal/district merge within 30 days, same geo bucket), and `compact_db` (prunes redundant `job_observations`, clears old `job_sources.raw_payload`, deletes orphaned `job_market_classifications`, and runs `VACUUM` after automatic backup).
 - Descriptions render with the local Markdown renderer. Never use `dangerouslySetInnerHTML` with external content.
 
+## Product focus
+
+Radar prioritizes market analysis: demand by role and location, skills, published salaries and capture coverage. Core actions (filtering, refreshing, tracking, importing a CV, and managing company exclusions) must work without AI. Keep offer comparisons and interview synthesis available to clients through existing tools rather than adding permanent controls or dedicated tabs. Prioritize changes that make market figures easier to interpret: scope, denominator, missing data and sample coverage.
+
+## Connect an external agent via MCP
+
+When the user asks you to connect to Radar, check whether the current client already exposes the `radar` MCP server. If available, call `health` first. If not configured, follow [the client setup guide](docs/mcp.md#connect-a-client): use **Ajustes → Clientes MCP** or run `radar mcp config` to obtain the local stdio command. Install only with the user's approval, or give them the snippet and ask them to restart the client. This file is a guide, not a connection; the client must support local stdio MCP. The internal agent can stay off.
+
+Default to read-only. Confirm the market, geography and date range for market questions; use `analyze_market` for totals and `search_saved_jobs` for examples. Report counts as Radar's captured sample, not all vacancies. Do not enable writes or disclose full CV data without explicit authorization. See [MCP permissions](docs/mcp.md#independent-permissions) and [the client skill](docs/skills/radar/SKILL.md).
+
 ## Tools and agent contracts
 
 - Register new tools in their domain module with the decorator from `tools/registry.py`; if it writes, `write=True` (it appears as a confirmation card). Add it to the table in `docs/agent.md`, regenerate the skill (`radar skill export --out docs/skills`) and cover it in `tests/test_tools.py`.

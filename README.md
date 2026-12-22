@@ -59,7 +59,7 @@ Si se abre el navegador, deja la terminal abierta. Puedes entrar en [Radar local
 
 ## Actualizar ofertas
 
-Pulsa **↻ Actualizar ofertas** a la izquierda, encima de Ajustes, o ve a **Ajustes → Actualizaciones**. Elige el mercado y el tipo de búsqueda y pulsa **Actualizar ahora**. No necesitas el agente.
+Pulsa el icono de radar (**Actualizar ofertas**) a la izquierda, encima de Ajustes, o ve a **Ajustes → Actualizaciones**. Elige el mercado y el tipo de búsqueda y pulsa **Actualizar ahora**. No necesitas el agente.
 
 | Opción | Cuándo usarla |
 | --- | --- |

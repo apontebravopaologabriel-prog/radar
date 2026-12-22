@@ -20,6 +20,7 @@ import {
 } from "../lib/radar-format";
 import type { CountrySummary, DepartmentSummary, DistrictSummary, Filters, Job, MapMode } from "../types";
 import { OPEN_JOB_EVENT } from "./agent/Markdown";
+import RadarMark from "./agent/RadarMark";
 import ApplicationsView from "./ProcessesView";
 import MarketControls from "./MarketControls";
 import FirstRun from "./settings/FirstRun";
@@ -801,7 +802,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
           <button className={activeView === "analysis" ? "active" : ""} type="button" aria-label="Análisis" title="Análisis" onClick={() => selectView("analysis")}><span aria-hidden="true">▦</span></button>
           <button className={activeView === "applications" ? "active" : ""} type="button" aria-label="Mi búsqueda" title="Mi búsqueda" onClick={() => selectView("applications")}><span aria-hidden="true">✓</span></button>
           <button type="button" aria-label="Actualizar ofertas" title="Actualizar ofertas" aria-haspopup="dialog" onClick={() => setRefreshOpen(true)}>
-            <span aria-hidden="true">↻</span>
+            <span className="refresh-icon" aria-hidden="true"><RadarMark size={18} spinning={refresh.state?.running} />{refresh.state?.running && <i />}</span>
             {refresh.state?.running && <small className="refresh-progress" role="status">{refreshMessage(refresh.state)}</small>}
           </button>
         </nav>

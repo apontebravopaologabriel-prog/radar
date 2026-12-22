@@ -7,7 +7,7 @@ const TIPS = [
   ['[aria-controls="radar-controls-panel"]', "Encuentra lo que te interesa", "Filtra por puesto, mercado, área, fecha o modalidad. En Más filtros puedes elegir sueldo, experiencia y competencias."],
   [".offer-scroll-heading", "Organiza tus ofertas", "Abre la oferta para revisar requisitos. ★ guarda, el ojo oculta y ✓ Postulé registra un envío que ya hiciste. No envía la solicitud."],
   ['.mode-rail [aria-label="Análisis"]', "Compara el mercado", "Análisis muestra sueldos, competencias y experiencia para tu selección. Tus favoritos y ofertas ocultas no cambian las cifras."],
-  ['.mode-rail [aria-label="Mi búsqueda"]', "Sigue cada proceso", "En Mi búsqueda registra contactos, pruebas, entrevistas u ofertas. Guarda el próximo paso o archiva el proceso. Usa ↻ para buscar nuevas vacantes."],
+  ['.mode-rail [aria-label="Mi búsqueda"]', "Sigue cada proceso", "En Mi búsqueda registra contactos, pruebas, entrevistas u ofertas. Guarda el próximo paso o archiva el proceso. Usa el icono de radar para actualizar ofertas. El barrido se mueve mientras busca; pasa el mouse sobre el icono para ver el progreso."],
 ];
 
 export default function QuickTips({ onFinish }: { onFinish: () => void }) {

@@ -46,21 +46,26 @@ export default function MarketProfileEditor({ reference }: { reference: string }
     </select></label>
     {market !== reference && <p className="m-sub">Estás editando otro mercado. El puntaje de encaje se calcula solo para la carrera de referencia.</p>}
     {loading ? <p role="status">Cargando preferencias…</p> : loaded ? <form onSubmit={event => { event.preventDefault(); void save(); }}><fieldset className="market-profile-fields" disabled={saving}>
-      <PriorityFields value={preferences.priority ?? {}} onChange={priority => setPreferences(prev => ({ ...prev, priority }))} />
-      <p className="m-sub">Los criterios siguientes ayudan a evaluar ofertas. En el mapa, el perfil guardado usa los filtros de área, cargo, nivel, lugar y modalidad.</p>
+
       <label>Áreas de interés (selección múltiple)<select multiple value={preferences.areas || []} onChange={(e) => setField("areas", Array.from(e.target.selectedOptions, (option) => option.value))}>
         {[...new Set([...(current?.areas.core || []), ...(current?.areas.adjacent || []), ...(preferences.areas || [])])].map((area) => <option key={area} value={area}>{area}</option>)}
       </select></label>
       <button type="button" onClick={() => setField("areas", [])}>Usar todas las áreas</button>
-      {([["roles", "Puestos de interés", "Analista de datos\nAnalista de operaciones"], ["locations", "Ubicaciones", "Lima\nArequipa"], ["excluded_titles", "Títulos que quieres excluir", "Ventas\nCall center"]] as const).map(([key, label, placeholder]) =>
+      {([["roles", "Puestos de interés", "Analista de datos\nAnalista de operaciones"], ["locations", "Ciudad o región", "Lima\nArequipa"]] as const).map(([key, label, placeholder]) =>
         <label key={key}>{label} · uno por línea<textarea value={(preferences[key] || []).join("\n")} placeholder={placeholder} onChange={(e) => setField(key, e.target.value.split("\n"))} onBlur={(e) => setField(key, splitLines(e.target.value))} /></label>)}
-      <label>Seniority<select multiple value={preferences.seniority || []} onChange={(e) => setField("seniority", Array.from(e.target.selectedOptions, (option) => option.value))}>
-        <option value="intern">Practicante</option><option value="junior">Junior</option><option value="mid">Intermedio</option><option value="senior">Senior</option>
-      </select></label>
       <label>Modalidad<select multiple value={preferences.work_modes || []} onChange={(e) => setField("work_modes", Array.from(e.target.selectedOptions, (option) => option.value))}>
         <option value="onsite">Presencial</option><option value="hybrid">Híbrido</option><option value="remote">Remoto</option>
       </select></label>
-      <button type="button" onClick={() => { setField("seniority", []); setField("work_modes", []); }}>Cualquier seniority y modalidad</button>
+      <button type="button" onClick={() => setField("work_modes", [])}>Cualquier modalidad</button>
+      <details className="set-advanced">
+        <summary>Preferencias avanzadas</summary>
+        <label>Nivel<select multiple value={preferences.seniority || []} onChange={(e) => setField("seniority", Array.from(e.target.selectedOptions, (option) => option.value))}>
+          <option value="intern">Practicante</option><option value="junior">Junior</option><option value="mid">Intermedio</option><option value="senior">Senior</option>
+        </select></label>
+        <button type="button" onClick={() => setField("seniority", [])}>Cualquier nivel</button>
+        <label>Títulos que quieres excluir · uno por línea<textarea value={(preferences.excluded_titles || []).join("\n")} onChange={(e) => setField("excluded_titles", e.target.value.split("\n"))} onBlur={(e) => setField("excluded_titles", splitLines(e.target.value))} /></label>
+        <PriorityFields value={preferences.priority ?? {}} onChange={priority => setPreferences(prev => ({ ...prev, priority }))} />
+      </details>
       <button type="submit" className="m-primary">{saving ? "Guardando…" : "Guardar búsqueda de este mercado"}</button>
     </fieldset></form> : null}
     {message && <p role="status">{message}</p>}

@@ -9,7 +9,6 @@
   transition: transform .16s ease, opacity .16s ease, border-color .12s, background .12s;
 }
 .agent-dock .agent-launch { display: grid; place-items: center; }
-.agent-dock .agent-launch .radar-mark { width: 16px; height: 16px; }
 .agent-dock button:hover, .agent-dock a:hover, .agent-dock button:focus-visible, .agent-dock a:focus-visible, .agent-dock button[aria-pressed="true"] {
   border-color: #eeeeee; color: #ffffff; background: #272727e6;
 }

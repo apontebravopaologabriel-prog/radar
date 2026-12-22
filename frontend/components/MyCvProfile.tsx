@@ -14,8 +14,8 @@ export default function MyCvProfile({ career, onChanged }: { career: Career; onC
   const changed = () => { setEpoch((value) => value + 1); onChanged?.(); };
   return <div className="mycv-profile">
     {error && <p role="alert" className="mycv-message">{error}</p>}
+    <details className="mycv-section"><summary>Importar o actualizar mi CV (PDF / Word)</summary><CvImportPanel careerId={career.active} allowManual onSaved={changed} /></details>
     <CvHistoryEditor key={`history-${epoch}`} onChanged={onChanged} />
     <details className="mycv-section"><summary>Datos personales y preferencias de búsqueda</summary><ProfileTab key={`profile-${epoch}`} career={career} onError={(reason) => setError(reason instanceof Error ? reason.message : "No se pudo guardar.")} /></details>
-    <details className="mycv-section"><summary>Importar o actualizar desde PDF / Word</summary><CvImportPanel careerId={career.active} allowManual onSaved={changed} /></details>
   </div>;
 }

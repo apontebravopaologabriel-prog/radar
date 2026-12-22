@@ -35,7 +35,11 @@
 .radar-minimal .sidebar.tool-filters { top: auto; bottom: 65px; right: 18px; width: min(320px, calc(100% - 94px)); max-height: calc(100% - 128px); overflow-y: auto; overflow-x: hidden; padding: 14px; border: 1px solid #555; }
 .radar-minimal .primary-filters { display: grid; grid-template-columns: minmax(0, 1fr) 124px; align-items: end; gap: 8px; margin-top: 12px; }
 .radar-minimal .mode-rail button { position: relative; }
-.refresh-progress { position: absolute; left: 100%; padding: 8px; background: #212121; border: 1px solid #555; color: #ddd; white-space: nowrap; font-size: 11px; }
+.mode-rail .refresh-icon { position: relative; display: grid; place-items: center; }
+.refresh-icon i { display: none; position: absolute; top: -2px; right: -4px; width: 5px; height: 5px; border-radius: 50%; background: #eee; }
+@media (prefers-reduced-motion: reduce) { .refresh-icon i { display: block; } }
+.refresh-progress { opacity: 0; pointer-events: none; position: absolute; left: 100%; padding: 8px; background: #212121; border: 1px solid #555; color: #ddd; white-space: nowrap; font-size: 11px; }
+.mode-rail button:is(:hover, :focus-visible) .refresh-progress { opacity: 1; }
 .radar-minimal .offer-scroll-empty { display: block; font-size: 12px; color: #bbb; }
 .empty-action { border: 0; background: transparent; font: inherit; padding: 4px; text-decoration: underline; color: #eee; cursor: pointer; }
 .radar-minimal .filter-section > details { border-top: 1px solid #444; padding: 6px 0; }

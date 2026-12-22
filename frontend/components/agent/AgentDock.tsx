@@ -168,7 +168,7 @@ export default function AgentDock({ context }: { context?: AgentContext }) {
   return (
     <>
       <div className="agent-dock" aria-label="Controles de Radar">
-        {enabled && <button className="agent-launch" type="button" onClick={toggle} aria-pressed={open} aria-label={open ? "Cerrar agente" : "Abrir agente"} title={`${open ? "Cerrar" : "Abrir"} agente (Ctrl+J)`}><RadarMark size={16} spinning={open} /></button>}
+        {enabled && <button className="agent-launch" type="button" onClick={toggle} aria-pressed={open} aria-label={open ? "Cerrar agente" : "Abrir agente"} title={`${open ? "Cerrar" : "Abrir"} agente (Ctrl+J)`}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden="true"><path d="M2 3h12v8H7l-4 3v-3H2z" /><path d="M5 7h6" /></svg></button>}
         <a href="/ajustes" title="Ajustes" aria-label="Ajustes">⚙</a>
       </div>
       {enabled && open && effectiveMode === "float" && geo && (

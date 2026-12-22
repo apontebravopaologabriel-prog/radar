@@ -1,5 +1,6 @@
 "use client";
 
+import CompanyVetoButton from "../CompanyVetoButton";
 import JobFacts, { JobEvidence } from "./JobFacts";
 import { memo, useState } from "react";
 import { APPLIED_STATES, formatDate, formatSalary, renderMarkdown, sourceLabel } from "../../lib/radar-format";
@@ -147,7 +148,7 @@ export const MapJobPopover = memo(function MapJobPopover({
             {fit.lower_bound != null && fit.upper_bound != null ? <div className="popover-fit-range">
               <div><strong>{fit.lower_bound}{fit.lower_bound !== fit.upper_bound && `–${fit.upper_bound}`} pts</strong>{fit.coverage != null && <span>{fit.coverage}% de cobertura</span>}</div>
               <div className="popover-fit-bar" aria-hidden="true"><span style={{ width: `${fit.upper_bound}%` }} /><span style={{ width: `${fit.lower_bound}%` }} /></div>
-              <small>Claro: respaldado · rayado: por verificar</small>
+              <small>Los puntos comparan los requisitos de la oferta con la evidencia de tu perfil. Claro: respaldado · rayado: por verificar. No es una probabilidad de contratación.</small>
             </div> : <p className="popover-company">{fit.summary}</p>}
             {evidence.length > 0 && <ul className="popover-criteria">
               {evidence.map((item) => {
@@ -176,6 +177,7 @@ export const MapJobPopover = memo(function MapJobPopover({
             {conditions && <div className="popover-kv-row"><span>Condiciones</span><div>{conditions.value}</div></div>}
             <JobEvidence job={selectedJob} />
             {!alerts.length && !conditions && !hasEvidence && <p className="popover-company">No hay avisos disponibles. Confirma las condiciones en el portal.</p>}
+            <CompanyVetoButton key={selectedJob.id} company={selectedJob.company} />
           </div>}
         </section>
         {selectedJob.user_status === "hidden" && onRestore && (

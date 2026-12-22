@@ -58,8 +58,8 @@ export default function FirstRun({ markets, current, onMarket, refresh }: Props)
       {requested && !refresh.starting && !refresh.error && refresh.state && refresh.state.status !== "idle" && <div className="m-card">{refreshMessage(refresh.state)}
         {refresh.state.running && <progress aria-label="Progreso" max={refresh.state.total || 1} value={refresh.state.total ? refresh.state.done : undefined} />}
       </div>}
-      {requested && refresh.error && <p role="alert">{refresh.error} Puedes reintentar desde ↻.</p>}
-      {!requested && <p className="m-sub">Usa ↻ cuando quieras buscar ofertas.</p>}
+      {requested && refresh.error && <p role="alert">{refresh.error} Puedes reintentar desde «Actualizar ofertas».</p>}
+      {!requested && <p className="m-sub">Usa el icono de radar en la barra izquierda cuando quieras buscar ofertas.</p>}
       <button className="m-primary" onClick={() => setScreen("tour")}>Ver guía rápida · 30 s</button>
       <button className="m-link" onClick={dismiss}>Omitir tutorial</button>
     </div>
