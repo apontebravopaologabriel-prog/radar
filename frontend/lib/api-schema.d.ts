@@ -1166,6 +1166,11 @@ export interface components {
             jobs: (components["schemas"]["SlimJob"] | components["schemas"]["FullJob"])[];
             /** Offset */
             offset: number;
+            /**
+             * Provisional
+             * @default false
+             */
+            provisional?: boolean;
             /** Total */
             total: number;
         };
@@ -2067,6 +2072,7 @@ export interface operations {
                 max_salary?: number | null;
                 min_salary?: number | null;
                 offset?: number;
+                preview?: boolean;
                 profile_mode?: string;
                 relevance_tier?: string | null;
                 search?: string | null;

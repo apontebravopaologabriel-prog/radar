@@ -80,6 +80,7 @@ The map opens in Ofertas, sorted by fit points descending when a profile is conf
 - Performance: list endpoints use an index on `job_sources(job_id, last_seen_at)`, selective gzip (not for
   `/api/chat`), `slim` listings without descriptions (fetched on open via `/api/jobs/{id}/description`),
   an offer list window sized from its viewport with four extra rows per edge, and MapLibre loaded on demand.
+  The map requests `slim=1&preview=1`. If market projections need rebuilding, the API returns saved rows with `provisional=true` without waiting for the rebuild lock. The client then requests the same filters without preview and replaces the temporary results when ready. Analysis and ordinary list calls still wait for current classifications.
   Fixed-height cards preserve the scroll range using top and bottom spacers; keyboard selection scrolls into view.
   District selection changes the highlight and list without rebuilding the market map sources.
   The generated offer contract distinguishes the `slim` row, which carries `has_description`, from the

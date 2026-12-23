@@ -8,14 +8,18 @@ type JobDescription = paths["/api/jobs/{job_id}/description"]["get"]["responses"
 type PersonalJobsPath = "/api/jobs/hidden" | "/api/jobs/favorites" | "/api/jobs/applied";
 type PersonalJobs = paths[PersonalJobsPath]["get"]["responses"][200]["content"]["application/json"];
 
-export async function fetchJobs(filters: Filters, signal?: AbortSignal): Promise<JobPage["jobs"]> {
+export async function fetchJobs(filters: Filters, signal?: AbortSignal, onPreview?: (jobs: JobPage["jobs"]) => void): Promise<JobPage["jobs"]> {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
     if (value) params.set(key, value);
   }
   params.set("slim", "1"); // sin descripciones: pesan ~80 % del listado; se piden al abrir una oferta
   params.set("include_applied", "false");
-  return (await requestJson<JobPage>(`/api/jobs?${params.toString()}`, { signal })).jobs;
+  const url = `/api/jobs?${params.toString()}`;
+  const page = await requestJson<JobPage>(onPreview ? `${url}&preview=1` : url, { signal });
+  if (!page.provisional || !onPreview || signal?.aborted) return page.jobs;
+  onPreview(page.jobs);
+  return (await requestJson<JobPage>(url, { signal })).jobs;
 }
 
 export function fetchJobContent(id: string, signal?: AbortSignal, market?: string): Promise<JobDescription> {

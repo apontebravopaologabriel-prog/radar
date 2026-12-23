@@ -238,10 +238,14 @@ class FullJob(JobFields):
     description: str | None
 
 
-class JobPage(BaseModel):
-    jobs: list[SlimJob | FullJob]
+class _Page(BaseModel):
     total: int
     offset: int
+
+
+class JobPage(_Page):
+    jobs: list[SlimJob | FullJob]
+    provisional: bool = False
 
 
 class FullJobList(BaseModel):
@@ -251,6 +255,18 @@ class FullJobList(BaseModel):
 
 class JobById(BaseModel):
     job: SlimJob
+
+
+_SLIM_JOB_KEYS = frozenset(SlimJob.model_fields)
+_FULL_JOB_KEYS = frozenset(FullJob.model_fields)
+
+
+def _project_job_fields(item: dict[str, Any], slim: bool) -> dict[str, Any]:
+    keys = _SLIM_JOB_KEYS if slim else _FULL_JOB_KEYS
+    projected = {k: item[k] for k in keys if k in item}
+    projected.setdefault("score", None)
+    projected.setdefault("company_registry", None)
+    return projected
 
 
 class FitBreakdownItem(BaseModel):
@@ -313,7 +329,7 @@ class AnalysisJob(SlimJob):
     condition_evidence: str | None = None
 
 
-class AnalysisJobPage(JobPage):
+class AnalysisJobPage(_Page):
     jobs: list[AnalysisJob]
 
 
@@ -357,6 +373,7 @@ def jobs(
     include_hidden: bool = False,
     include_applied: bool = True,
     slim: bool = False,
+    preview: bool = False,
     limit: int | None = Query(default=None, ge=1, le=1000),
     offset: int = Query(default=0, ge=0),
 ) -> dict[str, Any]:
@@ -372,8 +389,12 @@ def jobs(
             load_pack(market_id)
         except CareerPackError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+    from radar.markets import market_needs_backfill
+
+    provisional = bool(preview and slim and market_id and market_needs_backfill(market_id))
     rows = list_jobs(
         limit=None,
+        preview_market=provisional,
         market_id=market_id,
         geo_scope=geo_scope,
         country=country,
@@ -406,7 +427,15 @@ def jobs(
         rows.sort(key=lambda row: (row.get("score") is None, -(row.get("score") or 0)))
     page = rows[offset : offset + limit] if limit is not None else rows[offset:]
     records = company_records()
-    return {"jobs": [_slimmed(_with_location(row, records=records), slim) for row in page], "total": len(rows), "offset": offset}
+    from fastapi.responses import JSONResponse
+
+    payload = {
+        "jobs": [_project_job_fields(_slimmed(_with_location(row, records=records), slim), slim) for row in page],
+        "total": len(rows),
+        "offset": offset,
+        "provisional": provisional,
+    }
+    return JSONResponse(content=payload)
 
 
 @app.get("/api/jobs/{job_id}/description", response_model=JobDescription, response_model_exclude_unset=True)

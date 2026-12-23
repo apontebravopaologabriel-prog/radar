@@ -26,8 +26,8 @@ def pack_hash(pack) -> str:
     from dataclasses import asdict
 
     data = asdict(pack)
-    for key in ("queries", "market_queries", "national_queries", "regional_queries", "district_queries", "global_queries"):
-        data.pop(key, None)
+    for field in ("queries", "market_queries", "national_queries", "regional_queries", "district_queries", "global_queries"):
+        data.pop(field, None)
     for skill in data["skills"].values():
         skill.pop("analysis_group")
     digest = hashlib.sha256(json.dumps([CLASSIFIER_VERSION, data], sort_keys=True,
@@ -98,6 +98,27 @@ def _db_stamp(db_file) -> tuple[int, int]:
     return (db_mtime, wal_mtime)
 
 
+def market_needs_backfill(market_id: str) -> bool:
+    from radar.db.database import connection, database_path
+
+    version = pack_hash(load_pack(market_id))
+    db_file = database_path().resolve()
+    cache_key = (str(db_file), market_id)
+    stamp = (*_db_stamp(db_file), version)
+    if _BACKFILL_WARM.get(cache_key) == stamp:
+        return False
+    with connection() as conn:
+        pending = conn.execute(
+            """SELECT EXISTS(SELECT 1 FROM jobs j
+            LEFT JOIN job_market_classifications m ON m.job_id=j.id AND m.market_id=%s
+            WHERE m.job_id IS NULL OR m.rules_hash<>%s
+            OR (j.content_hash IS NOT NULL AND m.content_hash IS NOT j.content_hash))""", (market_id, version),
+        ).fetchone()[0]
+    if not pending:
+        _BACKFILL_WARM[cache_key] = stamp
+    return bool(pending)
+
+
 def backfill_market(market_id: str) -> int:
     """Compute outside DB transactions; serialize rebuilds and write bounded batches.
 
@@ -106,22 +127,12 @@ def backfill_market(market_id: str) -> int:
     """
     from radar.db.database import connection, database_path
 
+    if not market_needs_backfill(market_id):
+        return 0
     pack = load_pack(market_id)
     version = pack_hash(pack)
     db_file = database_path().resolve()
     cache_key = (str(db_file), market_id)
-    stamp = (*_db_stamp(db_file), version)
-    if _BACKFILL_WARM.get(cache_key) == stamp:
-        return 0
-
-    def has_pending():
-        with connection() as conn:
-            return bool(conn.execute(
-                """SELECT EXISTS(SELECT 1 FROM jobs j
-                LEFT JOIN job_market_classifications m ON m.job_id=j.id AND m.market_id=%s
-                WHERE m.job_id IS NULL OR m.rules_hash<>%s
-                OR (j.content_hash IS NOT NULL AND m.content_hash IS NOT j.content_hash))""", (market_id, version),
-            ).fetchone()[0])
 
     def pending():
         with connection() as conn:
@@ -133,9 +144,6 @@ def backfill_market(market_id: str) -> int:
                 OR (j.content_hash IS NOT NULL AND m.content_hash IS NOT j.content_hash)""", (market_id, version),
             ).fetchall()
 
-    if not has_pending():
-        _BACKFILL_WARM[cache_key] = (*_db_stamp(db_file), version)
-        return 0
     changed = 0
     with _backfill_lock(str(db_file)):
         rows = pending()

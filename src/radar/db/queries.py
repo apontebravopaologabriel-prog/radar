@@ -62,6 +62,7 @@ def list_jobs(
     market_sample: bool = False,
     include_secondary: bool = False,
     include_description: bool = True,
+    preview_market: bool = False,
 ) -> list[dict[str, Any]]:
     from radar.query_context import CURRENT_QUERY
 
@@ -121,7 +122,7 @@ def list_jobs(
             limit = None
     if geo_scope == "lima_callao":
         limit = None
-    if market_id:
+    if market_id and not preview_market:
         from radar.markets import backfill_market
 
         backfill_market(market_id)

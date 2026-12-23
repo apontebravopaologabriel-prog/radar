@@ -230,7 +230,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
       ...filters, area: filters.area || (hasFocus ? "@focus" : ""), relevance_tier: "market",
       geo_scope: mapGeoScope, work_mode: mode === "world" ? filters.work_mode || "remote" : filters.work_mode,
     };
-    fetchJobs(selectedSkill ? { ...queryFilters, skill: selectedSkill } : queryFilters, controller.signal)
+    fetchJobs(selectedSkill ? { ...queryFilters, skill: selectedSkill } : queryFilters, controller.signal, setJobs)
       .then((result) => {
         if (controller.signal.aborted) return;
         setJobs(result);
@@ -962,6 +962,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
                     </div>
                   </div>
                   {traySearchInput}
+                  {loading && trayView === "active" && <span role="status" className="offer-scroll-empty">{jobs.length ? "Actualizando ofertas" : "Cargando ofertas"}<LoadingDots /></span>}
                   <div className="offer-scroll-list" ref={containerRef2}>
                     {trimmed2 && <div style={{ height: spacerHeight2 }} aria-hidden="true" />}
                     {pagedJobsMap.map((job) => <OfferSignalCard key={job.id} job={job} selected={selectedId === job.id} showHidden={showHidden} onSelect={selectJob} onToggleFavorite={toggleFavorite} onMarkApplied={(target) => void markApplied(target)} onQuickHide={(target) => void hideJob(target)} onRestore={(target) => void restoreJob(target)} />)}

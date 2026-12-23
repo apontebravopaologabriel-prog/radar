@@ -32,6 +32,19 @@ def overview(params=None):
     return response.json()
 
 
+def test_map_preview_serves_saved_rows_before_reclassification(offers):
+    with connection() as conn:
+        conn.execute("UPDATE job_market_classifications SET rules_hash='old' WHERE market_id='sistemas_software'")
+    params = {**BASE, "slim": 1, "preview": 1}
+    preview = client.get("/api/jobs", params=params).json()
+    assert preview["provisional"] and preview["total"] == 6
+    with connection() as conn:
+        assert conn.execute("SELECT count(*) FROM job_market_classifications WHERE rules_hash='old'").fetchone()[0] == 7
+    current = client.get("/api/jobs", params={**params, "preview": 0}).json()
+    assert not current["provisional"] and current["total"] == 6
+    assert client.get("/api/jobs", params=params).json() == current
+
+
 def test_overview_matches_map_and_every_breakdown_drills_into_exact_offers(offers):
     result = overview()
     mapped = client.get("/api/jobs", params={**BASE, "include_applied": "false", "slim": 1}).json()
