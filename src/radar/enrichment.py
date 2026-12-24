@@ -56,6 +56,12 @@ def infer_work_mode(job: RawJob) -> str:
 
 
 SECTOR_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Minería y energía", (
+        "mineria", "minero", "minera", "unidad minera", "operacion minera", "operaciones mineras",
+        "compania minera", "sociedad minera", "planta concentradora", "metalurgia", "metalurgico",
+        "hidrocarburos", "petroleo", "oil & gas", "oil and gas", "gas natural",
+        "central hidroelectrica", "generacion electrica", "energia renovable",
+    )),
     ("Finanzas y banca", ("banco", "banca", "financiera", "fintech", "afp", "seguros", "compliance")),
     ("Telecomunicaciones", ("telefonica", "telecomunicaciones", "telecom", "redes")),
     ("Automotriz y comercio", ("vehiculo", "vehiculos", "automotriz", "concesionario", "postventa")),

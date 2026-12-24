@@ -45,10 +45,16 @@ def infer_relevance(
     """
     pack = pack or default_pack()
     title = normalize_text(job.title)
+    company = normalize_text(job.company or "")
     sections = job_text(job.description)
     description = normalize_text(sections.role)
     areas = [area for area in [primary_area, *(secondary_areas or [])] if area]
     tier = _tier_for_area(primary_area, pack)
+
+    if pack.require_context:
+        context_text = f"{title} {company} {description}"
+        if not any(contains(context_text, phrase) for phrase in pack.context_terms):
+            return Relevance("out_of_focus", 0.92, "Sin contexto del sector del mercado")
 
     _COMMERCIAL_SOFT_EXCLUDES = {"comercial", "ventas", "analista comercial", "inteligencia comercial"}
     rule = pack.area_evidence_rules.get(primary_area, {})

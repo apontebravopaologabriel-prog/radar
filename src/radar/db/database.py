@@ -141,7 +141,7 @@ def _schema_section(start_marker: str, end_marker: str) -> str:
     return text[start : text.index(end_marker, start)]
 
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 
 def _relax_hidden_reason_check(conn: sqlite3.Connection) -> None:
@@ -259,16 +259,17 @@ def _ensure_runtime_schema(conn: sqlite3.Connection) -> None:
             from radar.agent.memory import migrate_legacy
 
             migrate_legacy(conn)
+        if current_version < 16:
+            conn.execute(
+                """UPDATE OR IGNORE job_sources
+                SET source_url = REPLACE(source_url, '/search-jobs/vacancy-details/', '/search-jobs?jobId=')
+                WHERE source_url LIKE '%empleosperu.gob.pe/search-jobs/vacancy-details/%'"""
+            )
+            conn.execute(
+                "DELETE FROM job_sources WHERE source_url LIKE '%empleosperu.gob.pe/search-jobs/vacancy-details/%'"
+            )
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     _relax_hidden_reason_check(conn)
-    conn.execute(
-        """UPDATE OR IGNORE job_sources
-        SET source_url = REPLACE(source_url, '/search-jobs/vacancy-details/', '/search-jobs?jobId=')
-        WHERE source_url LIKE '%empleosperu.gob.pe/search-jobs/vacancy-details/%'"""
-    )
-    conn.execute(
-        "DELETE FROM job_sources WHERE source_url LIKE '%empleosperu.gob.pe/search-jobs/vacancy-details/%'"
-    )
     conn.executemany(
         "INSERT INTO industrial_areas(name, slug) VALUES (%s, %s) ON CONFLICT DO NOTHING",
         _CATALOG_AREAS + _pack_areas(),

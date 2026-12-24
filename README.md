@@ -33,7 +33,7 @@ Si se abre el navegador, deja la terminal abierta. Puedes entrar en [Radar local
 
 ## Primeros pasos
 
-1. Elige **Ingeniería Industrial** o **Ingeniería de Sistemas y Software**. Puedes añadir otra carrera desde Ajustes → Búsqueda.
+1. Elige **Ingeniería Industrial**, **Ingeniería de Sistemas y Software**, **Economía y Finanzas** o **Minería y Energía**. Puedes añadir otra carrera desde Ajustes → Búsqueda.
 2. Pulsa **Comenzar a buscar ofertas**. Radar consulta portales públicos; puedes seguir explorando mientras trabaja. Si eliges **Explorar sin buscar ahora**, no se inicia esa búsqueda manual.
 3. Elige **Ver guía rápida** u **Omitir tutorial**. Puedes repetir los cinco pasos en **Ajustes → Guía rápida**.
 4. Abre una oferta y revisa su descripción. Si quieres comparar los requisitos con tu experiencia, importa un PDF con texto o un DOCX en **Ajustes → Mi CV**. Revisa los datos antes de guardarlos.

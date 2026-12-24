@@ -258,11 +258,12 @@ def set_career_track(career_id: str) -> dict:
         pack = load_pack(career_id)
     except CareerPackError as exc:
         raise ValueError(str(exc)) from exc
-    from radar.db.repository import recompute_scores
+    from radar.db.repository import recompute_other_market_scores, recompute_scores
 
     set_setting("career", pack.id)
     if profile := get_profile():
         recompute_scores(profile['id'])
+        recompute_other_market_scores(profile['id'])
     return {"active": pack.id, "name": pack.name}
 
 

@@ -1,0 +1,1892 @@
+{
+  "id": "economia_finanzas",
+  "name": "Economía y Finanzas",
+  "country": "PE",
+  "language": "es",
+  "areas": {
+    "core": [
+      "Planeamiento financiero y control de gestión",
+      "Finanzas corporativas y tesorería",
+      "Riesgos financieros y crédito",
+      "Inversiones y mercado de capitales",
+      "Banca y productos financieros",
+      "Economía aplicada y regulación",
+      "Costos y presupuestos"
+    ],
+    "adjacent": [
+      "Analítica financiera y datos",
+      "Auditoría financiera y compliance"
+    ],
+    "out_of_focus": [
+      "Ventas / Comercial",
+      "Contabilidad operativa y tributación",
+      "Otras"
+    ]
+  },
+  "area_slugs": {
+    "Planeamiento financiero y control de gestión": "planeamiento-financiero-fpa",
+    "Finanzas corporativas y tesorería": "finanzas-corporativas-tesoreria",
+    "Riesgos financieros y crédito": "riesgos-financieros-credito",
+    "Inversiones y mercado de capitales": "inversiones-mercado-capitales",
+    "Banca y productos financieros": "banca-productos-financieros",
+    "Economía aplicada y regulación": "economia-aplicada-regulacion",
+    "Costos y presupuestos": "costos-y-presupuestos",
+    "Analítica financiera y datos": "analitica-financiera-datos",
+    "Auditoría financiera y compliance": "auditoria-financiera-compliance",
+    "Ventas / Comercial": "ventas-comercial",
+    "Contabilidad operativa y tributación": "contabilidad-operativa-tributacion",
+    "Otras": "otras"
+  },
+  "area_rules": {
+    "Planeamiento financiero y control de gestión": [
+      "planeamiento financiero",
+      "planificacion financiera",
+      "fp&a",
+      "fpa",
+      "financial planning",
+      "control de gestion",
+      "control financiero",
+      "controller",
+      "business controller",
+      "financial controller",
+      "analista financiero",
+      "analista de finanzas",
+      "especialista financiero",
+      "jefe de planeamiento financiero",
+      "jefe de control de gestion",
+      "subgerente de planeamiento financiero",
+      "gestion financiera",
+      "estados financieros",
+      "estado de resultados",
+      "p&l",
+      "ebitda",
+      "forecast financiero",
+      "presupuesto maestro",
+      "desviaciones presupuestales",
+      "rentabilidad",
+      "modelamiento financiero",
+      "modelos financieros",
+      "analista de pricing",
+      "estrategia de pricing",
+      "tarifario de productos"
+    ],
+    "Finanzas corporativas y tesorería": [
+      "finanzas corporativas",
+      "corporate finance",
+      "tesoreria",
+      "tesorero",
+      "treasury",
+      "flujo de caja",
+      "cash flow",
+      "liquidez",
+      "capital de trabajo",
+      "working capital",
+      "financiamiento",
+      "estructuracion financiera",
+      "banca de inversion",
+      "investment banking",
+      "m&a",
+      "fusiones y adquisiciones",
+      "valorizacion de empresas",
+      "valuacion de empresas",
+      "project finance",
+      "gestion de deuda",
+      "relacion con bancos",
+      "operaciones financieras",
+      "jefe de finanzas",
+      "jefe de tesoreria",
+      "gerente financiero",
+      "cfo"
+    ],
+    "Riesgos financieros y crédito": [
+      "riesgo crediticio",
+      "riesgos crediticios",
+      "riesgo de credito",
+      "riesgo de mercado",
+      "riesgo de liquidez",
+      "riesgo operacional",
+      "riesgo operativo",
+      "riesgos financieros",
+      "gestion de riesgos",
+      "analista de riesgos",
+      "especialista de riesgos",
+      "jefe de riesgos",
+      "evaluacion crediticia",
+      "evaluacion de creditos",
+      "analista de creditos",
+      "analista de credito",
+      "admision de creditos",
+      "credit risk",
+      "credit analyst",
+      "scoring crediticio",
+      "credit scoring",
+      "modelos de riesgo",
+      "basilea",
+      "provisiones",
+      "cartera crediticia",
+      "morosidad",
+      "seguimiento de cartera",
+      "riesgo financiero"
+    ],
+    "Inversiones y mercado de capitales": [
+      "inversiones",
+      "analista de inversiones",
+      "investment analyst",
+      "mercado de capitales",
+      "capital markets",
+      "renta fija",
+      "renta variable",
+      "gestion de portafolios",
+      "portfolio manager",
+      "asset management",
+      "wealth management",
+      "fondos mutuos",
+      "fondos de inversion",
+      "equity research",
+      "research financiero",
+      "mesa de dinero",
+      "trading",
+      "trader",
+      "mercado de valores",
+      "bolsa de valores",
+      "instrumentos financieros",
+      "derivados financieros",
+      "private equity",
+      "venture capital",
+      "afp"
+    ],
+    "Banca y productos financieros": [
+      "banca empresas",
+      "banca corporativa",
+      "banca institucional",
+      "banca comercial",
+      "banca minorista",
+      "banca personas",
+      "productos financieros",
+      "productos pasivos",
+      "productos activos",
+      "medios de pago",
+      "adquirencia",
+      "pricing bancario",
+      "fintech",
+      "microfinanzas",
+      "operaciones bancarias",
+      "comercio exterior bancario",
+      "factoring",
+      "leasing",
+      "fideicomiso",
+      "seguros y reaseguros",
+      "actuarial",
+      "actuario"
+    ],
+    "Economía aplicada y regulación": [
+      "economista",
+      "estudios economicos",
+      "analisis economico",
+      "econometria",
+      "econometrico",
+      "macroeconomia",
+      "microeconomia",
+      "regulacion economica",
+      "analista regulatorio",
+      "especialista regulatorio",
+      "tarifas reguladas",
+      "libre competencia",
+      "defensa de la competencia",
+      "politicas publicas",
+      "evaluacion de impacto",
+      "evaluacion social de proyectos",
+      "invierte.pe",
+      "proyectos de inversion publica",
+      "inteligencia economica",
+      "investigacion economica",
+      "osinergmin",
+      "osiptel",
+      "indecopi",
+      "sunass",
+      "ositran",
+      "bcrp"
+    ],
+    "Costos y presupuestos": [
+      "analista de costos",
+      "costos y presupuestos",
+      "control de costos",
+      "cost analyst",
+      "cost control",
+      "budget analyst",
+      "presupuestal",
+      "presupuestos",
+      "estructura de costos",
+      "costeo",
+      "costos operativos",
+      "costos industriales",
+      "costos de produccion",
+      "costos y margenes",
+      "capex",
+      "opex",
+      "ejecucion presupuestal",
+      "control presupuestal",
+      "jefe de costos",
+      "coordinador de costos",
+      "rentabilidad de proyectos",
+      "valorizacion de obra"
+    ],
+    "Analítica financiera y datos": [
+      "analitica financiera",
+      "financial analytics",
+      "data financiero",
+      "bi financiero",
+      "inteligencia de negocios financiero",
+      "analista de informacion financiera",
+      "analista de datos financieros",
+      "business intelligence finanzas",
+      "reporting financiero",
+      "reportes financieros automatizados",
+      "modelos predictivos de riesgo",
+      "pricing analytics",
+      "analitica de cartera",
+      "analitica de riesgos",
+      "ciencia de datos banca"
+    ],
+    "Auditoría financiera y compliance": [
+      "auditoria financiera",
+      "auditor financiero",
+      "auditoria interna",
+      "auditor interno",
+      "control interno",
+      "compliance",
+      "cumplimiento normativo",
+      "oficial de cumplimiento",
+      "prevencion de lavado",
+      "plaft",
+      "aml",
+      "fraude financiero",
+      "prevencion de fraude",
+      "normativa sbs",
+      "normativa smv",
+      "sox",
+      "gobierno corporativo",
+      "auditoria de riesgos"
+    ]
+  },
+  "area_evidence_rules": {
+    "Planeamiento financiero y control de gestión": {
+      "allow_keywords": false,
+      "title_none": [
+        "contador",
+        "contable",
+        "contabilidad",
+        "tributario",
+        "tributacion",
+        "vendedor",
+        "asesor comercial",
+        "asesor financiero",
+        "ejecutivo de ventas",
+        "ejecutivo de negocios",
+        "cajero",
+        "cobranzas",
+        "recepcionista",
+        "call center",
+        "contact center",
+        "gtr",
+        "wfm",
+        "jefe de mantenimiento",
+        "jefe de produccion",
+        "jefe de planta",
+        "jefe de almacen",
+        "jefe de logistica",
+        "jefe de operaciones",
+        "jefe de mina",
+        "jefe de ti",
+        "jefe de tecnologias",
+        "director academico",
+        "administrador de agencia",
+        "gerente de oficina"
+      ],
+      "title_any": [
+        "planeamiento financiero",
+        "planeamiento y analisis financiero",
+        "planificacion financiera",
+        "fp&a",
+        "fpa",
+        "financial planning",
+        "control de gestion",
+        "control financiero",
+        "controller",
+        "financial controller",
+        "business controller",
+        "analista financiero",
+        "analista de finanzas",
+        "analista de estados financieros",
+        "especialista financiero",
+        "coordinador financiero",
+        "coordinador de finanzas",
+        "jefe de planeamiento financiero",
+        "jefe de planeamiento y analisis financiero",
+        "jefe de control de gestion",
+        "subgerente de planeamiento financiero",
+        "gerente regional financiero",
+        "gerente de administracion y finanzas",
+        "gestion financiera",
+        "analista de gestion financiera",
+        "administracion y finanzas",
+        "analista de pricing",
+        "especialista de pricing",
+        "jefe de pricing",
+        "financial analyst",
+        "practicante de finanzas",
+        "practicante financiero",
+        "practicante de planeamiento financiero",
+        "practicante de control de gestion",
+        "asistente financiero",
+        "asistente de finanzas"
+      ],
+      "duty_groups": [
+        {
+          "actions": [
+            "elabor",
+            "analiz",
+            "constru",
+            "proyect",
+            "control",
+            "monitore",
+            "evalu",
+            "consolid",
+            "present",
+            "prepar"
+          ],
+          "objects": [
+            "estados financieros",
+            "estado de resultados",
+            "presupuesto anual",
+            "presupuesto maestro",
+            "forecast financiero",
+            "modelos financieros",
+            "modelamiento financiero",
+            "desviaciones presupuestales",
+            "indicadores financieros",
+            "kpis financieros",
+            "rentabilidad del negocio",
+            "ebitda",
+            "p&l",
+            "estrategia de pricing",
+            "tarifario de productos"
+          ]
+        }
+      ]
+    },
+    "Finanzas corporativas y tesorería": {
+      "allow_keywords": false,
+      "title_none": [
+        "auxiliar contable",
+        "asistente contable",
+        "contador",
+        "contabilidad",
+        "tributario",
+        "cajero",
+        "recaudador",
+        "cobranza telefonica",
+        "gestion de proyectos y contratos",
+        "jefe de mantenimiento",
+        "jefe de produccion",
+        "jefe de planta"
+      ],
+      "title_any": [
+        "finanzas corporativas",
+        "corporate finance",
+        "proyectos financieros",
+        "operaciones financieras",
+        "tesoreria",
+        "tesorero",
+        "tesorera",
+        "treasury",
+        "banca de inversion",
+        "investment banking",
+        "fusiones y adquisiciones",
+        "m&a",
+        "estructuracion financiera",
+        "project finance",
+        "jefe de finanzas",
+        "gerente de finanzas",
+        "gerente financiero",
+        "subgerente financiero",
+        "subgerente de finanzas",
+        "cfo",
+        "director financiero",
+        "analista de tesoreria",
+        "asistente de tesoreria",
+        "coordinador de tesoreria",
+        "jefe de tesoreria",
+        "especialista de tesoreria",
+        "practicante de tesoreria"
+      ],
+      "duty_groups": [
+        {
+          "actions": [
+            "gestion",
+            "administr",
+            "elabor",
+            "proyect",
+            "control",
+            "negoci",
+            "estructur",
+            "evalu",
+            "monitore"
+          ],
+          "objects": [
+            "flujo de caja",
+            "cash flow",
+            "liquidez",
+            "lineas de credito",
+            "financiamiento bancario",
+            "capital de trabajo",
+            "operaciones de tesoreria",
+            "valorizacion de empresas",
+            "deuda financiera",
+            "inversiones de excedentes"
+          ]
+        }
+      ]
+    },
+    "Riesgos financieros y crédito": {
+      "allow_keywords": false,
+      "title_none": [
+        "ssoma",
+        "seguridad y salud",
+        "seguridad ocupacional",
+        "seguridad industrial",
+        "prevencionista",
+        "ciberseguridad",
+        "seguridad de la informacion",
+        "asesor de creditos",
+        "asesor financiero",
+        "ejecutivo de creditos",
+        "ejecutivo de negocios",
+        "promotor de creditos",
+        "asesor de negocios",
+        "analista de negocios",
+        "credito grupal",
+        "creditos grupales",
+        "credito individual",
+        "creditos individuales",
+        "comisiones",
+        "volante",
+        "gerente de oficina",
+        "administrador de agencia"
+      ],
+      "title_any": [
+        "analista de riesgos",
+        "analista de riesgo",
+        "estrategias de riesgos",
+        "admision de riesgos",
+        "especialista de riesgos",
+        "especialista en riesgos",
+        "jefe de riesgos",
+        "subgerente de riesgos",
+        "gerente de riesgos",
+        "director de riesgos",
+        "practicante de riesgos",
+        "riesgo crediticio",
+        "riesgo de credito",
+        "riesgos de credito",
+        "riesgo de mercado",
+        "riesgo de liquidez",
+        "riesgo operacional",
+        "riesgo operativo",
+        "riesgos financieros",
+        "credit risk",
+        "risk analyst",
+        "analista de creditos corporativos",
+        "analista de credito corporativo",
+        "analista de creditos banca empresas",
+        "analista de creditos",
+        "analista de credito",
+        "evaluador de creditos",
+        "evaluador crediticio",
+        "admision de creditos",
+        "credit analyst",
+        "analista de cartera",
+        "riesgo de cartera"
+      ],
+      "duty_groups": [
+        {
+          "actions": [
+            "evalu",
+            "analiz",
+            "monitore",
+            "model",
+            "gestion",
+            "medir",
+            "control",
+            "calibr",
+            "revis"
+          ],
+          "objects": [
+            "riesgo crediticio",
+            "riesgo de credito",
+            "riesgo de mercado",
+            "riesgo de liquidez",
+            "riesgo operacional",
+            "riesgos financieros",
+            "solicitudes de credito",
+            "expedientes crediticios",
+            "modelos de scoring",
+            "calidad de cartera",
+            "provisiones de cartera",
+            "limites de riesgo"
+          ]
+        }
+      ]
+    },
+    "Inversiones y mercado de capitales": {
+      "allow_keywords": false,
+      "title_none": [
+        "asesor comercial",
+        "ejecutivo comercial",
+        "vendedor",
+        "inmobiliario",
+        "bienes raices"
+      ],
+      "title_any": [
+        "analista de inversiones",
+        "investment analyst",
+        "especialista de inversiones",
+        "jefe de inversiones",
+        "gerente de inversiones",
+        "practicante de inversiones",
+        "portfolio manager",
+        "gestor de portafolios",
+        "mercado de capitales",
+        "capital markets",
+        "renta fija",
+        "renta variable",
+        "equity research",
+        "research financiero",
+        "asset management",
+        "wealth management",
+        "mesa de dinero",
+        "trader",
+        "private equity",
+        "venture capital",
+        "inversiones financieras"
+      ],
+      "duty_groups": [
+        {
+          "actions": [
+            "evalu",
+            "analiz",
+            "gestion",
+            "monitore",
+            "estructur",
+            "valoriz",
+            "ejecut",
+            "seleccion"
+          ],
+          "objects": [
+            "portafolios de inversion",
+            "cartera de inversiones",
+            "instrumentos de renta fija",
+            "instrumentos de renta variable",
+            "mercado de capitales",
+            "fondos mutuos",
+            "fondos de inversion",
+            "bonos y acciones",
+            "derivados financieros",
+            "operaciones de mesa de dinero"
+          ]
+        }
+      ]
+    },
+    "Banca y productos financieros": {
+      "allow_keywords": false,
+      "title_none": [
+        "cajero",
+        "ventanilla bancaria",
+        "promotor",
+        "televentas",
+        "call center",
+        "contact center",
+        "asesor de ventas",
+        "asesor financiero",
+        "asesor de admision",
+        "ejecutivo de ventas",
+        "ejecutivo de negocios",
+        "lider de negocios",
+        "canales remotos",
+        "vendedor"
+      ],
+      "title_any": [
+        "banca empresas",
+        "banca gran empresa",
+        "banca corporativa",
+        "banca institucional",
+        "banca negocios",
+        "banca privada",
+        "banca preferente",
+        "banca pyme",
+        "productos financieros",
+        "producto financiero",
+        "producto medios de pago",
+        "analista de medios de pago",
+        "pricing bancario",
+        "factoring",
+        "leasing",
+        "fideicomiso",
+        "analista actuarial",
+        "actuario",
+        "operaciones bancarias",
+        "analista de productos pasivos",
+        "analista de productos activos",
+        "especialista de productos financieros"
+      ],
+      "duty_groups": [
+        {
+          "actions": [
+            "disen",
+            "gestion",
+            "analiz",
+            "defin",
+            "monitore",
+            "optimiz",
+            "estructur",
+            "evalu"
+          ],
+          "objects": [
+            "productos financieros",
+            "productos pasivos",
+            "productos activos",
+            "pricing bancario",
+            "operaciones de factoring",
+            "operaciones de leasing",
+            "reservas tecnicas",
+            "cartera de banca empresas"
+          ]
+        }
+      ]
+    },
+    "Economía aplicada y regulación": {
+      "allow_keywords": false,
+      "title_none": [
+        "abogado",
+        "legal",
+        "ejecutivo asociado legal",
+        "asesor legal",
+        "asistente administrativo"
+      ],
+      "title_any": [
+        "economista",
+        "estudios economicos",
+        "investigacion economica",
+        "analisis economico",
+        "regulacion economica",
+        "analista regulatorio",
+        "especialista regulatorio",
+        "econometria",
+        "politicas publicas",
+        "evaluacion de impacto",
+        "inversion publica",
+        "inteligencia economica",
+        "proyectos de inversion publica",
+        "practicante de economia",
+        "analista economico",
+        "especialista economico",
+        "especialista economico-financiero",
+        "consultor economico"
+      ],
+      "duty_groups": [
+        {
+          "actions": [
+            "elabor",
+            "realizar",
+            "desarroll",
+            "estim",
+            "evalu",
+            "analiz",
+            "model",
+            "investigar",
+            "redact"
+          ],
+          "objects": [
+            "estudios economicos",
+            "modelos econometricos",
+            "analisis macroeconomico",
+            "analisis microeconomico",
+            "regulacion tarifaria",
+            "tarifas reguladas",
+            "evaluacion de impacto",
+            "politicas publicas",
+            "libre competencia",
+            "proyectos de inversion publica",
+            "proyecciones macroeconomicas"
+          ]
+        }
+      ]
+    },
+    "Costos y presupuestos": {
+      "allow_keywords": false,
+      "title_none": [
+        "auxiliar contable",
+        "asistente contable",
+        "contador general",
+        "contabilidad",
+        "tributario",
+        "jefe de mantenimiento",
+        "jefe de produccion",
+        "supervisor de produccion",
+        "asistente de produccion",
+        "jefe de planta",
+        "jefe de mina",
+        "jefe de carga",
+        "combustible",
+        "administrador general"
+      ],
+      "title_any": [
+        "analista de costos",
+        "costos y presupuestos",
+        "planeamiento y costos",
+        "control y costos",
+        "control de costos",
+        "control de presupuesto",
+        "control de presupuestos",
+        "gestion presupuestal",
+        "cost analyst",
+        "cost control",
+        "budget analyst",
+        "analista de presupuesto",
+        "analista de presupuestos",
+        "analista presupuestal",
+        "coordinador de presupuestos",
+        "jefe de presupuestos",
+        "especialista de presupuestos",
+        "subgerente de presupuestos",
+        "especialista de costos",
+        "especialista en costos",
+        "jefe de costos",
+        "coordinador de costos",
+        "asistente de costos",
+        "practicante de costos",
+        "ingeniero de costos",
+        "ingeniero de presupuestos",
+        "ingeniero de presupuesto"
+      ],
+      "duty_groups": [
+        {
+          "actions": [
+            "control",
+            "gestion",
+            "elabor",
+            "analiz",
+            "calcul",
+            "monitore",
+            "evalu",
+            "proyect",
+            "determin"
+          ],
+          "objects": [
+            "estructura de costos",
+            "costos operativos",
+            "costos de produccion",
+            "costos industriales",
+            "ejecucion presupuestal",
+            "control presupuestal",
+            "capex",
+            "opex",
+            "margenes de rentabilidad",
+            "costeo de productos"
+          ]
+        }
+      ]
+    },
+    "Analítica financiera y datos": {
+      "allow_keywords": false,
+      "title_none": [
+        "desarrollador",
+        "developer",
+        "devops",
+        "soporte ti",
+        "infraestructura",
+        "ciberseguridad",
+        "qa",
+        "ux",
+        "ui",
+        "contabilidad",
+        "contable",
+        "contador",
+        "tributario",
+        "metalmecanica",
+        "obras civiles",
+        "call center",
+        "contact center"
+      ],
+      "title_any": [
+        "analitica financiera",
+        "financial analytics",
+        "bi financiero",
+        "analista de datos financieros",
+        "analista de informacion financiera",
+        "reporting financiero",
+        "pricing analytics",
+        "data scientist de pricing",
+        "analitica de riesgos",
+        "analitica de cartera",
+        "data financiero",
+        "business intelligence finanzas"
+      ],
+      "duty_groups": [
+        {
+          "actions": [
+            "constru",
+            "desarroll",
+            "disen",
+            "automatiz",
+            "elabor",
+            "model",
+            "implement"
+          ],
+          "objects": [
+            "dashboards financieros",
+            "tableros financieros",
+            "modelos de scoring",
+            "modelos predictivos de riesgo",
+            "modelos de pricing",
+            "indicadores de cartera",
+            "analitica financiera"
+          ]
+        }
+      ]
+    },
+    "Auditoría financiera y compliance": {
+      "allow_keywords": false,
+      "title_none": [
+        "auditor de calidad",
+        "auditor iso",
+        "sistemas de gestion de calidad",
+        "gestion de calidad",
+        "auditor medico",
+        "auditor ssoma",
+        "auditor de procesos industriales",
+        "inventarios",
+        "almacenes",
+        "almacen",
+        "contabilidad",
+        "contable",
+        "contador",
+        "auditor ti",
+        "auditor de ti",
+        "auditor interno senior ti",
+        "auditor/a interno senior ti",
+        "auditoria ti",
+        "auditoria de ti",
+        "auditor de sistemas"
+      ],
+      "title_any": [
+        "auditoria financiera",
+        "auditor financiero",
+        "auditoria interna",
+        "auditor interno",
+        "control interno",
+        "analista de compliance",
+        "especialista de compliance",
+        "oficial de cumplimiento",
+        "cumplimiento normativo",
+        "prevencion de lavado",
+        "analista plaft",
+        "especialista plaft",
+        "prevencion de fraude",
+        "analista de fraude",
+        "auditoria de riesgos"
+      ],
+      "duty_groups": [
+        {
+          "actions": [
+            "ejecut",
+            "evalu",
+            "revis",
+            "monitore",
+            "implement",
+            "verificar",
+            "auditar"
+          ],
+          "objects": [
+            "auditorias financieras",
+            "auditorias internas",
+            "controles internos",
+            "cumplimiento normativo",
+            "prevencion de lavado de activos",
+            "operaciones sospechosas",
+            "normativa sbs",
+            "riesgo de fraude"
+          ]
+        }
+      ]
+    }
+  },
+  "out_of_focus_rules": {
+    "Ventas / Comercial": [
+      "asesor comercial",
+      "asesor financiero",
+      "asesor de admision",
+      "ejecutivo comercial",
+      "ejecutivo de negocios",
+      "lider de negocios",
+      "canales remotos",
+      "asesor de ventas",
+      "ejecutivo de ventas",
+      "vendedor",
+      "promotor de ventas",
+      "promotor financiero",
+      "asesor de creditos",
+      "ejecutivo de creditos",
+      "asesor de negocios",
+      "credito grupal",
+      "creditos grupales",
+      "credito individual",
+      "creditos individuales",
+      "televentas",
+      "call center",
+      "contact center",
+      "gestor de cobranzas",
+      "cobranza telefonica",
+      "key account",
+      "account executive",
+      "jefe de ventas",
+      "supervisor de ventas"
+    ],
+    "Contabilidad operativa y tributación": [
+      "auxiliar contable",
+      "asistente contable",
+      "analista contable",
+      "contador general",
+      "contador senior",
+      "contador junior",
+      "jefe de contabilidad",
+      "coordinador de contabilidad",
+      "coordinador contable",
+      "analista tributario",
+      "asistente tributario",
+      "especialista tributario",
+      "tributacion",
+      "liquidador de impuestos",
+      "registro de compras y ventas",
+      "libros electronicos",
+      "declaraciones sunat",
+      "asientos contables",
+      "facturacion y cobranzas"
+    ]
+  },
+  "target_titles": [
+    "analista financiero",
+    "analista de finanzas",
+    "analista de planeamiento financiero",
+    "planeamiento financiero",
+    "fp&a",
+    "analista de control de gestion",
+    "control de gestion",
+    "controller",
+    "financial analyst",
+    "analista de riesgos",
+    "riesgo crediticio",
+    "riesgo de mercado",
+    "analista de inversiones",
+    "economista",
+    "analista economico",
+    "estudios economicos",
+    "analista de costos",
+    "costos y presupuestos",
+    "analista de pricing"
+  ],
+  "target_secondary_titles": [
+    "analista de tesoreria",
+    "tesoreria",
+    "analista de creditos",
+    "evaluador crediticio",
+    "analista regulatorio",
+    "analista de presupuestos",
+    "asistente financiero",
+    "asistente de finanzas",
+    "asistente de costos",
+    "asistente de tesoreria",
+    "auditor financiero",
+    "auditor interno",
+    "analista de compliance",
+    "analista plaft",
+    "practicante de finanzas",
+    "practicante de economia",
+    "practicante de riesgos"
+  ],
+  "operational_titles": [
+    "cajero",
+    "cajera",
+    "ventanilla",
+    "recibidor pagador",
+    "recaudador",
+    "operario",
+    "operador",
+    "almacenero",
+    "ayudante",
+    "chofer",
+    "conductor",
+    "vigilante",
+    "recepcionista",
+    "conserje",
+    "mensajero",
+    "repartidor",
+    "motorizado",
+    "call center",
+    "teleoperador",
+    "digitador",
+    "estibador",
+    "tecnico de mantenimiento",
+    "limpieza",
+    "anfitrion",
+    "azafata",
+    "mozo",
+    "cocinero"
+  ],
+  "adjacent_title_signals": [
+    "economista",
+    "ingeniero economico"
+  ],
+  "education_only": [
+    "economia",
+    "economista",
+    "ingenieria economica",
+    "finanzas",
+    "administracion y finanzas",
+    "economia y finanzas"
+  ],
+  "context_terms": [
+    "finanzas",
+    "financiero",
+    "presupuesto",
+    "estados financieros",
+    "flujo de caja",
+    "rentabilidad",
+    "riesgo crediticio",
+    "riesgo de mercado",
+    "valorizacion",
+    "inversiones",
+    "tesoreria",
+    "costos",
+    "ebitda",
+    "econometria",
+    "banca",
+    "regulacion",
+    "pricing",
+    "sbs"
+  ],
+  "weak_terms": [
+    "finanzas",
+    "financiero",
+    "presupuesto",
+    "presupuestos",
+    "banca",
+    "riesgo",
+    "riesgos",
+    "credito",
+    "creditos",
+    "economia",
+    "economico",
+    "reportes",
+    "analisis",
+    "excel",
+    "sql",
+    "erp",
+    "sap",
+    "costos",
+    "rentabilidad",
+    "inversiones",
+    "cartera",
+    "control",
+    "gestion",
+    "proyectos",
+    "auditoria",
+    "compliance"
+  ],
+  "excluded_title_signals": [
+    "limpieza",
+    "auxiliar de limpieza",
+    "operario de limpieza",
+    "rrhh",
+    "recursos humanos",
+    "reclutamiento",
+    "seleccion de personal",
+    "nomina",
+    "planillas",
+    "chofer",
+    "conductor",
+    "vigilante",
+    "agente de seguridad",
+    "almacenero",
+    "operario",
+    "montacarguista",
+    "soldador",
+    "electricista",
+    "mecanico",
+    "enfermero",
+    "enfermera",
+    "medico",
+    "quimico farmaceutico",
+    "odontologo",
+    "psicologo",
+    "abogado",
+    "recepcionista",
+    "secretaria",
+    "community manager",
+    "disenador grafico",
+    "cocinero",
+    "mesero",
+    "mozo",
+    "cajero",
+    "cajera",
+    "ventanilla bancaria",
+    "en ventanilla",
+    "recibidor pagador",
+    "vendedor",
+    "vendedora",
+    "asesor comercial",
+    "asesor financiero",
+    "asesor de admision",
+    "ejecutivo comercial",
+    "asesor de ventas",
+    "ejecutivo de ventas",
+    "ejecutivo de negocios",
+    "lider de negocios",
+    "canales remotos",
+    "promotor de ventas",
+    "promotor financiero",
+    "asesor de creditos",
+    "ejecutivo de creditos",
+    "asesor de negocios",
+    "credito grupal",
+    "creditos grupales",
+    "credito individual",
+    "creditos individuales",
+    "analista de creditos / negocios",
+    "televentas",
+    "call center",
+    "contact center",
+    "gtr",
+    "wfm",
+    "atencion al cliente",
+    "gestor de cobranzas",
+    "cobranza",
+    "cobranzas",
+    "auxiliar contable",
+    "asistente contable",
+    "analista contable",
+    "contabilidad",
+    "contable",
+    "coordinador de contabilidad",
+    "jefe de contabilidad",
+    "contador",
+    "contador general",
+    "analista tributario",
+    "asistente tributario",
+    "tributacion",
+    "facturacion",
+    "desarrollador",
+    "developer",
+    "programador",
+    "devops",
+    "soporte ti",
+    "help desk",
+    "jefe de ti",
+    "jefe de tecnologias",
+    "jefe de mantenimiento",
+    "supervisor de mantenimiento",
+    "jefe de produccion",
+    "supervisor de produccion",
+    "asistente de produccion",
+    "jefe de planta",
+    "jefe de almacen",
+    "jefe de logistica",
+    "jefe de operaciones",
+    "supervisor de operaciones",
+    "jefe de mina",
+    "jefe de carga",
+    "jefe de calidad",
+    "supervisor de calidad",
+    "director academico",
+    "docente",
+    "profesor",
+    "combustible",
+    "administrador de agencia",
+    "gerente de oficina",
+    "administrador de tienda",
+    "administrador de restaurante",
+    "administrador general",
+    "ssoma",
+    "prevencionista",
+    "comercial",
+    "ventas",
+    "minero",
+    "industrial",
+    "logistica",
+    "operaciones",
+    "retail",
+    "inmobiliario",
+    "salud"
+  ],
+  "domain_qualifiers": [
+    "comercial",
+    "ventas",
+    "minero",
+    "industrial",
+    "logistica",
+    "operaciones",
+    "retail",
+    "inmobiliario",
+    "salud"
+  ],
+  "excluded_role_signals": [
+    "limpieza de oficinas",
+    "despacho de mercaderia",
+    "conduccion de vehiculos",
+    "atencion en caja",
+    "declaracion de impuestos pdt",
+    "registro de comprobantes de pago",
+    "elaboracion de planillas de remuneraciones"
+  ],
+  "scoring": {
+    "area": 0.30,
+    "skills": 0.25,
+    "seniority": 0.15,
+    "education": 0.10,
+    "location": 0.10,
+    "preference": 0.10
+  },
+  "skills": {
+    "Excel": {
+      "aliases": ["excel", "microsoft 365", "ms excel", "microsoft excel", "excell", "exel", "hojas de calculo"],
+      "category": "herramienta",
+      "type": "technical"
+    },
+    "Macros / VBA": {
+      "aliases": ["vba", "macros", "excel vba", "visual basic for applications"],
+      "category": "herramienta",
+      "type": "technical"
+    },
+    "Power BI": {
+      "aliases": ["power bi", "powerbi", "power-bi", "power_bi", "power b.i."],
+      "category": "bi",
+      "type": "technical"
+    },
+    "Power Query": {
+      "aliases": ["power query", "powerquery", "power-query"],
+      "category": "datos",
+      "type": "technical"
+    },
+    "Power Pivot / DAX": {
+      "aliases": ["power pivot", "powerpivot", "dax"],
+      "category": "bi",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Tableau": {
+      "aliases": ["tableau", "tablau", "tableu"],
+      "category": "bi",
+      "type": "technical"
+    },
+    "Looker Studio": {
+      "aliases": ["looker studio", "data studio", "google data studio", "looker"],
+      "category": "bi",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Qlik": {
+      "aliases": ["qlik", "qlik sense", "qlikview", "qlik view"],
+      "category": "bi",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "SQL": {
+      "aliases": ["sql", "t-sql", "tsql", "pl/sql", "plsql", "mysql", "sql server"],
+      "category": "datos",
+      "type": "technical"
+    },
+    "PostgreSQL": {
+      "aliases": ["postgresql", "postgres", "postgress", "posgres"],
+      "category": "datos",
+      "type": "technical"
+    },
+    "Python": {
+      "aliases": ["python", "pyton", "phyton", "phython"],
+      "category": "datos",
+      "type": "technical"
+    },
+    "R": {
+      "aliases": ["rstudio", "r studio", "lenguaje r", "programacion en r", "r y python", "python y r", "python o r", "r o python", "python/r", "r/python"],
+      "category": "datos",
+      "type": "technical"
+    },
+    "Stata": {
+      "aliases": ["stata"],
+      "category": "analitica",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "EViews": {
+      "aliases": ["eviews", "e-views"],
+      "category": "analitica",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "SAS": {
+      "aliases": ["sas", "sas enterprise", "sas miner"],
+      "category": "analitica",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "SPSS": {
+      "aliases": ["spss"],
+      "category": "datos",
+      "type": "technical"
+    },
+    "MATLAB": {
+      "aliases": ["matlab"],
+      "category": "analitica",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "BigQuery": {
+      "aliases": ["bigquery", "big query", "google bigquery"],
+      "category": "datos",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Databricks": {
+      "aliases": ["databricks"],
+      "category": "datos",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Snowflake": {
+      "aliases": ["snowflake"],
+      "category": "datos",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "SSIS / SSRS": {
+      "aliases": ["ssis", "ssrs", "ssas", "integration services", "reporting services", "analysis services"],
+      "category": "datos",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Microsoft Fabric": {
+      "aliases": ["microsoft fabric", "ms fabric"],
+      "category": "datos",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Power Automate": {
+      "aliases": ["power automate", "powerautomate", "ms flow"],
+      "category": "automatizacion",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "RPA": {
+      "aliases": ["rpa", "uipath", "automation anywhere", "blue prism"],
+      "category": "automatizacion",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Oracle": {
+      "aliases": ["oracle", "oracle ebs", "oracle fusion", "oracle database"],
+      "category": "erp",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Bantotal / Core bancario": {
+      "aliases": ["bantotal", "cobis", "temenos", "topaz", "fiserv", "core bancario"],
+      "category": "finanzas",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Centrales de riesgo": {
+      "aliases": ["sentinel", "equifax", "experian", "infocorp", "central de riesgo", "centrales de riesgo"],
+      "category": "riesgos",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "ISO 31000": {
+      "aliases": ["iso 31000", "iso31000"],
+      "category": "riesgos",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "ISO 37001": {
+      "aliases": ["iso 37001", "iso37001", "antisoborno"],
+      "category": "regulacion",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "US GAAP": {
+      "aliases": ["us gaap", "gaap"],
+      "category": "regulacion",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Power Apps": {
+      "aliases": ["power apps", "powerapps"],
+      "category": "automatizacion",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Bizagi": {
+      "aliases": ["bizagi", "bpmn"],
+      "category": "procesos",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Visio": {
+      "aliases": ["visio", "ms visio", "microsoft visio"],
+      "category": "procesos",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "AWS": {
+      "aliases": ["aws", "amazon web services"],
+      "category": "cloud",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Jira": {
+      "aliases": ["jira"],
+      "category": "proyectos",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Machine Learning": {
+      "aliases": ["machine learning", "aprendizaje automatico", "modelos predictivos"],
+      "category": "analitica",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "OpenAI / LLMs": {
+      "aliases": ["openai", "chatgpt", "copilot", "claude", "anthropic", "gemini", "langchain", "ollama", "hugging face"],
+      "category": "ia",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "SAP": {
+      "aliases": ["sap", "sap s/4hana", "sap s4hana", "s/4hana", "s4hana", "sap fi", "sap co", "sap fico", "sap bpc", "sap bw", "sap b1", "sap business one", "sap hana", "sap erp", "sap r/3"],
+      "category": "erp",
+      "type": "technical"
+    },
+    "SAP FI": {
+      "aliases": ["sap fi", "sap fico", "sap fi/co", "sap fi-co"],
+      "category": "erp",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "SAP CO": {
+      "aliases": ["sap co", "sap fico", "sap fi/co", "sap fi-co"],
+      "category": "erp",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "SAP BPC": {
+      "aliases": ["sap bpc", "sap sac", "sap analytics cloud"],
+      "category": "erp",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "SAP S/4HANA": {
+      "aliases": ["sap s/4hana", "sap s4hana", "s/4hana", "sap hana"],
+      "category": "erp",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "SAP Business One": {
+      "aliases": ["sap business one", "sap b1", "sap bo"],
+      "category": "erp",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "ERP": {
+      "aliases": ["erp", "sistemas erp", "odoo", "oracle erp", "netsuite", "softland", "starsoft", "dynamics 365", "concar", "defontana", "nisira", "exactus"],
+      "category": "erp",
+      "type": "technical"
+    },
+    "Oracle NetSuite": {
+      "aliases": ["netsuite", "oracle netsuite", "oracle erp", "oracle cloud erp", "oracle financials", "hyperion", "oracle epm", "jd edwards"],
+      "category": "erp",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Dynamics 365": {
+      "aliases": ["dynamics", "dynamics 365", "microsoft dynamics", "dynamics nav", "navision", "dynamics ax", "business central"],
+      "category": "erp",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Odoo": {
+      "aliases": ["odoo", "odoo erp"],
+      "category": "erp",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Starsoft / Concar": {
+      "aliases": ["starsoft", "concar", "siscont", "defontana", "nisira", "exactus", "spring erp"],
+      "category": "erp",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Bloomberg": {
+      "aliases": ["bloomberg", "bloomberg terminal"],
+      "category": "finanzas",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Refinitiv / Reuters": {
+      "aliases": ["refinitiv", "reuters", "eikon", "thomson reuters", "capital iq", "sp capital iq"],
+      "category": "finanzas",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Anaplan / EPM": {
+      "aliases": ["anaplan", "hyperion", "oracle epm", "jedox", "adaptive insights", "workday adaptive", "tagetik"],
+      "category": "finanzas",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "CRM": {
+      "aliases": ["crm", "salesforce", "hubspot", "zoho crm", "sistemas crm"],
+      "category": "herramienta",
+      "type": "technical",
+      "analysis_group": "technical"
+    },
+    "Git": {
+      "aliases": ["git", "github", "gitlab"],
+      "category": "herramienta",
+      "type": "technical"
+    },
+    "Modelamiento financiero": {
+      "aliases": ["modelamiento financiero", "modelo financiero", "modelos financieros", "financial modeling", "financial modelling"],
+      "category": "finanzas",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Valorización de empresas": {
+      "aliases": ["valorizacion de empresas", "valuacion de empresas", "valorizacion", "dcf", "wacc", "flujo de caja descontado", "valuation"],
+      "category": "finanzas",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Estados financieros": {
+      "aliases": ["estados financieros", "eeff", "ee.ff", "estado de resultados", "balance general", "p&l", "financial statements"],
+      "category": "finanzas",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "FP&A": {
+      "aliases": ["fp&a", "fpa", "planeamiento financiero", "planificacion financiera", "financial planning", "forecasting financiero"],
+      "category": "finanzas",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Control de gestión": {
+      "aliases": ["control de gestion", "controlling", "control financiero", "management control"],
+      "category": "finanzas",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Presupuestos": {
+      "aliases": ["presupuesto", "presupuestos", "budgeting", "control presupuestal", "ejecucion presupuestal", "capex", "opex"],
+      "category": "finanzas",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Costeo": {
+      "aliases": ["costeo", "costos operativos", "estructura de costos", "costos industriales", "costos de produccion", "costeo abc", "analisis de costos"],
+      "category": "finanzas",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Flujo de caja": {
+      "aliases": ["flujo de caja", "cash flow", "flujo de efectivo", "gestion de liquidez", "capital de trabajo", "working capital"],
+      "category": "finanzas",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Tesorería": {
+      "aliases": ["tesoreria", "treasury", "conciliaciones bancarias", "operaciones bancarias", "mesa de dinero"],
+      "category": "finanzas",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Evaluación de proyectos": {
+      "aliases": ["evaluacion de proyectos", "van y tir", "tir", "roi", "payback", "factibilidad financiera", "business case", "invierte.pe"],
+      "category": "finanzas",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Riesgo crediticio": {
+      "aliases": ["riesgo crediticio", "riesgo de credito", "credit risk", "evaluacion crediticia", "admision de creditos", "provisiones"],
+      "category": "riesgos",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Riesgo de mercado": {
+      "aliases": ["riesgo de mercado", "market risk", "var", "value at risk", "riesgo de liquidez", "alm"],
+      "category": "riesgos",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Riesgo operacional": {
+      "aliases": ["riesgo operacional", "riesgo operativo", "operational risk", "matriz de riesgos", "continuidad de negocio"],
+      "category": "riesgos",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Credit Scoring": {
+      "aliases": ["credit scoring", "scoring crediticio", "modelos de scoring", "pd lgd ead", "modelos de riesgo"],
+      "category": "riesgos",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Basilea": {
+      "aliases": ["basilea", "basilea ii", "basilea iii", "basel"],
+      "category": "regulacion",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Normativa SBS": {
+      "aliases": ["sbs", "normativa sbs", "superintendencia de banca", "regulacion financiera"],
+      "category": "regulacion",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "SMV / Mercado de capitales": {
+      "aliases": ["smv", "mercado de capitales", "mercado de valores", "renta fija", "renta variable", "bonos", "derivados financieros", "fondos mutuos"],
+      "category": "finanzas",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "NIIF / IFRS": {
+      "aliases": ["niif", "ifrs", "nic", "normas internacionales de informacion financiera", "niif 9"],
+      "category": "regulacion",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "PLAFT / AML": {
+      "aliases": ["plaft", "spli", "aml", "kyc", "prevencion de lavado", "lavado de activos", "uif"],
+      "category": "regulacion",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Control interno": {
+      "aliases": ["control interno", "coso", "sox", "sarbanes oxley", "auditoria interna", "auditoria financiera"],
+      "category": "regulacion",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Econometría": {
+      "aliases": ["econometria", "modelos econometricos", "series de tiempo", "regresion", "evaluacion de impacto", "inferencia causal"],
+      "category": "analitica",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Macroeconomía": {
+      "aliases": ["macroeconomia", "analisis macroeconomico", "estudios economicos", "politica monetaria", "coyuntura economica"],
+      "category": "economia",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Regulación económica": {
+      "aliases": ["regulacion economica", "tarifas reguladas", "libre competencia", "osinergmin", "osiptel", "indecopi", "sunass", "ositran"],
+      "category": "economia",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Pricing": {
+      "aliases": ["pricing", "estrategia de precios", "tarifario", "elasticidad precio", "margenes"],
+      "category": "finanzas",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "M&A / Finanzas corporativas": {
+      "aliases": ["m&a", "fusiones y adquisiciones", "finanzas corporativas", "corporate finance", "banca de inversion", "due diligence", "project finance"],
+      "category": "finanzas",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "Banca corporativa": {
+      "aliases": ["banca corporativa", "banca empresas", "factoring", "leasing", "fideicomiso", "comercio exterior bancario"],
+      "category": "finanzas",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "CFA": {
+      "aliases": ["cfa", "chartered financial analyst"],
+      "category": "certificacion",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "FRM": {
+      "aliases": ["frm", "financial risk manager"],
+      "category": "certificacion",
+      "type": "technical",
+      "analysis_group": "knowledge"
+    },
+    "English": {
+      "aliases": ["ingles", "english"],
+      "category": "idioma",
+      "type": "language"
+    },
+    "Comunicación": {
+      "aliases": ["comunicacion efectiva", "comunicacion asertiva", "comunicacion escrita", "comunicacion verbal", "habilidades de comunicacion", "comunicacion"],
+      "category": "habilidad",
+      "type": "soft"
+    },
+    "Trabajo en equipo": {
+      "aliases": ["trabajo en equipo", "trabajo colaborativo", "teamwork"],
+      "category": "habilidad",
+      "type": "soft"
+    },
+    "Pensamiento analítico": {
+      "aliases": ["pensamiento analitico", "capacidad analitica", "habilidad analitica"],
+      "category": "habilidad",
+      "type": "soft"
+    },
+    "Resolución de problemas": {
+      "aliases": ["resolucion de problemas", "solucion de problemas", "problem solving"],
+      "category": "habilidad",
+      "type": "soft"
+    },
+    "Liderazgo": {
+      "aliases": ["liderazgo", "leadership", "liderar equipos", "gestion de equipos"],
+      "category": "habilidad",
+      "type": "soft"
+    },
+    "Negociación": {
+      "aliases": ["habilidades de negociacion", "capacidad de negociacion", "negociacion"],
+      "category": "habilidad",
+      "type": "soft"
+    },
+    "Proactividad": {
+      "aliases": ["proactividad", "proactivo", "iniciativa"],
+      "category": "habilidad",
+      "type": "soft"
+    },
+    "Atención al detalle": {
+      "aliases": ["atencion al detalle", "orientacion al detalle", "detallista"],
+      "category": "habilidad",
+      "type": "soft"
+    },
+    "Toma de decisiones": {
+      "aliases": ["toma de decisiones", "toma de decision", "decision making"],
+      "category": "habilidad",
+      "type": "soft"
+    },
+    "Adaptabilidad": {
+      "aliases": ["adaptabilidad", "capacidad de adaptacion", "flexibilidad para adaptarse", "flexible y adaptable"],
+      "category": "habilidad",
+      "type": "soft"
+    },
+    "Colaboración": {
+      "aliases": ["colaboracion", "colaborativo", "collaboration"],
+      "category": "habilidad",
+      "type": "soft"
+    }
+  },
+  "queries": [
+    "analista financiero",
+    "analista de planeamiento financiero",
+    "analista de riesgos",
+    "analista de costos y presupuestos"
+  ],
+  "market_queries": [
+    "analista financiero",
+    "analista de finanzas",
+    "planeamiento financiero",
+    "fp&a",
+    "control de gestion",
+    "controller financiero",
+    "jefe de finanzas",
+    "gerente financiero",
+    "finanzas corporativas",
+    "analista de tesoreria",
+    "jefe de tesoreria",
+    "analista de riesgos",
+    "riesgo crediticio",
+    "riesgo de mercado",
+    "riesgo operacional",
+    "analista de creditos",
+    "evaluador crediticio",
+    "analista de inversiones",
+    "mercado de capitales",
+    "mesa de dinero",
+    "banca empresas",
+    "banca corporativa",
+    "analista de pricing",
+    "economista",
+    "estudios economicos",
+    "analista regulatorio",
+    "regulacion economica",
+    "analista de costos",
+    "costos y presupuestos",
+    "control de costos",
+    "analista presupuestal",
+    "auditor financiero",
+    "auditor interno",
+    "analista de compliance",
+    "oficial de cumplimiento",
+    "plaft",
+    "analitica financiera",
+    "practicante de finanzas",
+    "practicante de economia",
+    "practicante de riesgos"
+  ],
+  "district_queries": [
+    "analista financiero",
+    "planeamiento financiero",
+    "control de gestion",
+    "analista de tesoreria",
+    "analista de riesgos",
+    "analista de creditos",
+    "analista de costos",
+    "costos y presupuestos",
+    "economista",
+    "auditor interno",
+    "jefe de finanzas",
+    "practicante de finanzas"
+  ],
+  "regional_queries": [
+    "analista financiero",
+    "analista de creditos",
+    "analista de riesgos",
+    "analista de costos",
+    "tesoreria",
+    "control de gestion",
+    "economista",
+    "jefe de finanzas",
+    "auditor interno",
+    "presupuestos"
+  ],
+  "national_queries": [
+    "gerente financiero",
+    "jefe de finanzas",
+    "planeamiento financiero",
+    "control de gestion",
+    "jefe de costos",
+    "jefe de riesgos",
+    "jefe de tesoreria",
+    "economista",
+    "finanzas corporativas",
+    "analista de inversiones",
+    "oficial de cumplimiento",
+    "controller financiero"
+  ],
+  "global_queries": [
+    "financial analyst",
+    "fp&a analyst",
+    "corporate finance",
+    "risk analyst",
+    "investment analyst",
+    "economist",
+    "pricing analyst",
+    "financial controller"
+  ]
+}

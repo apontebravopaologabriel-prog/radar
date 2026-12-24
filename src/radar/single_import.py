@@ -14,6 +14,7 @@ from radar.db.database import connection
 from radar.db.queries import get_job, set_job_favorite, set_job_user_status
 from radar.db.repository import (
     ingest_jobs,
+    recompute_other_market_scores,
     recompute_scores,
     record_application,
     track_application,
@@ -413,6 +414,7 @@ def fetch_and_ingest_single_job(
 
     if profile:
         recompute_scores(str(profile[0]))
+        recompute_other_market_scores(str(profile[0]))
 
     if favorite:
         set_job_favorite(job_id)

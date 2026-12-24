@@ -96,15 +96,21 @@ def test_district_scope_is_frozen_and_filters_before_limit():
         assert tools.get_skill_demand()["total_jobs"] == 1
 
 
-def test_cross_market_fit_and_learning_do_not_claim_a_new_score(offers):
+def test_cross_market_fit_scores_other_markets_while_learning_stays_scoped(offers):
+    from radar.db.database import connection
     from radar.db.repository import save_profile
 
     save_profile("Test", None, ["Operaciones"], ["Lima"], [], {"Java": "advanced"})
     with using_query(scope("sistemas_software")):
         jobs = tools.list_recommended_jobs()
-        assert jobs["score_scope"] == "not_computed_for_selected_market"
-        assert all(j["score"] is None for j in jobs["jobs"])
+        assert jobs["score_scope"] == "reference_career"
+        assert jobs["jobs"] and all(j["score"] is not None for j in jobs["jobs"])
         assert tools.plan_learning()["available"] is False
+        with connection() as conn:
+            conn.execute("DELETE FROM job_market_scores WHERE market_id='sistemas_software'")
+        unscored = tools.list_recommended_jobs()
+        assert unscored["score_scope"] == "not_computed_for_selected_market"
+        assert all(j["score"] is None for j in unscored["jobs"])
 
 
 def test_seven_calendar_days_and_lima_midnight():

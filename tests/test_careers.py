@@ -26,7 +26,7 @@ def _job(title, description=""):
 
 def test_packs_are_valid_and_distinct():
     ids = {p.id for p in list_packs()}
-    assert {"industrial_engineering", "sistemas_software"} <= ids
+    assert {"industrial_engineering", "sistemas_software", "economia_finanzas", "mineria_energia"} <= ids
     for pack in list_packs():
         assert abs(sum(pack.weights.values()) - 1) < 1e-9
 
@@ -143,7 +143,48 @@ SAMPLES = {
         ("Analista de Power BI", "Power BI, SQL, dashboards", "Data / BI"),
         ("Soporte TI Help Desk", "ITIL", "Soporte TI y redes"),
         ("Ejecutivo Comercial de Software", "ventas", "Ventas / Comercial"),
+        ("Técnico Electricista Industrial", "Diseño e instalación de tableros eléctricos de fuerza y control", "Otras"),
         ("Cajero de tienda", "", "Otras"),
+    ],
+    "economia_finanzas": [
+        ("Analista de Planeamiento Financiero FP&A", "Elaborar presupuesto anual, forecast financiero y P&L en Excel y Power BI", "Planeamiento financiero y control de gestión"),
+        ("Analista de Tesorería", "Gestionar flujo de caja, liquidez y líneas de crédito bancarias", "Finanzas corporativas y tesorería"),
+        ("Analista de Riesgo Crediticio", "Evaluar expedientes crediticios, modelos de scoring y normativa SBS en SQL", "Riesgos financieros y crédito"),
+        ("Analista de Inversiones", "Gestionar portafolios de renta fija y variable usando Bloomberg y CFA", "Inversiones y mercado de capitales"),
+        ("Analista de Pricing", "Definir estrategia de pricing y tarifario de productos en empresa comercial", "Planeamiento financiero y control de gestión"),
+        ("Practicante de Banca Gran Empresa", "Apoyar evaluación de operaciones de banca corporativa y productos financieros", "Banca y productos financieros"),
+        ("Economista Senior", "Desarrollar modelos econométricos y estudios económicos en Stata y R para regulación", "Economía aplicada y regulación"),
+        ("Analista de Costos y Presupuestos", "Controlar costos operativos, CAPEX y OPEX en SAP CO y Excel", "Costos y presupuestos"),
+        ("Analista de BI Financiero", "Construir dashboards financieros y modelos de cartera en Power BI, SQL y Python", "Analítica financiera y datos"),
+        ("Analista de Compliance PLAFT", "Monitorear cumplimiento normativo SBS y prevención de lavado de activos", "Auditoría financiera y compliance"),
+        ("Asistente Contable", "Registro de comprobantes, libros electrónicos y declaraciones SUNAT", "Contabilidad operativa y tributación"),
+        ("Asesor de Créditos en Campo", "Colocación de préstamos y captación de clientes en campo", "Ventas / Comercial"),
+        ("Analista de Crédito Grupal Sin Experiencia", "Colocación de créditos grupales con comisiones en campo", "Ventas / Comercial"),
+        ("Asesor Financiero", "Colocación de préstamos personales y tarjetas", "Ventas / Comercial"),
+        ("Practicante de Riesgos Sin Experiencia", "Apoyo en modelos de riesgo crediticio y SQL", "Riesgos financieros y crédito"),
+        ("Analista Sr de Planeamiento y Análisis Financiero", "Elaborar forecast financiero y presupuesto anual", "Planeamiento financiero y control de gestión"),
+        ("Asistente de Costos Logísticos / Ventanilla", "Controlar costos operativos y presupuestos", "Costos y presupuestos"),
+        ("Analista de Gestión en Tiempo Real (GTR / Controller)", "Control de KPIs en MDY Contact Center", "Otras"),
+        ("Practicante de Contabilidad y Finanzas", "Apoyo en registros contables y facturación", "Otras"),
+        ("Auditor Interno de Inventarios y Almacenes", "Auditar stock y almacenes operativos", "Otras"),
+        ("Analista de Sistemas de Gestión de Calidad", "Ejecutar auditorías internas ISO 9001", "Otras"),
+        ("Analista de Administración y Finanzas", "Controlar presupuesto anual y reportes financieros", "Planeamiento financiero y control de gestión"),
+        ("Jefe de Mantenimiento", "Controlar el presupuesto anual de mantenimiento y costos operativos de planta", "Otras"),
+        ("Cajero Bancario", "Atención en caja y ventanilla", "Otras"),
+    ],
+    "mineria_energia": [
+        ("Geólogo de Exploración", "Mapeo geológico, logueo y estimación de recursos en mina", "Exploración y geología"),
+        ("Ingeniero de Planeamiento Minero", "Plan de minado corto plazo en Deswik para tajo abierto", "Planeamiento y operaciones mina"),
+        ("Ingeniero Metalurgista", "Optimizar flotación y recuperación en planta concentradora", "Procesamiento de minerales y metalurgia"),
+        ("Ingeniero de Energía Renovable", "Supervisar generación eléctrica y subestaciones en central solar", "Energía, generación e hidrocarburos"),
+        ("Planificador de Mantenimiento Mina", "Programar parada de planta y confiabilidad de flota minera en SAP PM", "Mantenimiento y confiabilidad de activos"),
+        ("Supervisor SSOMA Minería", "Gestionar D.S. 024-2016-EM y cierre de minas en unidad minera", "SSOMA, medio ambiente y gestión social"),
+        ("Analista de Costos Mineros", "Controlar CAPEX, OPEX y valorizaciones en proyectos mineros", "Proyectos, costos y contratos"),
+        ("Analista de Compras Minería", "Gestionar abastecimiento de repuestos críticos para unidad minera en SAP MM", "Supply Chain, compras y logística"),
+        ("Técnico Mecánico de Maquinaria Pesada", "Mantenimiento preventivo de equipos trackless en mina subterránea", "Técnicos de mantenimiento, planta y electricidad"),
+        ("Operador de Volquete Minero", "Operar camión minero en tajo abierto régimen 14x7", "Operadores de maquinaria pesada y transporte minero"),
+        ("Ingeniero de Automatización SCADA", "Configurar sistemas SCADA y PLC en planta concentradora minera", "Tecnología, datos y automatización (TI/OT)"),
+        ("Cocinero de Campamento Minero", "Preparación de alimentos en campamento minero", "Otras"),
     ],
 }
 
@@ -162,6 +203,27 @@ def test_every_builtin_pack_is_complete(pack):
     assert pack.out_of_focus_areas >= {"Otras"}
     assert set(pack.area_rules) <= set(pack.all_areas)
     assert all(pack.area_slugs.get(area) for area in pack.all_areas), "cada área necesita slug"
+
+
+def test_require_context_isolates_sector_pack_from_unrelated_industries():
+    pack = load_pack("mineria_energia")
+    retail = RawJob("t", "Analista de Compras", "Tienda Retail SAC", "https://e.com/r",
+                    location="Lima", description="Gestionar órdenes de compra de ropa y proveedores en SAP.")
+    mining_co = RawJob("t", "Analista de Compras", "Compañía Minera Sur S.A.A.", "https://e.com/m",
+                       location="Lima", description="Gestionar órdenes de compra de repuestos y proveedores en SAP.")
+    res_r = classify(retail, pack)
+    res_m = classify(mining_co, pack)
+    assert infer_relevance(retail, res_r.primary_area.value, pack).tier == "out_of_focus"
+    assert infer_relevance(mining_co, res_m.primary_area.value, pack).tier == "core"
+
+    ind = load_pack("industrial_engineering")
+    for title, desc in [
+        ("Monitor de Calidad", "Monitoreo de llamadas en call center"),
+        ("Supervisor de Operaciones BPO", "Supervisión de campaña call center turno madrugada"),
+        ("Producción / Preparado de Hamburguesas", "Cocina y atención en local de comida rápida"),
+    ]:
+        job = _job(title, desc)
+        assert infer_relevance(job, classify(job, ind).primary_area.value, ind).tier == "out_of_focus"
 
 
 def test_validate_pack_file_reports_problems(tmp_path):

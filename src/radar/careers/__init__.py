@@ -66,6 +66,7 @@ class CareerPack:
     excluded_role_signals: tuple[str, ...] = ()
     domain_qualifiers: tuple[str, ...] = ()
     legacy_area_aliases: dict[str, str] = field(default_factory=dict)
+    require_context: bool = False
 
     @property
     def skill_aliases(self) -> dict[str, tuple[str, ...]]:
@@ -161,6 +162,7 @@ def parse_pack(raw: dict, source: str = "pack") -> CareerPack:
         domain_qualifiers=tuple(normalize_text(t) for t in raw.get('domain_qualifiers', [])),
         excluded_role_signals=tuple(normalize_text(t) for t in raw.get("excluded_role_signals", [])),
         legacy_area_aliases=dict(raw.get("legacy_area_aliases", {})),
+        require_context=bool(raw.get("require_context", False)),
     )
 
 

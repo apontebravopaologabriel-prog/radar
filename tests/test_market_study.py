@@ -212,6 +212,8 @@ def test_international_country_isolation_and_resolution():
 
 
 def test_comparison_uses_independent_offers_shared_scope_and_explicit_minimums():
+    from radar.careers import list_packs
+
     now = datetime.now(UTC)
     ingest_jobs([RawJob('test', title, 'Test', f'https://example.com/{i}', location=place,
                         published_at=now, description='Desarrollo de software. Python. Requisitos: 1 año de experiencia. Sueldo S/ 5500 mensual.')
@@ -219,12 +221,17 @@ def test_comparison_uses_independent_offers_shared_scope_and_explicit_minimums()
                                                      ('Ingeniero de datos', 'Arequipa'), ('Analista de operaciones', 'Ate, Lima')])])
     client = TestClient(app)
     with connection() as conn:
-        conn.execute("UPDATE job_market_classifications SET relevance_tier='core' WHERE job_id IN (SELECT id FROM jobs WHERE title LIKE 'Analista%')")
+        conn.execute(
+            "UPDATE job_market_classifications SET relevance_tier='core' "
+            "WHERE market_id IN ('industrial_engineering','sistemas_software') "
+            "AND job_id IN (SELECT id FROM jobs WHERE title LIKE 'Analista%')"
+        )
     result = client.get('/api/analytics/paths', params={'geo_scope': 'lima_callao', 'area': 'No existe'}).json()
     assert result['unique'] == 2 and result['shared'] >= 1
     totals = [row for row in result['paths'] if not row['area']]
-    assert len(totals) == 3 and sum(t['count'] for t in totals[:2]) == result['unique'] + result['shared']
-    assert totals[2]['count'] == result['shared'] and totals[2]['skills']['Python'] <= result['shared']
+    assert len(totals) == len(list_packs()) + 1
+    assert sum(t['count'] for t in totals[:2]) == result['unique'] + result['shared']
+    assert totals[-1]['count'] == result['shared'] and totals[-1]['skills']['Python'] <= result['shared']
     assert totals[1]['monthly_median'] == 5500 and totals[1]['entry_count'] == totals[1]['count']
     assert totals[1]['skills']['Python'] >= 1
     assert client.get('/api/analytics/paths').json()['unique'] == 3

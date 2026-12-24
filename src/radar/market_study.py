@@ -7,7 +7,7 @@ from statistics import median
 
 from pydantic import BaseModel
 
-from radar.careers import load_pack
+from radar.careers import list_packs, load_pack
 from radar.db.database import connection
 from radar.geolocation import LIMA_PLACES
 from radar.normalize import normalize_text
@@ -53,29 +53,42 @@ def _path(market, area, jobs, employers, skills):
 def compare_paths(scope):
     from radar.analysis import _company_labels, publication_day, scoped_jobs
 
-    paths, sets = [], []
+    order = {
+        "industrial_engineering": 0,
+        "sistemas_software": 1,
+        "economia_finanzas": 2,
+        "mineria_energia": 3,
+    }
+    packs = sorted(list_packs(), key=lambda pack: (order.get(pack.id, 99), pack.id))
+    paths = []
+    by_id: dict[str, dict] = {}
+    all_employers: dict[str, str] = {}
     combined_skills = defaultdict(set)
-    for key in ('industrial_engineering', 'sistemas_software'):
-        market = load_pack(key).name
+    membership: Counter[str] = Counter()
+    for pack in packs:
+        key = pack.id
+        market = pack.name
         rows = scoped_jobs(scope.model_copy(update={'market_id': key}))
         employers = _company_labels(rows)
+        all_employers.update(employers)
         ids = [row['id'] for row in rows]
-        sets.append(set(ids))
+        membership.update(set(ids))
         with connection() as conn:
             skills = {job_id: sorted({skill['name'] for skill in json.loads(payload)}) for job_id, payload in conn.execute(
                 '''SELECT job_id,skills FROM job_market_classifications
                    WHERE market_id=%s AND job_id IN (SELECT value FROM json_each(%s))''', (key, json.dumps(ids)))}
         areas = defaultdict(list)
         for row in rows:
+            by_id.setdefault(row['id'], row)
             combined_skills[row['id']].update(skills.get(row['id'], []))
             row['month'] = publication_day(row['published_at'])[:7]
             areas[row.get('primary_area') or 'No indicada'].append(row)
         paths.append(_path(market, None, rows, employers, skills))
         for area, group in sorted(areas.items(), key=lambda pair: (-len(pair[1]), pair[0])):
             paths.append(_path(market, area, group, employers, skills))
-    shared = sets[0] & sets[1]
-    paths.append(_path('Industrial + Sistemas', None, [row for row in rows if row['id'] in shared], employers, combined_skills))
-    return Study(unique=len(sets[0] | sets[1]), shared=len(shared), paths=paths)
+    shared = {job_id for job_id, count in membership.items() if count >= 2}
+    paths.append(_path('Compartidos (2+ mercados)', None, [by_id[job_id] for job_id in shared], all_employers, combined_skills))
+    return Study(unique=len(membership), shared=len(shared), paths=paths)
 
 
 class DistrictCoverage(BaseModel):

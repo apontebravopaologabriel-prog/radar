@@ -864,6 +864,7 @@ def save_profile(
         )
         conn.commit()
     recompute_scores(profile_id)
+    recompute_other_market_scores(profile_id)
     return str(profile_id)
 
 

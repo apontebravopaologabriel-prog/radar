@@ -41,7 +41,7 @@ SQLite (source of truth)  +  local files next to it (cv_master.json, cv_imports/
 1. A source adapter (`sources/jobspy.py` for Indeed and LinkedIn, `sources/computrabajo.py` using native public HTTP (optional legacy MCP), `sources/bumeran.py`, `sources/empleos_peru.py`, or `importers.py` for CSV/JSON) returns raw offers. For Computrabajo, Empleos Perú and LinkedIn, `discovery.py` separates card discovery from detail downloads: cards are freshness-filtered first, unchanged details seen within 3 days are reused from SQLite, and incomplete cards never overwrite stored descriptions. Each discovery records its run, effective query, page and card hash in `job_discoveries`.
 2. Stable portal URL/ID resolves existing identity first. `normalize.py` supplies a company/title/location
    fallback fingerprint; distinct source publications can receive a disambiguated identity anchor.
-3. `classify.py` assigns up to three areas, skills and seniority using the active career pack. Both markets use original section boundaries. Title and duties rank areas; requirements remain available for skill extraction. Map and Analysis default to primary area; `include_secondary=true` expands the explicit area filter without multiplying postings. Seniority is strict: intern only from an intern title, otherwise derived from explicitly stated years only (≤12 junior, 13–48 mid, >48 senior, unknown when unstated). `requirements.required_degree` / `required_years` extract the stated minimum degree (0 student … 3 titled) and years (months) from requirement clauses only, stored as `required_degree_min` / `required_years_min`; `radar repair-data` backfills them on existing rows;
+3. `classify.py` assigns up to three areas, skills and seniority using the active career pack. All markets use original section boundaries. Title and duties rank areas; requirements remain available for skill extraction. Map and Analysis default to primary area; `include_secondary=true` expands the explicit area filter without multiplying postings. Seniority is strict: intern only from an intern title, otherwise derived from explicitly stated years only (≤12 junior, 13–48 mid, >48 senior, unknown when unstated). `requirements.required_degree` / `required_years` extract the stated minimum degree (0 student … 3 titled) and years (months) from requirement clauses only, stored as `required_degree_min` / `required_years_min`; `radar repair-data` backfills them on existing rows;
    `taxonomy.py` assigns relevance (`core`, `adjacent`, `out_of_focus`).
 4. `enrichment.py` and `salary.py` extract sector, work mode, hours, schedule and salary, keeping the
    evidence and leaving `NULL` when nothing reliable is found.
@@ -55,7 +55,7 @@ SQLite (source of truth)  +  local files next to it (cv_master.json, cv_imports/
    than fixed education/juniority bonuses; supported points are not a hiring probability. The additive JSON
    `job_scores.assessment` stores quotes, status, bounds, coverage, weights and input revisions. Computation runs
    outside write transactions; bounded writes guard offer content and profile revisions. Readers suppress stale
-   scores when CV/profile or offer content changed. Scores still belong only to the reference career.
+   scores when CV/profile or offer content changed. Reference scores and other markets’ scores are stored separately.
 7. Every appearance is stored in `job_observations`; offers no source has seen for 45 days are deactivated
    (`expire_stale`), never deleted.
 
@@ -80,7 +80,7 @@ The map opens in Ofertas, sorted by fit points descending when a profile is conf
 - Performance: list endpoints use an index on `job_sources(job_id, last_seen_at)`, selective gzip (not for
   `/api/chat`), `slim` listings without descriptions (fetched on open via `/api/jobs/{id}/description`),
   an offer list window sized from its viewport with four extra rows per edge, and MapLibre loaded on demand.
-  The map requests `slim=1&preview=1`. If market projections need rebuilding, the API returns saved rows with `provisional=true` without waiting for the rebuild lock. The client then requests the same filters without preview and replaces the temporary results when ready. Analysis and ordinary list calls still wait for current classifications.
+  The map does not refetch on window focus. The tray shows a loading message only when it has no cards. The map requests `slim=1&preview=1`. If market projections need rebuilding, the API returns saved rows with `provisional=true` without waiting for the rebuild lock. The client then requests the same filters without preview and replaces the temporary results when ready. Analysis and ordinary list calls still wait for current classifications.
   Fixed-height cards preserve the scroll range using top and bottom spacers; keyboard selection scrolls into view.
   District selection changes the highlight and list without rebuilding the market map sources.
   The generated offer contract distinguishes the `slim` row, which carries `has_description`, from the
@@ -141,7 +141,7 @@ work-mode selections can be applied to the shared scope explicitly. The panel sh
   The title-rank breakdown does not change years-based seniority. It exposes median explicit monthly PEN minimum,
   stated experience and top skills with sample sizes. Salary groups keep currency and period separate; dates use
   Lima calendar days, with zero-filled daily counts and a monthly count/skill summary. `market_study.py` adds
-  cross-market career path comparison (`/api/analytics/paths`, comparing Industrial, Sistemas and shared offers)
+  cross-market career path comparison (`/api/analytics/paths`, comparing every installed market, counting each offer shared by two or more markets once)
   and a 30-day district/classification sample audit (`/api/analytics/capture-audit`, exposed in Settings → Data).
   Saved browser views store relative filters, not snapshots. The optional SQL editor uses `/api/analytics/query`
   (read-only, full database); its queries deliberately do not inherit the map scope. `/api/analytics/schema` describes the tables.

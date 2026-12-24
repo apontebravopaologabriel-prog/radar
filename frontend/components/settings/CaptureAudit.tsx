@@ -1,20 +1,27 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { components } from "../../lib/api-schema";
 import { requestJson } from "../../lib/http";
+import { fetchMarkets, type Market } from "../../lib/markets-api";
 
 export default function CaptureAudit({ onError }: { onError: (error: unknown) => void }) {
+  const [markets, setMarkets] = useState<Market[]>([]);
   const [audit, setAudit] = useState<components["schemas"]["MarketAudit"] | null>(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchMarkets(controller.signal).then(({ markets: items }) => setMarkets(items)).catch(() => undefined);
+    return () => controller.abort();
+  }, []);
   async function load(market: string) {
     setBusy(true);
     try {
-      setAudit(await requestJson(`/api/analytics/capture-audit?market_id=${market}`));
+      setAudit(await requestJson(`/api/analytics/capture-audit?market_id=${encodeURIComponent(market)}`));
     } catch (error) { onError(error); } finally { setBusy(false); }
   }
   return <section className="set-section">
     <h2>Auditoría de distritos y clasificación</h2>
     <p className="m-sub">Lima y Callao · 30 días. Compara avisos únicos publicados (incluidos los cerrados) con búsquedas distritales ejecutadas. Cero avisos no significa cero demanda.</p>
-    <div className="set-actions"><button disabled={busy} onClick={() => void load("industrial_engineering")}>Industrial</button><button disabled={busy} onClick={() => void load("sistemas_software")}>Sistemas</button></div>
+    <div className="set-actions">{markets.map(market => <button key={market.id} type="button" disabled={busy} onClick={() => void load(market.id)}>{market.name}</button>)}</div>
     {busy && <p role="status">Consultando muestra…</p>}
     {audit && !busy && <>
       <p className="m-sub">{audit.market} · {audit.districts.filter(row => row.completed > 0).length}/{audit.districts.length} distritos con búsqueda completada · {audit.generic} avisos sin distrito identificado.</p>

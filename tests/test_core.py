@@ -212,6 +212,8 @@ def test_enrichment_infers_mode_sector_and_schedule():
     assert infer_work_mode(job) == "hybrid"
     assert infer_sector(job) == "Logística y transporte"
     assert extract_schedule(job)[0] == 20
+    mining = RawJob("x", "Analista de Compras", "Compañía Minera Sur", "https://example.com/m", description="Abastecimiento para unidad minera.")
+    assert infer_sector(mining) == "Minería y energía"
 
 
 def test_explicit_onsite_wins_over_ambiguous_remote_mention():

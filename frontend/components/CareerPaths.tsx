@@ -25,14 +25,14 @@ export default function CareerPaths({ query }: { query: string }) {
     return () => controller.abort();
   }, [query]);
   if (error) return <p role="alert">{error}</p>;
-  if (!study) return <p role="status">Comparando áreas de ambos mercados…</p>;
+  if (!study) return <p role="status">Comparando áreas entre mercados…</p>;
   const a = study.paths[left] ?? study.paths[0], b = study.paths[right] ?? study.paths[0];
   const months = [...new Set([...Object.keys(a.months), ...Object.keys(b.months)])].sort();
   const shared = Object.keys(a.skills).filter(skill => skill in b.skills);
   const additional = Object.keys(b.skills).filter(skill => !(skill in a.skills));
   return <section className="analysis-chart analysis-wide">
     <h2>Comparar caminos profesionales</h2>
-    <p className="analysis-muted">La comparación solo conserva zona, periodo e inclusión de cerradas. No aplica tu perfil ni filtros de una carrera. {study.unique} avisos únicos en ambos mercados; {study.shared} pertenecen a los dos.</p>
+    <p className="analysis-muted">La comparación solo conserva zona, periodo e inclusión de cerradas. No aplica tu perfil ni filtros de una carrera. {study.unique} avisos únicos entre los mercados; {study.shared} aparecen en dos o más.</p>
     <div className="analysis-table-scroll"><table className="analysis-table"><thead><tr><th>Indicador</th>{[left, right].map((value, i) => <th key={i}><select className="analysis-path-select" aria-label={i === 0 ? "Camino de origen" : "Camino de destino"} value={value} onChange={e => (i === 0 ? setLeft : setRight)(Number(e.target.value))}>
       {study.paths.map((row, index) => <option key={index} value={index}>{label(row)}</option>)}
     </select></th>)}</tr></thead><tbody>
@@ -46,6 +46,6 @@ export default function CareerPaths({ query }: { query: string }) {
       {months.map(month => <tr key={month}><th>Publicaciones · {month}</th><td>{a.months[month] ?? 0}</td><td>{b.months[month] ?? 0}</td></tr>)}
     </tbody></table></div>
     <p className="analysis-definition">En ambas listas: {shared.join(", ") || "—"}. Solo entre las principales del destino: {additional.map(skill => frequency(b, skill)).join(", ") || "—"}.</p>
-    <p className="analysis-muted">Industrial + Sistemas reúne solo los avisos compartidos y combina sus competencias sin repetirlas por aviso. Cada lista muestra hasta diez competencias. No son brechas personales ni ascensos garantizados. Los meses pueden ser parciales y la cobertura de portales varía.</p>
+    <p className="analysis-muted">Compartidos (2+ mercados) reúne solo los avisos presentes en dos o más carreras y combina sus competencias sin repetirlas por aviso. Cada lista muestra hasta diez competencias. No son brechas personales ni ascensos garantizados. Los meses pueden ser parciales y la cobertura de portales varía.</p>
   </section>;
 }

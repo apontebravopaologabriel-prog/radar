@@ -122,22 +122,6 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
       localStorage.setItem("radar.market", marketId);
     } catch { /* Storage is optional. */ }
   }, [marketId, marketReady]);
-  useEffect(() => {
-    // Only refresh on focus after the window was actually blurred, so initial launch never aborts the first fetch.
-    let wasBlurred = false;
-    const onBlur = () => { wasBlurred = true; };
-    const onFocus = () => {
-      if (!wasBlurred) return;
-      wasBlurred = false;
-      refreshMarketResults();
-    };
-    window.addEventListener("blur", onBlur);
-    window.addEventListener("focus", onFocus);
-    return () => {
-      window.removeEventListener("blur", onBlur);
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [refreshMarketResults]);
   const changeMarket = (id: string) => {
     const next = { ...INITIAL_FILTERS, market_id: id };
     try { localStorage.setItem("radar.market", id); } catch { /* Storage is optional. */ }
@@ -962,7 +946,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
                     </div>
                   </div>
                   {traySearchInput}
-                  {loading && trayView === "active" && <span role="status" className="offer-scroll-empty">{jobs.length ? "Actualizando ofertas" : "Cargando ofertas"}<LoadingDots /></span>}
+                  {loading && jobs.length === 0 && trayView === "active" && <span role="status" className="offer-scroll-empty">Cargando ofertas<LoadingDots /></span>}
                   <div className="offer-scroll-list" ref={containerRef2}>
                     {trimmed2 && <div style={{ height: spacerHeight2 }} aria-hidden="true" />}
                     {pagedJobsMap.map((job) => <OfferSignalCard key={job.id} job={job} selected={selectedId === job.id} showHidden={showHidden} onSelect={selectJob} onToggleFavorite={toggleFavorite} onMarkApplied={(target) => void markApplied(target)} onQuickHide={(target) => void hideJob(target)} onRestore={(target) => void restoreJob(target)} />)}
