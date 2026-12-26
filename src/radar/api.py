@@ -162,6 +162,7 @@ def _slimmed(job: dict[str, Any], slim: bool) -> dict[str, Any]:
 
 
 def _with_location(job: dict[str, Any], *, records: dict[str, Any] | None = None) -> dict[str, Any]:
+    from radar.analysis import job_company_identity
     from radar.company_registry import company_key, company_records
     from radar.geolocation import with_location
 
@@ -170,6 +171,10 @@ def _with_location(job: dict[str, Any], *, records: dict[str, Any] | None = None
     registry = table.get(company_key(job.get("company")))
     if registry and (registry['ruc'] or registry.get('candidates')):
         enriched["company_registry"] = registry
+    is_intermediary, client_company, client_source = job_company_identity(job)
+    enriched["is_intermediary"] = is_intermediary
+    enriched["client_company"] = client_company
+    enriched["client_source"] = client_source
     return enriched
 
 
@@ -192,6 +197,9 @@ class JobFields(BaseModel):
     title: str
     company: str | None
     company_registry: CompanyEvidence | None = None
+    is_intermediary: bool = False
+    client_company: str | None = None
+    client_source: Literal["client_mention", "description_intro"] | None = None
     location: str | None
     seniority: str | None
     work_mode: str | None
@@ -266,6 +274,9 @@ def _project_job_fields(item: dict[str, Any], slim: bool) -> dict[str, Any]:
     projected = {k: item[k] for k in keys if k in item}
     projected.setdefault("score", None)
     projected.setdefault("company_registry", None)
+    projected.setdefault("is_intermediary", False)
+    projected.setdefault("client_company", None)
+    projected.setdefault("client_source", None)
     return projected
 
 
@@ -290,6 +301,7 @@ class JobDescription(BaseModel):
     description: str | None
     worksite_evidence: str | None = None
     labor_evidence: str | None = None
+    company_evidence: str | None = None
     fit_breakdown: FitBreakdown | None = None
 
 
@@ -337,11 +349,17 @@ class AnalysisJobPage(_Page):
 def analysis_offers(
     scope: Annotated[AnalysisOffersScope, Query()],
 ):
+    from radar.analysis import job_company_identity
+
     base = AnalysisScope.model_validate(scope.model_dump(exclude={"dimension", "value", "limit", "offset"}))
     rows = matching_jobs(base, scope.dimension, scope.value)
     jobs = []
     for row in rows[scope.offset:scope.offset + scope.limit]:
         job = _slimmed(dict(row), True)
+        is_intermediary, client_company, client_source = job_company_identity(row)
+        job["is_intermediary"] = is_intermediary
+        job["client_company"] = client_company
+        job["client_source"] = client_source
         if scope.dimension in {"work_days", "shift", "labor_regime", "work_mode"}:
             job["condition_evidence"] = offer_conditions(row)[scope.dimension][1] or None
         jobs.append(job)
@@ -441,23 +459,29 @@ def jobs(
 @app.get("/api/jobs/{job_id}/description", response_model=JobDescription, response_model_exclude_unset=True)
 def job_description(job_id: str, market_id: str | None = None) -> dict[str, Any]:
     """Descripción completa de una oferta, evidencia opcional de sede y desglose rápido del match."""
+    from radar.company_identity import analyze_company_identity
     from radar.db.database import connection
     from radar.feed import build_fit_breakdown
     from radar.work_conditions import work_conditions
     from radar.work_sites import additional_worksite
 
     with connection() as conn:
-        row = conn.execute("SELECT description_clean, location, title FROM jobs WHERE id=%s", (job_id,)).fetchone()
+        row = conn.execute(
+            "SELECT j.description_clean, j.location, j.title, c.name FROM jobs j LEFT JOIN companies c ON c.id=j.company_id WHERE j.id=%s",
+            (job_id,),
+        ).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Oferta no encontrada")
     evidence = additional_worksite(row[0], row[1], row[2])
     label, quote = work_conditions(row[0] or "")["labor_regime"]
+    identity = analyze_company_identity(row[3], row[0], row[2])
     breakdown = build_fit_breakdown(job_id, market_id=market_id)
     return {
         "id": job_id,
         "description": row[0],
         **({"worksite_evidence": evidence} if evidence else {}),
         **({"labor_evidence": f"{label}: {quote}"} if quote else {}),
+        **({"company_evidence": identity.evidence} if identity.evidence else {}),
         **({"fit_breakdown": breakdown} if breakdown else {}),
     }
 

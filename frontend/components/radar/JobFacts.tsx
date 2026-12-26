@@ -2,7 +2,7 @@ import { formatSalary, sourceName } from "../../lib/radar-format";
 import { formatPublicationDate } from "../../lib/tracking-dates";
 import type { Job } from "../../types";
 
-type OfferFacts = Pick<Job, "district" | "location" | "work_mode" | "salary_min" | "salary_max" | "salary_currency" | "salary_period" | "published_at" | "seniority" | "url" | "worksite_evidence" | "company_registry" | "labor_evidence">;
+type OfferFacts = Pick<Job, "district" | "location" | "work_mode" | "salary_min" | "salary_max" | "salary_currency" | "salary_period" | "published_at" | "seniority" | "url" | "worksite_evidence" | "company_registry" | "labor_evidence"> & Partial<Pick<Job, "company" | "client_company" | "client_source" | "is_intermediary" | "company_evidence">>;
 
 export default function JobFacts({ job, includeEvidence = true }: { job: OfferFacts; includeEvidence?: boolean }) {
   const mode = job.work_mode === "hybrid" ? "Híbrido" : job.work_mode === "remote" ? "Remoto" : job.work_mode === "onsite" ? "Presencial" : "No indicada";
@@ -20,6 +20,15 @@ export default function JobFacts({ job, includeEvidence = true }: { job: OfferFa
 export function JobEvidence({ job }: { job: OfferFacts }) {
   const company = job.company_registry;
   return <>
+    {(job.client_company || job.is_intermediary) && <div className="popover-kv-row">
+      <span>{job.client_company ? (job.client_source === "description_intro" ? "Empresa en el aviso" : "Cliente detectado") : "Intermediaria"}</span>
+      <div>
+        {job.client_company
+          ? `${job.client_company}${job.client_source === "client_mention" && job.company ? ` · publica ${job.company}` : ""}`
+          : `${job.company || "Consultora"} · el aviso no nombra al cliente final`}
+        {job.company_evidence ? ` — «${job.company_evidence}»` : ""}
+      </div>
+    </div>}
     {job.worksite_evidence && <div className="popover-kv-row"><span>Lugares de trabajo</span><div>{job.worksite_evidence}</div></div>}
     {company?.ruc && <div className="popover-kv-row">
       <span>RUC · {company.match === "legal_suffix" ? "Coincidencia probable" : company.match === "confirmed" ? "Alias verificado" : "Nombre exacto"}</span>

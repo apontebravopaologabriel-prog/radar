@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, type ReactNode } from "react";
-import { companyMapsUrl, formatDate, REASON_LABELS, sourceName } from "../../lib/radar-format";
+import { companyMapsUrl, formatCompanyLine, formatDate, REASON_LABELS, sourceName } from "../../lib/radar-format";
 import type { Job } from "../../types";
 
 export function LoadingDots() {
@@ -30,16 +30,17 @@ export function ViewIcon({ view }: { view: "active" | "favorites" | "hidden" }) 
   return <span aria-hidden="true">◉</span>;
 }
 
-export function CompanyMapsLink({ job }: { job: Pick<Job, "company" | "district" | "location"> }) {
+export function CompanyMapsLink({ job }: { job: Pick<Job, "company" | "client_company" | "district" | "location"> }) {
   const url = companyMapsUrl(job);
   if (!url) return null;
+  const target = job.client_company || job.company;
   return (
     <a
       className="company-map-link"
       href={url}
       target="_blank"
       rel="noreferrer"
-      aria-label={`Buscar ${job.company} en Google Maps`}
+      aria-label={`Buscar ${target} en Google Maps`}
       title="Buscar empresa en Google Maps"
       onClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => event.stopPropagation()}
@@ -114,7 +115,7 @@ export const OfferSignalCard = memo(function OfferSignalCard({
       </span>
       {job.url ? <a className="offer-scroll-title" title={job.title} href={job.url} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>{job.title}</a> : <strong>{job.title}</strong>}
       <span className="offer-scroll-company">
-        <span className="offer-company-name">{job.company || "Empresa no indicada"}<CompanyMapsLink job={job} /></span>
+        <span className="offer-company-name">{formatCompanyLine(job)}<CompanyMapsLink job={job} /></span>
         <span className="offer-company-source">{sourceName(job.url)}</span>
       </span>
       <span className="offer-scroll-footer">
@@ -175,7 +176,7 @@ export const JobCard = memo(function JobCard({
           : <CardAction className="card-action hide" label="Archivar oferta (x)" onAction={() => onQuickHide(job)}><IconEyeOff /></CardAction>}
       </div>
       <strong>{job.title}</strong>
-      <span className="job-company">{job.company || "Empresa no indicada"}</span>
+      <span className="job-company">{formatCompanyLine(job)}</span>
       <div className="job-meta">
         <span>⌖ {job.district || job.location || "Ubicación pendiente"}{job.distance_km !== undefined ? ` · ${job.distance_km.toFixed(1)} km` : ""}</span>
         <span>{job.work_mode === "hybrid" ? "Híbrido" : job.work_mode === "remote" ? "Remoto" : job.work_mode === "onsite" ? "Presencial" : "Modalidad n/i"}</span>

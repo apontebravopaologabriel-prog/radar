@@ -3,7 +3,7 @@
 import CompanyVetoButton from "../CompanyVetoButton";
 import JobFacts, { JobEvidence } from "./JobFacts";
 import { memo, useState } from "react";
-import { APPLIED_STATES, formatDate, formatSalary, renderMarkdown, sourceLabel } from "../../lib/radar-format";
+import { APPLIED_STATES, formatCompanyLine, formatDate, formatSalary, renderMarkdown, sourceLabel } from "../../lib/radar-format";
 import type { Job } from "../../types";
 import { startProcess } from "../../lib/processes-api";
 import { CompanyMapsLink, IconEyeOff, IconUndo } from "./JobCards";
@@ -43,7 +43,7 @@ export const JobReadingView = memo(function JobReadingView({
             </div>
             <h2 className="reading-title">{selectedJob.title}</h2>
             <p className="reading-company">
-              {selectedJob.company || "Empresa no indicada"}
+              {formatCompanyLine(selectedJob)}
               <CompanyMapsLink job={selectedJob} />
             </p>
           </header>
@@ -106,7 +106,7 @@ export const MapJobPopover = memo(function MapJobPopover({
   const alerts = fit?.alerts ?? [];
   const conditions = fit?.items?.find((item) => item.label === "Condiciones");
   const evidence = fit?.items?.filter((item) => item !== conditions) ?? [];
-  const hasEvidence = selectedJob.worksite_evidence || selectedJob.labor_evidence || selectedJob.company_registry?.ruc || selectedJob.company_registry?.match === "review";
+  const hasEvidence = selectedJob.worksite_evidence || selectedJob.labor_evidence || selectedJob.company_evidence || selectedJob.client_company || selectedJob.is_intermediary || selectedJob.company_registry?.ruc || selectedJob.company_registry?.match === "review";
   const trackingStatus = selectedJob.user_application || "";
   const registered = APPLIED_STATES.includes(trackingStatus);
   const appliedLabel = trackingStatus === "applied" ? "Postulación registrada" : registered ? "Seguimiento registrado" : "Postulé";
@@ -135,7 +135,7 @@ export const MapJobPopover = memo(function MapJobPopover({
         <span className="job-area">{selectedJob.primary_area || "Sin área"}</span>
         <h3>{selectedJob.url ? <a className="job-popover-title" href={selectedJob.url} target="_blank" rel="noreferrer">{selectedJob.title}</a> : selectedJob.title}</h3>
         <p className="popover-company">
-          {selectedJob.company || "Empresa no indicada"}
+          {formatCompanyLine(selectedJob)}
           <CompanyMapsLink job={selectedJob} />
         </p>
         <div className="popover-divider" />

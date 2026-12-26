@@ -338,7 +338,7 @@ class EmpleosPeruSource:
             published_at=published,
             salary_min=float(salary_min) if isinstance(salary_min, (int, float)) else None,
             salary_max=float(salary_max) if isinstance(salary_max, (int, float)) else None,
-            salary_currency=item.get("salaryCurrency") or item.get("moneda") or ("PEN" if salary_min else None),
+            salary_currency=item.get("salaryCurrency") or item.get("moneda") or ("PEN" if (salary_min or salary_max) else None),
             employment_type=str(workday_name) if workday_name else None,
             work_mode=str(modality) if modality else None,
             raw_payload=item,

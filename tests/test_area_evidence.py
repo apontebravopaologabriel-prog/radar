@@ -78,5 +78,21 @@ def test_base_pay_and_modality_are_job_conditions():
     assert extract_salary('Sueldo mensual: S/ 1800. Bono variable de S/ 1000 a S/ 2500.').minimum == 1800
     assert extract_salary('Ingresos hasta S/ 3200.') is None
     assert extract_salary('Sueldo básico de S/ 1800.', 'Ingresos S/ 2400').minimum == 1800
+    assert extract_salary('Qué ofrecemos? Sueldo de 2500 Horario: Lunes a viernes.').minimum == 2500
+    assert extract_salary('Básico 1400 + Comisiones Ilimitadas').minimum == 1400
+    assert extract_salary('Sueldo basico de S/ 1,130 - 300 soles de movilidad y alimentación').minimum == 1130
+    assert extract_salary('SALARIO: Básico: S/2000 + S/600 Movilidad + S/1000 a S/1240 variable').minimum == 2000
+    assert extract_salary('Remuneración: S/ 1,600 de sueldo básico + S/ 500 de comisión').minimum == 1600
+    assert extract_salary('Sueldo Básico: S/ 1,130\nMovilidad: S/ 170').minimum == 1130
+    assert extract_salary('Subvención S/700 para tus estudios. Básico 1350 + comisiones.').minimum == 1350
+    assert extract_salary('Administrando presupuestos publicitarios mensuales desde S/30,000.') is None
+    assert extract_salary('Presupuestos entre USD 500 mil y USD 2 millones.') is None
+    assert extract_salary('Órdenes de servicio (OS) mayores a USD 10,000.') is None
+    assert extract_salary('Capacitación S/500.') is None
+    assert extract_salary('Sueldo: S/.900.00 - S/.930.00 a la semana').period == 'semana'
+    assert extract_salary('Pay: $300.00 - $500.00 per week').period == 'week'
     raw = RawJob('test', 'Analista', 'Demo', 'https://example.com', description='Presencial. Canal mixto y soporte remoto.')
     assert infer_work_mode(raw) == 'onsite'
+    assert infer_work_mode(RawJob('test', 'Supervisor', 'Demo', 'https://example.com', description='Trabajo en campamento minero 14x7.')) == 'onsite'
+    assert infer_work_mode(RawJob('test', 'Asesor', 'Demo', 'https://example.com', description='Trabaja desde casa con PC propia.')) == 'remote'
+    assert infer_work_mode(RawJob('test', 'Analista', 'Demo', 'https://example.com', description='Modalidad semipresencial en Surco.')) == 'hybrid'

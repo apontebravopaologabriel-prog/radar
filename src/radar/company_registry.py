@@ -16,16 +16,13 @@ from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
+from radar.company_identity import GENERIC_NAME
 from radar.db.database import database_path
 from radar.normalize import normalize_company_key, normalize_text
 
 SMV_URL = 'https://mvnet.smv.gob.pe/ws_od_eeff/WebServiceInfoFinanciera.asmx'
 SMV_YEAR = 2025
 SMV_UIT_PEN = 5350
-GENERIC_NAME = re.compile(
-    r'^(?:importante empresa\b|empresa (?:del sector|confidencial|reconocida|lider)\b|'
-    r'confidencial\b|no indicad[ao]$|sin nombre$)',
-)
 LEGAL_TYPES = {
     'sac': r's\.?\s*a\.?\s*c\.?|sociedad anonima cerrada',
     'saa': r's\.?\s*a\.?\s*a\.?|sociedad anonima abierta',

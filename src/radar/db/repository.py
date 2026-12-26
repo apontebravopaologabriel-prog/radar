@@ -11,6 +11,7 @@ from typing import Any
 from radar.apply_runner import VALID_APPLY_TYPES, classify_apply_type
 from radar.careers import CareerPack, active_pack, effective_weights, list_packs
 from radar.classify import classify, infer_seniority
+from radar.company_identity import is_generic_company
 from radar.db.database import connection, database_path
 from radar.domain.models import RawJob
 from radar.enrichment import extract_schedule, infer_sector, infer_work_mode, normalize_salary
@@ -30,6 +31,9 @@ from radar.taxonomy import infer_relevance
 
 def audit_data_quality() -> dict:
     """Return a read-only, reproducible quality audit for the current market."""
+    from radar.freshness import visible_date_bounds
+
+    start_14d, _ = visible_date_bounds(14)
     with connection() as conn:
         exact = conn.execute(
             "SELECT COUNT(*) FROM (SELECT canonical_fingerprint FROM jobs GROUP BY canonical_fingerprint HAVING COUNT(*) > 1)"
@@ -70,6 +74,27 @@ def audit_data_quality() -> dict:
         orphans = conn.execute("SELECT count(*),coalesce(sum(j.is_active),0) FROM jobs j WHERE NOT EXISTS (SELECT 1 FROM job_sources s WHERE s.job_id=j.id)").fetchone()
         identity_conflicts = conn.execute("SELECT count(*) FROM (SELECT source_id,external_id FROM job_sources WHERE external_id IS NOT NULL AND external_id<>'' GROUP BY source_id,external_id HAVING count(DISTINCT job_id)>1)").fetchone()[0]
         jobs = conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
+        ext = conn.execute(
+            """SELECT count(*),
+                coalesce(sum(required_years_min IS NOT NULL), 0),
+                coalesce(sum(required_degree_min IS NOT NULL), 0),
+                coalesce(sum(salary_min IS NOT NULL OR salary_max IS NOT NULL), 0),
+                coalesce(sum(required_years_min > 180), 0),
+                coalesce(sum((salary_min IS NOT NULL AND salary_max IS NOT NULL AND salary_min > salary_max)
+                    OR (upper(coalesce(salary_currency,''))='PEN' AND (salary_min < 500 OR salary_max > 60000))), 0),
+                coalesce(sum(required_years_min IS NULL
+                    AND lower(coalesce(description_clean,'')) LIKE '%experienci%'
+                    AND (lower(description_clean) GLOB '*[0-9]*año*'
+                      OR lower(description_clean) GLOB '*[0-9]*ano*'
+                      OR lower(description_clean) GLOB '*[0-9]*mes*')), 0)
+            FROM jobs
+            WHERE duplicate_status='canonical' AND is_active=1
+              AND COALESCE(application_status,'unknown') NOT IN ('closed','expired')
+              AND published_at IS NOT NULL AND substr(published_at, 1, 10) >= %s""",
+            (start_14d,),
+        ).fetchone()
+    recent = ext[0] or 0
+    pct = lambda n: round(100.0 * n / recent, 1) if recent else None
     return {
         "jobs": jobs,
         "source_links": source_links,
@@ -80,6 +105,13 @@ def audit_data_quality() -> dict:
         "jobs_with_multiple_primary_areas": multiple_primary,
         "commercial_title_jobs": commercial_titles,
         "commercial_titles_in_target_areas": commercial_in_target,
+        "recent_14d_jobs": recent,
+        "experience_coverage_14d_pct": pct(ext[1]),
+        "degree_coverage_14d_pct": pct(ext[2]),
+        "salary_coverage_14d_pct": pct(ext[3]),
+        "suspicious_experience_gt_15y_14d": ext[4],
+        "invalid_salary_bounds_14d": ext[5],
+        "unparsed_experience_mentions_14d": ext[6],
     }
 
 
@@ -187,13 +219,13 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                 work_mode = inferred_mode if inferred_mode != "unknown" else (raw.work_mode or "unknown")
                 seniority = infer_seniority(raw)
                 required_degree_min, _degree_quote = required_degree(raw.description)
-                required_years_min, _years_quote = required_years(raw.description)
+                required_years_min, _years_quote = required_years(raw.description, raw.title)
                 sector = infer_sector(raw)
                 hours_per_week, schedule_text = extract_schedule(raw)
                 from radar.analysis import compute_analysis_facts
                 from radar.geolocation import encode_location_cache
 
-                facts_json = compute_analysis_facts(raw.description, schedule_text)
+                facts_json = compute_analysis_facts(raw.description, schedule_text, raw.company)
                 clean_desc = clean_description(raw.description)
                 c_hash = content_hash(raw)
                 loc_cache = encode_location_cache(raw.location or None, raw.title, clean_desc, c_hash) if raw.location else None
@@ -411,11 +443,11 @@ def repair_data_quality() -> dict[str, int]:
         for job_id, skill_id, requirement, evidence in conn.execute("SELECT job_id, skill_id, requirement_type, evidence FROM job_skills").fetchall():
             current_skills.setdefault(job_id, set()).add((skill_id, requirement, evidence))
         rows = conn.execute(
-            """SELECT id, title, location, description_raw, work_mode,
-            salary_min, salary_max, salary_currency, salary_period, salary_source, sector,
-            hours_per_week, schedule_text, sector_confidence, relevance_tier, relevance_score, relevance_evidence,
-            seniority, required_degree_min, required_years_min, analysis_facts, location_cache, description_clean, content_hash
-            FROM jobs"""
+            """SELECT j.id, j.title, j.location, j.description_raw, j.work_mode,
+            j.salary_min, j.salary_max, j.salary_currency, j.salary_period, j.salary_source, j.sector,
+            j.hours_per_week, j.schedule_text, j.sector_confidence, j.relevance_tier, j.relevance_score, j.relevance_evidence,
+            j.seniority, j.required_degree_min, j.required_years_min, j.analysis_facts, j.location_cache, j.description_clean, j.content_hash, c.name
+            FROM jobs j LEFT JOIN companies c ON c.id = j.company_id"""
         ).fetchall()
         from radar.analysis import compute_analysis_facts
         from radar.geolocation import encode_location_cache
@@ -426,7 +458,7 @@ def repair_data_quality() -> dict[str, int]:
             raw = RawJob(
                 source="repair",
                 title=row[1],
-                company=None,
+                company=row[24],
                 url="",
                 location=row[2],
                 description=row[3],
@@ -442,7 +474,7 @@ def repair_data_quality() -> dict[str, int]:
             mode = inferred_mode if inferred_mode != "unknown" else (row[4] or "unknown")
             seniority = infer_seniority(raw)
             required_degree_min, _degree_quote = required_degree(raw.description)
-            required_years_min, _years_quote = required_years(raw.description)
+            required_years_min, _years_quote = required_years(raw.description, raw.title)
             inferred_sector = infer_sector(raw)
             sector = inferred_sector or row[10]
             hours_per_week, schedule_text = extract_schedule(raw)
@@ -486,7 +518,7 @@ def repair_data_quality() -> dict[str, int]:
             sector_confidence = 0.75 if sector else None
             if (row[18], row[19]) != (required_degree_min, required_years_min):
                 stats["requirements_repaired"] += 1
-            facts_json = compute_analysis_facts(raw.description, schedule_text)
+            facts_json = compute_analysis_facts(raw.description, schedule_text, raw.company)
             loc_cache = encode_location_cache(row[2], row[1], row[22] if row[22] is not None else clean_description(row[3]), row[23])
             new_job = (mode, salary_min, salary_max, salary_currency, salary_period, salary_source, sector, sector_confidence,
                        relevance.tier, relevance.score, relevance.evidence, hours_per_week, schedule_text, seniority,
@@ -562,17 +594,6 @@ def expire_stale_jobs(stale_after_days: int = 45) -> int:
         return cursor.rowcount
 
 
-_GENERIC_COMPANIES = frozenset({
-    "",
-    "importante empresa del sector",
-    "confidencial",
-    "empresa confidencial",
-    "anonimo",
-    "empresa del rubro",
-    "sin empresa",
-})
-
-
 def _parse_dt_days(value: Any) -> datetime | None:
     if not value:
         return None
@@ -638,7 +659,7 @@ def _find_canonical_duplicate(
                 return row_id
 
     comp_key = normalize_company_key(company_name)
-    if not title_norm or comp_key in _GENERIC_COMPANIES:
+    if not title_norm or is_generic_company(company_name) or not comp_key:
         return None
 
     if company_id:
@@ -712,7 +733,7 @@ def deduplicate_jobs(window_days: int = 30) -> dict[str, int]:
         for job_id, comp_id, comp_name, title_norm, c_hash, desc_clean, ref_dt, _, _, loc_val in rows:
             canonical_id: str | None = None
             comp_key = normalize_company_key(comp_name)
-            is_generic = comp_key in _GENERIC_COMPANIES
+            is_generic = is_generic_company(comp_name) or not comp_key
             geo_b = _geo_bucket(loc_val)
 
             if c_hash and len(desc_clean or "") >= 40:

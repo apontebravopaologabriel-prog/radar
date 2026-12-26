@@ -18,6 +18,10 @@ from radar.requirements import required_degree, required_years
     ("Bachiller o titulado en Contabilidad.", 2),
     ("Formación: titulado o licenciado.", 3),
     ("Se aceptan estudiantes en curso o egresados.", 0),
+    ("Bachiller o titulado en Psicología (deseable especialidad organizacional), Administración o afines.", 2),
+    ("Estudios universitarios concluidos en Administración o afines.", 1),
+    ("· Técnicos (mínimo egresado).", 1),
+    ("Secundaria completa o estudiantes de Gastronomía.", 0),
 ])
 def test_required_degree_accepts_explicit_variations(text, expected):
     level, quote = required_degree(text)
@@ -119,6 +123,34 @@ def test_required_degree_prefers_mandatory_over_preferred():
     ("De 2 a 4 años de experiencia en logística.", 24),
     ("Experiencia de 3-5 años en planeamiento.", 36),
     ("2 a 3 años de experiencia laboral.", 24),
+    ("Experiencia mínima de 2 o 3 años en facturación.", 24),
+    ("Experiencia de 2 años o 3 años en operaciones.", 24),
+    ("Experiencia de 3 o 2 años en consumo masivo.", 24),
+    ("Entre 2 hasta 3 años de experiencia en software.", 24),
+    ("Experiencia mínima de 1 año o 6 meses en logística.", 6),
+    ("Experiencia mínima de 6 meses a 1 año en planta.", 6),
+    ("Experiencia en posiciones similares de 6 a 1 año.", 6),
+    ("Experiencia mínima de 1 año y medio en almacén.", 18),
+    ("Experiencia mínima de 1 año y 6 meses a 2 años.", 18),
+    ("Experiencia mínima de 1 mes en call center.", 1),
+    ("Nivel: Analista Contable (3+ años de experiencia).", 36),
+    ("Experiencia: 0 a 2 años.", 0),
+    ("Experiencia de 2 a 3 años en puestos similares, preferentemente en construcción.", 24),
+    ("Mínimo 2 años de experiencia en planta (deseable 3 años o más).", 24),
+    ("Experiencia profesional mínima de 5 años y 3 años en supervisión.", 60),
+    ("Experiencia mínima de 5 años en ventas, de los cuales al menos 2 años liderando equipos.", 60),
+    ("Experiencia:\n1 año en seguridad industrial.", 12),
+    ("2 años exp. en maquinaria pesada.", 24),
+    ("Experiencia no menor a 2 años en mantenimiento industrial.", 24),
+    ("Experiencia por lo menos de 1 año en áreas relacionadas.", 12),
+    ("Experiencia mínima de 1 año brindando soporte a clientes.", 12),
+    ("Experiencia laboral mínima de dos (02) años en microfinancieras.", 24),
+    ("Un (01) año de experiencia como analista de créditos.", 12),
+    ("Experiencia mínima de (03) meses como cajero.", 3),
+    ("Experiencia de [1 a 2] años en planeamiento de producción.", 12),
+    ("01 año en puestos afines.", 12),
+    ("06 meses en funciones similares.", 6),
+    ("Contar con 6 meses como mínimo de experiencia en el puesto (indispensable) y en retail (preferible).", 6),
     ("Mínimo 1 año de experiencia en Excel.", 12),
     ("Un año de experiencia en ventas.", 12),
     ("Dos años de experiencia en compras.", 24),
@@ -128,6 +160,8 @@ def test_required_degree_prefers_mandatory_over_preferred():
     ("Al menos cuatro años de experiencia como analista.", 48),
     ("Sin experiencia previa.", 0),
     ("No se requiere experiencia para el puesto.", 0),
+    ("Con o sin experiencia en ventas (deseable experiencia previa).", 0),
+    ("Experiencia no requerida.", 0),
     ("Recién egresados bienvenidos.", 0),
 ])
 def test_required_years_accepts_explicit_variations(text, expected):
@@ -135,17 +169,31 @@ def test_required_years_accepts_explicit_variations(text, expected):
     assert months == expected and quote
 
 
+def test_required_years_recovers_after_company_intro_and_title_no_experience():
+    text = (
+        "Somos una empresa líder con más de 30 años de experiencia en el mercado.\n"
+        "¿Qué perfil estamos buscando?\n"
+        "Experiencia mínima de 2 años en logística."
+    )
+    assert required_years(text)[0] == 24
+    assert required_years("Secundaria completa. Disponibilidad inmediata.", "Asesor Con o sin experiencia")[0] == 0
+
+
 @pytest.mark.parametrize("text", [
     "Excel avanzado y 5 años de inglés en el colegio.",  # no experiencia clause tied to years? guard below
     "La empresa tiene 20 años en el mercado.",
     "Somos una organización con más de 10 años de trayectoria.",
+    "En la clínica contamos con más de 60 años de experiencia brindando servicios.",
+    "Experiencia menor a 1 año en el puesto.",
+    "Requisitos: mayores de 20 años con experiencia laboral.",
+    "Experiencia mínima de 6 meses en caja (deseable).",
     "Horario de 8 horas, 5 días de semana.",
     "",
 ])
 def test_required_years_ignores_non_candidate_clauses(text):
     # The English clause has no 'experiencia' requirement context tied to a candidate gate in most offers;
     # only assert the clear company/run cases strictly here.
-    if "empresa" in text or "organización" in text or "Horario" in text or not text:
+    if not text.startswith("Excel"):
         assert required_years(text) == (None, "")
 
 

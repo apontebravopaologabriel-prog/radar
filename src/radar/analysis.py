@@ -91,19 +91,56 @@ def _parsed_facts(job: dict) -> dict | None:
     return None
 
 
-def compute_analysis_facts(description: str | None, schedule_text: str | None = None) -> str:
+def compute_analysis_facts(
+    description: str | None,
+    schedule_text: str | None = None,
+    company: str | None = None,
+) -> str:
     """Precompute regex-heavy analysis facets at ingestion/repair time."""
+    from radar.company_identity import analyze_company_identity
     from radar.normalize import clean_description
 
     clean = clean_description(description)
     cond = _offer_conditions_text(clean or schedule_text or "")
-    return json.dumps({
+    identity = analyze_company_identity(company, clean)
+    payload: dict[str, Any] = {
         "h": _desc_digest(clean),
         "edu": _education_label_text(description or ''),
         "wd": cond["work_days"][0],
         "sh": cond["shift"][0],
         "lr": cond["labor_regime"][0],
-    }, ensure_ascii=False, separators=(",", ":"))
+        "im": identity.is_intermediary,
+    }
+    if identity.client_company:
+        payload["cl"] = identity.client_company
+        payload["cs"] = identity.client_source
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+
+def job_company_identity(
+    job: dict,
+) -> tuple[bool, str | None, Literal["client_mention", "description_intro"] | None]:
+    """Return (is_intermediary, client_company, client_source) from cache or on-the-fly parsing."""
+    from radar.company_identity import analyze_company_identity, is_intermediary_company
+
+    desc = job.get("description") or ""
+    facts = _parsed_facts(job) if desc else None
+    if facts is None and not desc and job.get("analysis_facts"):
+        try:
+            parsed = json.loads(job["analysis_facts"])
+            if isinstance(parsed, dict) and "im" in parsed:
+                facts = parsed
+        except (TypeError, ValueError):
+            facts = None
+    if facts is not None and "im" in facts:
+        source = facts.get("cs")
+        if source not in {"client_mention", "description_intro"}:
+            source = None
+        return bool(facts["im"]), facts.get("cl") or None, source
+    if desc:
+        identity = analyze_company_identity(job.get("company"), desc, job.get("title"))
+        return identity.is_intermediary, identity.client_company, identity.client_source
+    return is_intermediary_company(job.get("company")), None, None
 
 
 def _education_label(job: dict) -> str:
@@ -182,6 +219,7 @@ class Breakdown(BaseModel):
     levels: dict[str, int] | None = None
     required_count: int | None = None
     preferred_count: int | None = None
+    is_intermediary: bool | None = None
 
 
 class SalaryGroup(BaseModel):
@@ -214,6 +252,8 @@ class Overview(BaseModel):
     end_date: str
     total: int
     employers: int
+    intermediary_count: int = 0
+    client_detected_count: int = 0
     salary_count: int
     salary_share: float
     areas: list[Breakdown]
@@ -395,7 +435,8 @@ def _salary_bin(value: float) -> str:
 
 
 def _company_labels(rows: list[dict]) -> dict[str, str]:
-    from radar.company_registry import GENERIC_NAME, company_key, company_records
+    from radar.company_identity import is_generic_company
+    from radar.company_registry import company_key, company_records
 
     registry = company_records()
     legal_names: dict[str, str] = {}
@@ -404,9 +445,9 @@ def _company_labels(rows: list[dict]) -> dict[str, str]:
             legal_names.setdefault(record['ruc'], ' '.join(record['legal_name'].split()))
     labels = {}
     for job in rows:
-        name = job.get('company')
-        normalized = normalize_text(name).strip(' .,:;–-')
-        if not normalized or GENERIC_NAME.search(normalized):
+        _, client, _ = job_company_identity(job)
+        name = client or job.get('company')
+        if is_generic_company(name):
             continue
         record = registry.get(company_key(name))
         if record and record['ruc'] in legal_names:
@@ -415,6 +456,34 @@ def _company_labels(rows: list[dict]) -> dict[str, str]:
         else:
             labels[job['id']] = name
     return labels
+
+
+def _company_breakdown(rows: list[dict]) -> tuple[list[Breakdown], int, int]:
+    from radar.company_identity import is_intermediary_company
+
+    labels = _company_labels(rows)
+    counts: Counter[str] = Counter()
+    inter_hits: Counter[str] = Counter()
+    intermediary_count = 0
+    client_detected_count = 0
+    for job in rows:
+        is_inter, client, _ = job_company_identity(job)
+        if is_inter:
+            intermediary_count += 1
+        if client:
+            client_detected_count += 1
+        label = labels.get(job["id"])
+        if not label:
+            continue
+        counts[label] += 1
+        # Only attribute intermediary status to the label when the job stayed under the publisher.
+        if is_inter and not client:
+            inter_hits[label] += 1
+    result = []
+    for value, count in sorted(counts.items(), key=lambda item: (-item[1], item[0])):
+        is_agency = is_intermediary_company(value.split(" · RUC ", 1)[0]) or (inter_hits[value] * 2 >= count and inter_hits[value] > 0)
+        result.append(Breakdown(value=value, count=count, is_intermediary=True if is_agency else None))
+    return result, intermediary_count, client_detected_count
 
 
 _SKILL_GROUPS = {"technical": "technical", "methodology": "knowledge", "domain": "knowledge",
@@ -484,7 +553,7 @@ def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:
                                   bins=[Breakdown(value=label, count=counts[label]) for label in ("< 1,500", "1,500–2,499", "2,500–3,999", "4,000–5,999", "6,000+")]))
     groups.sort(key=lambda g: (-g.count, g.currency, g.period))
     salary_count = sum(g.count for g in groups)
-    companies = _breakdown(_company_labels(rows).values())
+    companies, intermediary_count, client_detected_count = _company_breakdown(rows)
     work_days_vals, shift_vals, regime_vals = [], [], []
     for job in rows:
         facts = _parsed_facts(job)
@@ -502,7 +571,8 @@ def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:
         months[job["publication"][:7]].append(job)
     return Overview(
         scope=scope, start_date=start, end_date=last, total=len(rows),
-        employers=len(companies), salary_count=salary_count,
+        employers=len(companies), intermediary_count=intermediary_count,
+        client_detected_count=client_detected_count, salary_count=salary_count,
         salary_share=salary_count / len(rows) if rows else 0,
         areas=_breakdown(job["primary_area"] or "No indicada" for job in rows),
         skills=_skill_breakdown([
@@ -603,7 +673,7 @@ def market_report(scope: AnalysisScope, sections: list[str], limit: int) -> dict
         elif name == "experience":
             items = _ordered_breakdown((_experience_years_label(job["required_years_min"]) for job in rows), EXPERIENCE_YEARS_ORDER)
         elif name == "companies":
-            items = _breakdown(_company_labels(rows).values())
+            items, _, _ = _company_breakdown(rows)
         else:
             items = _breakdown(job[columns[name]] or "No indicado" for job in rows)
         report[name] = [item.model_dump(exclude_none=True) for item in items[:limit]]

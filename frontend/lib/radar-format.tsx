@@ -25,10 +25,19 @@ export const INITIAL_FILTERS: Filters = {
 export const RADAR_RADII = [2, 5, 10] as const;
 export type RadarView = "map" | "analysis" | "applications";
 
-export function matchesOfferSearch(job: { title: string; company: string | null }, search: string) {
+export function matchesOfferSearch(job: { title: string; company: string | null; client_company?: string | null }, search: string) {
   const normalize = (value: string) => value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
   const query = normalize(search.trim());
-  return !query || normalize(job.title).includes(query) || normalize(job.company || "").includes(query);
+  return !query || normalize(job.title).includes(query) || normalize(job.company || "").includes(query) || normalize(job.client_company || "").includes(query);
+}
+
+export function formatCompanyLine(job: Pick<Job, "company" | "client_company" | "client_source" | "is_intermediary">) {
+  if (job.client_company) {
+    if (job.client_source === "client_mention" && job.company) return `${job.client_company} · vía ${job.company}`;
+    return `${job.client_company}${job.is_intermediary ? " · consultora" : " · en el aviso"}`;
+  }
+  if (job.company) return job.is_intermediary ? `${job.company} · consultora` : job.company;
+  return job.is_intermediary ? "Consultora (no indicada)" : "Empresa no indicada";
 }
 export const APPLIED_STATES = ["applied", "responded", "interview", "offer", "rejected", "ignored"];
 
@@ -152,9 +161,10 @@ export function sourceName(url: string | null) {
   }
 }
 
-export function companyMapsUrl(job: Pick<Job, "company" | "district" | "location">) {
-  if (!job.company?.trim()) return null;
-  const query = [job.company.trim(), job.district || job.location || "Lima", "Perú"]
+export function companyMapsUrl(job: Pick<Job, "company" | "client_company" | "district" | "location">) {
+  const target = (job.client_company || job.company || "").trim();
+  if (!target) return null;
+  const query = [target, job.district || job.location || "Lima", "Perú"]
     .filter(Boolean)
     .join(", ");
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;

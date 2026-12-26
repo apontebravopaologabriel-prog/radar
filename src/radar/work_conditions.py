@@ -34,7 +34,15 @@ NOT_WEEKEND = re.compile(
 OPTIONAL_WEEKEND = re.compile(r"\b(s[áa]bados?|domingos?|fin(?:es)? de semana)\s*\(?\s*opcional(?:es)?\b", re.IGNORECASE)
 RECRUITING = re.compile(r"\b(?:entrevistas?|postulaciones?|ac[ée]rcate|pres[eé]ntate|trae tu cv|cv actualizado y dni)\b", re.IGNORECASE)
 WORK_SCHEDULE = re.compile(r"\b(?:jornada laboral|horarios? (?:de trabajo|laborales?)|laborar|trabajar)\b", re.IGNORECASE)
-WEEK_SCHEME = re.compile(r"\b(?:jornada|r[ée]gimen|modalidad)\s*(?:laboral|de trabajo)?\s*[:\-]?\s*(\d{1,2})\s*[x×]\s*(\d{1,2})\b", re.IGNORECASE)
+WEEK_SCHEME = re.compile(
+    r"\b(?:jornada|r[ée]gimen|modalidad|sistema|turnos?|horarios?)"
+    r"\s*(?:laboral|de trabajo|at[ií]pico|minero|rotativ[oa]s?)?\s*[:\-]?\s*(\d{1,2})\s*[x×]\s*(\d{1,2})\b",
+    re.IGNORECASE,
+)
+WEEKEND_FREE = re.compile(
+    r"\b(?:descans(?:a\w*|os?)(?:\s+fijos?)?(?:\s+los)?\s+s[áa]bados?\s+y\s+domingos?|fines?\s+de\s+semana\s+libres?)\b",
+    re.IGNORECASE,
+)
 WEEKDAY_PAIR = re.compile(r"\blunes\s+y\s+viernes\b", re.IGNORECASE)
 WEEKDAY_FRIDAY = re.compile(r"\bviernes\b", re.IGNORECASE)
 DAY_SECTION = re.compile(r"\b(?:funciones|requisitos|beneficios|qu[ée] ofrecemos|lugar de trabajo|remuneraci[oó]n|salario)\b", re.IGNORECASE)
@@ -46,7 +54,11 @@ def _in_recruiting_context(text: str, start: int) -> bool:
     return max((m.start() for m in RECRUITING.finditer(before)), default=-1) > max(
         (m.start() for m in WORK_SCHEDULE.finditer(before)), default=-1,
     )
-SHIFT = re.compile(r"\b(?:turnos?|horarios?|jornadas?)\s+(rotati(?:v|b)\w*|fij[oa]s?|flexibles?|a coordinar|(?:de )?(?:noche|mañana|tarde)|nocturn\w+)", re.IGNORECASE)
+SHIFT = re.compile(
+    r"\b(?:turnos?|horarios?|jornadas?)\s+(rotati(?:v|b)\w*|fij[oa]s?|flexibles?|a coordinar|"
+    r"(?:de )?(?:noche|mañana|tarde|madrugada|d[ií]a\b)|nocturn\w*|diurn\w*|am\b|pm\b)",
+    re.IGNORECASE,
+)
 PRESENCE = re.compile(r"\b(?:[1-7](?:\s*(?:a|[-–])\s*[1-7])?|un[oa]?|dos|tres|cuatro|cinco)\s+d[ií]as?\s+(?:de\s+)?(?:trabajo\s+)?(?:presencial\w*|remot\w*|en (?:oficina|sede|remoto)|teletrabajo)", re.IGNORECASE)
 REGIME = re.compile(
     r"(?P<general>\br[ée]gimen\s+(?:laboral\s+)?(?:general\b|general(?=(?:horario|modalidad|beneficios|sueldo|salario|jornada|tipo)\b)))"
@@ -174,7 +186,10 @@ def _work_days(text: str) -> tuple[str, str]:
         return ('Incluye domingo o fin de semana' if WEEKEND.search(weekend[0]) else 'Incluye sábado'), quote
     other = next((m for pattern in (WEEK_SCHEME, WEEKDAY_PAIR) for m in pattern.finditer(text)
                   if not _in_recruiting_context(text, m.start())), None)
-    return ('Otros días declarados', _quote(text, other)) if other else (UNKNOWN, '')
+    if other:
+        return 'Otros días declarados', _quote(text, other)
+    free = next((m for m in WEEKEND_FREE.finditer(text) if not _in_recruiting_context(text, m.start())), None)
+    return ('Lunes a viernes', _quote(text, free)) if free else (UNKNOWN, '')
 
 
 def _contract_type(text: str) -> tuple[str, str]:

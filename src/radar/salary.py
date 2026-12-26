@@ -51,10 +51,10 @@ _RANGE_POST = re.compile(
     rf"(?<![\d.,])(?P<min>{_AMOUNT})\s*{_SEP}\s*(?P<max>{_AMOUNT})\s*(?P<currency>\bsoles?\b|\bpen\b|\busd\b|\bd[oó]lares?\b)",
     re.IGNORECASE,
 )
-# 3) Salary keyword + numbers >= 930 even without S/: "Sueldo 1300 a 1500", "el sueldo es de 2000"
+# 3) Salary keyword + numbers >= 1000 even without S/: "Sueldo 1300 a 1500", "Básico 1400"
 _KEYWORD_SALARY = re.compile(
-    rf"\b(?:sueldos?|salarios?|remuneraci[oó]n(?:es)?|subvenci[oó]n(?:es)?|b[aá]sico\s+mensual|haber\s+b[aá]sico|estipendios?)\b"
-    rf"[^.\n\d]{{0,28}}?(?P<currency>s\/\.?|\busd\b|\$)?\s*(?P<min>{_AMOUNT}){_END_NUM}"
+    rf"\b(?:sueldos?|salarios?|remuneraci[oó]n(?:es)?|subvenci[oó]n(?:es)?|haber\s+b[aá]sico|b[aá]sic[oa]|estipendios?)\b"
+    rf"[^.\n\d+]{{0,28}}?(?P<currency>s\/\.?|\busd\b|\$)?\s*(?P<min>{_AMOUNT}){_END_NUM}"
     rf"(?:\s*{_SEP}\s*{_CURR_OPT}\s*(?P<max>{_AMOUNT}){_END_NUM})?",
     re.IGNORECASE,
 )
@@ -72,17 +72,23 @@ _TITLE_RANGE = re.compile(
 )
 
 _PERIOD = re.compile(
-    r"(?:\b(mensual(?:es)?|quincenal(?:es)?|semanal(?:es)?|diari(?:o|a|os|as)|anual(?:es)?)\b|"
-    r"(?:\b(?:al|por|x)|\/)\s*(mes|semana|d[ií]a|hora|a[ñn]o)\b|"
+    r"(?:\b(mensual(?:es)?|monthly|quincenal(?:es)?|semanal(?:es)?|weekly|diari(?:o|a|os|as)|daily|anual(?:es)?|yearly|annually|hourly)\b|"
+    r"(?:\b(?:al|por|x|per|a\s+la)|\/)\s*(mes|month|semana|week|d[ií]a|day|hora|hour|a[ñn]o|year)\b|"
     r"^\s*[,(\-]?\s*(mes)\b)",
     re.IGNORECASE,
 )
 _NON_SALARY_AFTER = re.compile(
-    r"^\s*(?:millones?|mill[oó]n|billions?|billones?|trillions?|mm\b|m\b|b\b|mil\s+millones|%|años?|meses|d[ií]as?|horas?|personas?|vacantes?|colaboradores?|clientes?|usuarios?|tiendas?|plantas?|pa[ií]ses?| sedes?\b)",
+    r"^\s*(?:%|(?:millones?|mill[oó]n|billions?|billones?|trillions?|mm|m|b|mil(?:\s+millones)?|años?|meses|d[ií]as?|horas?|personas?|vacantes?|colaboradores?|clientes?|usuarios?|tiendas?|plantas?|pa[ií]ses?|sedes?)\b)",
     re.IGNORECASE,
 )
 _BONUS_CONTEXT = re.compile(
-    r"\b(?:bonos?|bonificaci[oó]n|variable|movilidad|pasajes?|alimentaci[oó]n|alimentos?|asignaci[oó]n\s+familiar|tarjeta|provis|pluxee|edenred|sodexo|vales?|comisi[oó]n|comisiones|utilidades|fallecimiento|c[oó]nyuge|refrig)\b",
+    r"\b(?:bonos?|bonificaci[oó]n|variable|movilidad|pasajes?|alimentaci[oó]n|alimentos?|asignaci[oó]n\s+familiar|tarjeta|provis|pluxee|edenred|sodexo|vales?|comisi[oó]n|comisiones|utilidades|fallecimiento|c[oó]nyuge|refrig|capacitaci[oó]n|presupuestos?|[oó]rdenes?\s+de\s+servicio|training\s+budget|horas?\s+extras?)\b",
+    re.IGNORECASE,
+)
+_BONUS_AFTER = re.compile(
+    r"^[ \t]*(?:(?:soles?|pen|usd|d[oó]lares?)[ \t]+)?"
+    r"(?:(?:de|en|por)[ \t]+(?:bonos?|bonificaci[oó]n|comisi[oó]n|comisiones|movilidad|vi[aá]ticos?|alimentaci[oó]n|vales?|pasajes?|capacitaci[oó]n|estudios)"
+    r"|variable|vi[aá]ticos?|para[ \t]+(?:tus[ \t]+)?estudios|annual[ \t]+training|training[ \t]+budget)\b",
     re.IGNORECASE,
 )
 _BASE_PAY = re.compile(r'\b(?:sueldos?|salarios?|remuneraci[oó]n|subvenci[oó]n|b[aá]sic[oa]|haber fijo|pago fijo|base salarial)\b', re.IGNORECASE)
@@ -148,7 +154,7 @@ def _valid_candidate(
     explicit_currency: bool,
 ) -> SalaryInfo | None:
     after = text[match.end() : min(len(text), match.end() + 40)]
-    if _NON_SALARY_AFTER.search(after):
+    if _NON_SALARY_AFTER.search(after) or _BONUS_AFTER.search(after):
         return None
     before_line = text[max(0, text.rfind("\n", 0, match.start()) + 1, match.start() - 60) : match.start()]
     # Ignore ISO / law / year references
@@ -165,9 +171,7 @@ def _valid_candidate(
     if not _is_plausible_amount(minimum, currency, explicit_currency=explicit_currency):
         return None
     if maximum is not None:
-        if maximum < minimum:
-            minimum, maximum = maximum, minimum
-        if not _is_plausible_amount(maximum, currency, explicit_currency=explicit_currency):
+        if maximum < minimum or not _is_plausible_amount(maximum, currency, explicit_currency=explicit_currency):
             return None
         if maximum > minimum * 4:
             return None

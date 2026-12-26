@@ -48,6 +48,7 @@ _HEADINGS = {
         "tus responsabilidades", "tus principales responsabilidades", "the role", "about the role",
         "what you'll do", "what you will do", "your responsibilities", "your role", "job description",
         "descripcion del puesto", "cuales seran tus principales funciones", "funciones del puesto",
+        "principales funciones del cargo",
     ),
     "requirements": (
         "requisitos", "requerimientos", "requisitos principales", "perfil", "qualifications",
@@ -55,6 +56,13 @@ _HEADINGS = {
         "conocimientos y herramientas", "deseables", "que esperamos de ti", "requisitos del puesto",
         "perfil del puesto", "habilidades requeridas",
         "requisitos candidato/a", "que perfil buscamos", "what you bring", "what we're looking for",
+        "que perfil estamos buscando", "que necesitas para postular", "a quien buscamos",
+        "que buscamos en ti", "que necesitamos", "que buscamos de ti", "requisitos de la posicion",
+        "que es lo que se requiere de mi", "que necesitas para destacar en este rol",
+        "que requisitos necesitas", "cual es el perfil que buscamos", "cuales son los requisitos",
+        "requisitos minimos", "perfil solicitado", "nuestro candidato ideal", "requisitos generales",
+        "la persona que triunfara en este puesto requiere", "que necesitas para formar parte de nuestro equipo",
+        "que estamos buscando",
     ),
     "ignore": (
         "empresa", "sobre nosotros", "acerca de nosotros", "about us", "beneficios",
@@ -101,7 +109,8 @@ def job_text(description: str | None) -> JobText:
             if mode == "intro":
                 mode = "unknown"
             continue
-        heading_mode = _SECTION.get(clean.partition(':')[0].strip())
+        heading_key = re.sub(r"^\d+[.)]\s*", "", clean.partition(':')[0].strip())
+        heading_mode = _SECTION.get(heading_key)
         if heading_mode:
             mode = heading_mode
             if ":" not in clean:
@@ -114,6 +123,8 @@ def job_text(description: str | None) -> JobText:
         # Company introductions without a heading cannot supply occupational evidence.
         if clean.startswith(("somos ", "nuestra empresa ", "empresa:", "about the company")):
             mode = "intro" if heading_mode is None else "ignore"
+        elif mode == "intro" and _REQUIREMENT.match(clean):
+            mode = "unknown"
         if mode in {"ignore", "intro"}:
             continue
         role.append(clean)

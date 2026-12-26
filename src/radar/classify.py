@@ -165,5 +165,5 @@ def seniority_from_years(months: int | None, *, intern_title: bool = False) -> s
 
 def infer_seniority(job: RawJob) -> str:
     title = normalize_text(job.title).replace("_", " ")
-    months, _ = required_years(job.description)
+    months, _ = required_years(job.description, job.title)
     return seniority_from_years(months, intern_title=_has_any(title, _INTERN_WORDS))

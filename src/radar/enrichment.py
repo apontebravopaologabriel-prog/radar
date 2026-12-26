@@ -21,6 +21,8 @@ def infer_work_mode(job: RawJob) -> str:
             "hibrido",
             "hibrida",
             "hybrid",
+            "semipresencial",
+            "semi presencial",
             "trabajo mixto", "modalidad mixta", "modalidad: mixta",
             "home office algunos dias",
             "dias remoto",
@@ -40,13 +42,26 @@ def infer_work_mode(job: RawJob) -> str:
             "laborar en planta",
             "100 campo",
             "trabajo en campo",
+            "trabajos en campo",
+            "trabajo en obra",
+            "laborar en obra",
+            "trabajo en tienda",
+            "laborar en tienda",
+            "trabajo en almacen",
+            "laborar en almacen",
+            "en unidad minera",
+            "campamento minero",
             "turnos rotativos",
             "turno rotativo",
         )
     )
     has_remote = any(
         phrase in text
-        for phrase in ("100 remoto", "remoto", "remote", "teletrabajo", "a distancia", "home office", "work from home")
+        for phrase in (
+            "100 remoto", "remoto", "remote", "teletrabajo", "a distancia",
+            "home office", "work from home", "trabaja desde casa", "trabajo desde casa",
+            "modalidad virtual", "100 virtual",
+        )
     )
     if has_onsite:
         return "onsite"

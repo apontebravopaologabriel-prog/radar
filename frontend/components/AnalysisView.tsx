@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { fetchAnalysisOffers, fetchOverview, scopeParams, type AnalysisOffers, type AnalysisScope, type AnalysisSelection, type Breakdown, type Dimension, type Overview } from "../lib/analysis-api";
 import { fetchJob, fetchJobContent } from "../lib/api";
-import { APPLIED_STATES } from "../lib/radar-format";
+import { APPLIED_STATES, formatCompanyLine } from "../lib/radar-format";
 import type { Job } from "../types";
 import { IconEyeOff } from "./radar/JobCards";
 import { MapJobPopover } from "./radar/JobDetailViews";
@@ -44,6 +44,7 @@ type SavedView = { name: string; scope: AnalysisScope };
 function formatSkillMeta(row?: Breakdown | null) {
   if (!row) return "";
   const parts: string[] = [];
+  if (row.is_intermediary) parts.push("Consultora");
   if (row.levels?.advanced) parts.push(`Avanzado ${row.levels.advanced}`);
   if (row.levels?.intermediate) parts.push(`Intermedio ${row.levels.intermediate}`);
   if (row.levels?.basic) parts.push(`Básico ${row.levels.basic}`);
@@ -158,6 +159,7 @@ export default function AnalysisView({ scope, scopeLabels, captureRevision, rese
 }) {
   const [tab, setTab] = useState<"overview" | "sql">("overview");
   const [compare, setCompare] = useState(false);
+  const [hideIntermediaries, setHideIntermediaries] = useState(false);
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -360,7 +362,7 @@ export default function AnalysisView({ scope, scopeLabels, captureRevision, rese
   const questions: Question[] = currentData ? [
     { key: "area", title: "Áreas con más ofertas", definition: "Una oferta se cuenta en su área principal del mercado seleccionado.", rows: currentData.areas },
     { key: "skill", title: "Competencias solicitadas", definition: "Ofertas que mencionan cada competencia del mercado seleccionado. Una oferta puede mencionar varias; no mide tu nivel personal.", rows: currentData.skills },
-    { key: "company", title: "Empresas que publican", definition: "Solo empresas identificadas. Las ofertas confidenciales siguen en el total de ofertas.", rows: currentData.companies },
+    { key: "company", title: "Empresas que publican", definition: "Empresas identificadas. Si una consultora nombra al cliente en el aviso, cuenta bajo el cliente; si no, queda marcada como consultora. Los avisos confidenciales sin nombre siguen en el total.", rows: currentData.companies },
     scope.geo_scope
       ? { key: "district", title: "Dónde se concentran", definition: "Ofertas por distrito inferido. Ubicaciones aproximadas.", rows: currentData.districts }
       : { key: "department", title: "Departamentos en la muestra", definition: "Ubicaciones inferidas a partir del aviso; no son direcciones exactas.", rows: currentData.departments },
@@ -418,9 +420,12 @@ export default function AnalysisView({ scope, scopeLabels, captureRevision, rese
           </section>
           {questions.slice(2).filter((q) => (q.key !== "work_days" || currentData.work_days) && (q.key !== "labor_regime" || currentData.labor_regimes)).map((q) => {
             const schedule = q.key === "work_days";
+            const isCompanies = q.key === "company";
             const reportsCoverage = schedule || ["labor_regime", "education", "experience_years", "work_mode"].includes(q.key);
             const secondary = q.rows.filter((row) => q.key === "labor_regime" ? !row.value.includes("explícit") : UNKNOWN_LABELS.has(row.value));
-            const primary = q.rows.filter((row) => !secondary.includes(row));
+            let primary = q.rows.filter((row) => !secondary.includes(row));
+            const hasIntermediaries = isCompanies && primary.some((row) => row.is_intermediary);
+            if (isCompanies && hideIntermediaries) primary = primary.filter((row) => !row.is_intermediary);
             const order = CONDITION_ORDER[q.key];
             if (order) {
               const rank = new Map(order.map((label, index) => [label, index]));
@@ -428,7 +433,12 @@ export default function AnalysisView({ scope, scopeLabels, captureRevision, rese
             }
             return <section className="analysis-chart" key={q.key}><button className="analysis-question" onClick={() => choose(q.key)}><h2>{q.title}</h2><span>Explorar ↗</span></button>
               {reportsCoverage && <p className="analysis-muted">{number(primary.reduce((total, row) => total + row.count, 0))} de {number(currentData.total)} {schedule ? "indican días" : q.key === "labor_regime" ? "con régimen o contrato explícito" : "con información indicada"}</p>}
+              {isCompanies && (currentData.intermediary_count ?? 0) > 0 && <p className="analysis-muted">
+                {number(currentData.intermediary_count ?? 0)} de {number(currentData.total)} vía consultora
+                {(currentData.client_detected_count ?? 0) > 0 ? ` · ${number(currentData.client_detected_count ?? 0)} clientes/empresas detectados en el texto` : ""}
+              </p>}
               <RankedBars rows={primary} offerTotal={currentData.total} selectedValue={selection?.dimension === q.key ? selection.value : undefined} onSelect={(row) => choose(q.key, row)} />
+              {hasIntermediaries && <button type="button" className="analysis-coverage" aria-pressed={hideIntermediaries} onClick={() => setHideIntermediaries((v) => !v)}>{hideIntermediaries ? "Mostrar consultoras en el ranking" : "Ocultar consultoras del ranking"}</button>}
               {secondary.length > 0 && <div className="analysis-condition-notes">{secondary.map((row) => <button key={row.value} className="analysis-coverage" type="button" onClick={() => choose(q.key, row)}>{LABELS[row.value] || row.value} · {number(row.count)} · {percent(row.count, currentData.total)}</button>)}</div>}
               <p className="analysis-definition">{q.definition}</p></section>;
           })}</div>
@@ -476,7 +486,7 @@ export default function AnalysisView({ scope, scopeLabels, captureRevision, rese
             {!offers ? !offersError && <p role="status">Cargando ofertas…</p> : offers.total === 0 ? <p>No hay ofertas en este grupo.</p> :
               <ul className="analysis-offers">{offers.jobs.map((job) => <li key={job.id}>
                 <button type="button" className="analysis-offer-open" aria-pressed={openedJob?.id === job.id} onClick={() => openJob(job.id, job)}>
-                  <strong title={job.title}>{job.title}</strong><span>{job.company || "Empresa no indicada"} · {job.district || job.location || "Ubicación no indicada"}{job.user_status === "hidden" ? " · Oculta en tu bandeja" : ""}{APPLIED_STATES.includes(job.user_application || "") ? " · Con seguimiento" : ""}</span>
+                  <strong title={job.title}>{job.title}</strong><span>{formatCompanyLine(job)} · {job.district || job.location || "Ubicación no indicada"}{job.user_status === "hidden" ? " · Oculta en tu bandeja" : ""}{APPLIED_STATES.includes(job.user_application || "") ? " · Con seguimiento" : ""}</span>
                   {job.condition_evidence && <small className="analysis-condition-evidence">{job.condition_evidence}</small>}
                 </button>
                 <span className="offer-scroll-actions">

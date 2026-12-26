@@ -506,6 +506,10 @@ export interface components {
             application_checked_at: string | null;
             /** Application Status */
             application_status: string;
+            /** Client Company */
+            client_company?: string | null;
+            /** Client Source */
+            client_source?: ("client_mention" | "description_intro") | null;
             /** Company */
             company: string | null;
             company_registry?: components["schemas"]["CompanyEvidence"] | null;
@@ -534,6 +538,11 @@ export interface components {
             id: string;
             /** Is Favorite */
             is_favorite: boolean;
+            /**
+             * Is Intermediary
+             * @default false
+             */
+            is_intermediary?: boolean;
             /** Latitude */
             latitude: number | null;
             /** Location */
@@ -789,6 +798,8 @@ export interface components {
         Breakdown: {
             /** Count */
             count: number;
+            /** Is Intermediary */
+            is_intermediary?: boolean | null;
             /** Levels */
             levels?: {
                 [key: string]: number;
@@ -1013,6 +1024,10 @@ export interface components {
             application_checked_at: string | null;
             /** Application Status */
             application_status: string;
+            /** Client Company */
+            client_company?: string | null;
+            /** Client Source */
+            client_source?: ("client_mention" | "description_intro") | null;
             /** Company */
             company: string | null;
             company_registry?: components["schemas"]["CompanyEvidence"] | null;
@@ -1039,6 +1054,11 @@ export interface components {
             id: string;
             /** Is Favorite */
             is_favorite: boolean;
+            /**
+             * Is Intermediary
+             * @default false
+             */
+            is_intermediary?: boolean;
             /** Latitude */
             latitude: number | null;
             /** Location */
@@ -1112,6 +1132,8 @@ export interface components {
         };
         /** JobDescription */
         JobDescription: {
+            /** Company Evidence */
+            company_evidence?: string | null;
             /** Description */
             description: string | null;
             fit_breakdown?: components["schemas"]["FitBreakdown"] | null;
@@ -1200,6 +1222,11 @@ export interface components {
         Overview: {
             /** Areas */
             areas: components["schemas"]["Breakdown"][];
+            /**
+             * Client Detected Count
+             * @default 0
+             */
+            client_detected_count?: number;
             /** Companies */
             companies: components["schemas"]["Breakdown"][];
             /** Departments */
@@ -1214,6 +1241,11 @@ export interface components {
             end_date: string;
             /** Experience Years */
             experience_years: components["schemas"]["Breakdown"][];
+            /**
+             * Intermediary Count
+             * @default 0
+             */
+            intermediary_count?: number;
             /** Labor Regimes */
             labor_regimes: components["schemas"]["Breakdown"][];
             /** Months */
@@ -1535,6 +1567,10 @@ export interface components {
             application_checked_at: string | null;
             /** Application Status */
             application_status: string;
+            /** Client Company */
+            client_company?: string | null;
+            /** Client Source */
+            client_source?: ("client_mention" | "description_intro") | null;
             /** Company */
             company: string | null;
             company_registry?: components["schemas"]["CompanyEvidence"] | null;
@@ -1561,6 +1597,11 @@ export interface components {
             id: string;
             /** Is Favorite */
             is_favorite: boolean;
+            /**
+             * Is Intermediary
+             * @default false
+             */
+            is_intermediary?: boolean;
             /** Latitude */
             latitude: number | null;
             /** Location */

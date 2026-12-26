@@ -101,3 +101,22 @@ def test_identity_audit_reports_orphans_without_modifying_them():
     assert report["jobs_without_source"] == report["active_jobs_without_source"] == 1
     with connection() as c:
         assert c.execute("SELECT count(*) FROM jobs").fetchone()[0] == 1
+
+
+def test_audit_data_quality_reports_recent_extraction_health():
+    from radar.db.repository import audit_data_quality
+
+    ingest_jobs([
+        job(url="https://example.com/1", external_id="id-1", description="Bachiller en Ingeniería Industrial. Experiencia mínima de 2 años. Sueldo S/ 2,500 mensuales."),
+        job(url="https://example.com/2", external_id="id-2", title="Operario", description="Experiencia deseable de 2 años en planta."),
+    ])
+    with connection() as c:
+        c.execute("UPDATE jobs SET required_years_min=240, salary_min=3000, salary_max=1000, salary_currency='PEN' WHERE title='Operario'")
+    report = audit_data_quality()
+    assert report["recent_14d_jobs"] == 2
+    assert report["experience_coverage_14d_pct"] == 100.0
+    assert report["degree_coverage_14d_pct"] == 50.0
+    assert report["salary_coverage_14d_pct"] == 100.0
+    assert report["suspicious_experience_gt_15y_14d"] == 1
+    assert report["invalid_salary_bounds_14d"] == 1
+    assert report["unparsed_experience_mentions_14d"] == 0
