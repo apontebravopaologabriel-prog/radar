@@ -28,6 +28,7 @@ def test_neutral_defaults_and_market_specific_ranking():
         assert nearby['priority_tier'] == 'A' and nearby['distance_km'] == 0
         assert Evaluator(account, SW).evaluate(offer)['priority_tier'] == 'C'
     assert Evaluator(account, IND).evaluate({**JOB, 'description': 'Brevete obligatorio.'})['conflicts']
+    assert Evaluator(account, IND).evaluate({**JOB, 'description': 'Excel deseable\nBrevete obligatorio'})['conflicts']
     assert Evaluator({'locations': ['Ate']}, IND).evaluate(JOB)['conflicts']
     assert Evaluator({'locations': ['Ate']}, IND).evaluate({**JOB, 'work_mode': 'remote'})['distance_km'] is None
     save_search_profile(IND, {})
@@ -41,6 +42,29 @@ def test_non_comparable_salary_is_not_an_assumed_monthly_floor(change):
     save_search_profile(IND, {'priority': {'min_salary': 2000}})
     result = Evaluator({}, IND).evaluate({**JOB, 'salary_min': 5000, **change})
     assert result['effective_salary'] is None and result['preference_status'] == 'verify'
+
+
+def test_schedule_conflict_is_not_missing_evidence():
+    save_search_profile(IND, {'priority': {'schedule': 'daytime', 'weekday_end': '18:30', 'saturday_end': '13:00'}})
+    evaluator = Evaluator({}, IND)
+    for text, status in [
+        ('Horario: lunes a viernes 8:00 a.m. a 6:30 p.m. y sábados 9 am a 1 pm', 'compatible'),
+        ('Lunes a viernes de 9 am a 6:31 pm', 'conflict'),
+        ('Lunes a viernes de 8: 0 0 a. m. a 6: 0 0 p. m./ Sábados de 8: 0 0 a. m. a 1 1: 0 0 a. m.', 'compatible'),
+        ('Lunes a sábado de 9 am. a 6 pm.', 'conflict'),
+        ('Lunes a viernes 11:00 a.m. 8:30 p.m. y sábados de 8:00 a.m. a 12:00 p.m.', 'conflict'),
+        ('Disponibilidad para turno noche.', 'conflict'),
+        ('Lunes a sábado, horario por definir', 'verify'),
+        ('Lunes a viernes de 8 a 6', 'verify'),
+    ]:
+        assert evaluator.evaluate({**JOB, 'description': text})['preference_status'] == status, text
+
+
+def test_salary_band_crossing_floor_needs_confirmation():
+    save_search_profile(IND, {'priority': {'min_salary': 2000}})
+    evaluator = Evaluator({}, IND)
+    assert evaluator.evaluate({**JOB, 'salary_max': 2000})['preference_status'] == 'verify'
+    assert evaluator.evaluate({**JOB, 'salary_max': 1999})['preference_status'] == 'conflict'
 
 
 def test_context_is_aggregate_only_and_never_imputes_pay():

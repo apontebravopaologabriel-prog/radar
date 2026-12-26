@@ -25,35 +25,51 @@ def temporary(title: str, contract: str) -> bool:
 
 
 def _requires_license(text: str) -> bool:
-    return any(_LICENSE.search(line) and not optional(line)
-               and not re.search(r'\b(?:opcional|no obligatori[ao]|no (?:se )?(?:requiere|necesita|exige)|sin licencia)\b', line)
-               for line in re.split(r'[\n;]+|(?<=[.!?])\s+', normalize_text(text)))
+    for part in re.split(r'[\n;]+|(?<=[.!?])\s+', text):
+        line = normalize_text(part)
+        if _LICENSE.search(line) and not optional(line) and not re.search(
+            r'\b(?:opcional|no obligatori[ao]|no (?:se )?(?:requiere|necesita|exige)|sin licencia)\b', line
+        ):
+            return True
+    return False
 
 
-def shortlist_hours(text: str, work_days: str, prefs: Priorities) -> bool:
+def shortlist_hours(text: str, work_days: str, prefs: Priorities) -> bool | None:
+    """False means an explicit conflict; None means insufficient evidence."""
     if work_days not in {'Lunes a viernes', 'Incluye sábado'}:
-        return False
-    text = re.sub(r'([ap])\.\s*m\.', r'\1m', normalize_text(text))
+        return None
+    text = re.sub(r'(?<![a-z])([ap])\.?\s*m\.?', r'\1m', normalize_text(text))
+    text = re.sub(r'(?<=\d):\s*(\d)\s*(\d)', r':\1\2', text)
+    text = re.sub(r'(?<!\d)(\d) (\d):(?=\d\d)', r'\1\2:', text)
+    text = re.sub(r'(?<=m)\s+(?=\d{1,2}:\d{2}\s*[ap]m)', ' a ', text)
     weekday, _, saturday = text.partition('sabado')
     blocks = [(weekday, prefs.weekday_end)]
     if work_days == 'Incluye sábado':
+        if re.search(r'lunes\s+(?:a|[-–])\s*$', weekday):
+            weekday, _, saturday = saturday.partition('sabado')
+            blocks = [(weekday, prefs.weekday_end)]
+            if not saturday and len(_HOURS.findall(weekday)) == 1:
+                saturday = weekday
         blocks.append((saturday, prefs.saturday_end))
+    confirmed = True
     for block, cutoff in blocks:
         if not cutoff:
             continue
         ranges = _HOURS.findall(block)
         if not ranges:
-            return False
+            confirmed = False
         for start, start_period, end, minute, period in ranges:
-            if not 1 <= int(start) <= (12 if start_period else 23) or not 1 <= int(end) <= (12 if period else 23):
-                return False
-            if not period and int(end) < 12:
-                return False
+            if (not 1 <= int(start) <= (12 if start_period else 23)
+                    or not 1 <= int(end) <= (12 if period else 23) or (not period and int(end) < 12)):
+                confirmed = False
+                continue
             opening = int(start) % 12 + 12 * (start_period == 'pm') if start_period else int(start)
             hour = int(end) % 12 + 12 * (period == 'pm') if period else int(end)
-            if hour <= opening or f'{hour:02}:{minute or "00"}' > cutoff:
+            if hour <= opening and not (period and start_period):
+                confirmed = False
+            elif hour <= opening or f'{hour:02}:{minute or "00"}' > cutoff:
                 return False
-    return True
+    return True if confirmed else None
 
 
 class Evaluator:
@@ -125,9 +141,14 @@ class Evaluator:
             else:
                 issues.append(days)
         if prefs.schedule == 'daytime':
-            if conditions['shift'][0] == 'Rotativo' or days not in {'Lunes a viernes', 'Incluye sábado', 'No indicado'}:
+            hours = shortlist_hours(schedule or job.get('schedule_text') or '', days, prefs)
+            shift = normalize_text(f'{title} {text}')
+            if (conditions['shift'][0] == 'Rotativo' or hours is False
+                    or days in {'Incluye domingo o fin de semana', 'Sábado alterno o rotativo'}
+                    or re.search(r'\b(?:turnos?|horarios?|jornadas?)\s+(?:de )?(?:noche|nocturn\w*|madrugada|tarde)\b'
+                                 r'|\bdescansos? rotativos?\b', shift)):
                 issues.append('Jornada fuera de tu horario')
-            elif not shortlist_hours(schedule or job.get('schedule_text') or '', days, prefs):
+            elif hours is None:
                 verify.append('Horario solicitado no acreditado')
 
         salary = monthly_pen(job)
@@ -140,7 +161,11 @@ class Evaluator:
             if percent != 100:
                 flags.append(f'Estimación personal al {percent}%: S/ {adjusted:,.0f}')
             if prefs.min_salary and adjusted < prefs.min_salary:
-                issues.append(f'Bajo tu mínimo de S/ {prefs.min_salary:,.0f}')
+                ceiling = job.get('salary_max')
+                if ceiling is not None and ceiling * percent / 100 >= prefs.min_salary:
+                    verify.append('La banda cruza tu mínimo; confirmar sueldo')
+                else:
+                    issues.append(f'Bajo tu mínimo de S/ {prefs.min_salary:,.0f}')
         score = job.get('score')
         if issues or (score is not None and score < 55):
             tier = 'C'

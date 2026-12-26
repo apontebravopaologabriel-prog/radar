@@ -80,8 +80,11 @@ def search_saved_jobs(
     radius_km: float | None = None,
     sort: Literal["recent", "fit", "distance"] = "recent",
     source: str | None = None,
+    offset: int = 0,
+    triage: Literal['eligible', 'compatible', 'verify', 'conflict', 'all'] | None = None,
 ) -> dict:
-    """Busca ofertas vigentes. `place` filtra por lugar; `near` usa radio aproximado (5 km si se omite).
+    """Busca ofertas vigentes. Continúa con offset=next_offset. Para selección personal usa triage='eligible'
+    (compatible + por verificar); 'all' incluye conflictos con motivos. Sin triage no aplica preferencias. `place` filtra por lugar; `near` usa radio aproximado (5 km si se omite).
     `sort=fit` usa el encaje de referencia cuando existe; `sort=distance` requiere `near`. `work_days` usa los grupos
     del panel (lunes a viernes, lunes a sábado, otros). Salarios en S/ al mes."""
     from radar.geolocation import infer_location
@@ -95,10 +98,13 @@ def search_saved_jobs(
     if radius_km is not None and not 0.5 <= radius_km <= 100:
         raise ValueError("El radio debe estar entre 0.5 y 100 km.")
     limit = min(max(limit, 1), 30)
+    if offset < 0:
+        raise ValueError('offset debe ser no negativo')
+    stop = offset + limit
     excluded = [x.strip() for x in (exclude_sector or "").split(",") if x.strip()]
     excluded_text = [x.strip() for x in (exclude_terms or "").split(",") if x.strip()]
     jobs = list_jobs(
-        limit if sort == "recent" else None,
+        stop + 1 if sort == 'recent' and not triage else None,
         seniority,
         area,
         max_age_days,
@@ -121,8 +127,15 @@ def search_saved_jobs(
     )
     ranking = sort
     if sort == "fit":
-        ranked = recommendations(limit, max_age_days, candidates=jobs)
-        jobs, ranking = ranked["jobs"], ranked["ranking"]
+        # Search cards need only scores, not the full assessment JSON of every candidate.
+        from radar.db.queries import current_scores
+        from radar.preferences import selected_market
+
+        scores = current_scores([job['id'] for job in jobs], selected_market(), details=False)
+        for job in jobs:
+            job['score'] = scores[job['id']][0] if job['id'] in scores else None
+        jobs.sort(key=lambda job: job['score'] if job['score'] is not None else -1, reverse=True)
+        ranking = 'reference_score' if scores else 'recent'
     if near:
         from radar.cv.store import distance_km
         from radar.geolocation import infer_job_location
@@ -134,11 +147,29 @@ def search_saved_jobs(
                 job.update(distance_km=distance_km(origin, point), location_precision=point.precision)
         if sort == "distance":
             jobs.sort(key=lambda job: job.get("distance_km", float("inf")))
+    if triage:
+        from radar.db.queries import get_profile
+        from radar.evaluation import Evaluator
+
+        evaluator = Evaluator(get_profile() or {})
+        selected = []
+        allowed = {'compatible', 'verify'} if triage == 'eligible' else {triage}
+        for job in jobs:
+            check = evaluator.evaluate(job)
+            if triage != 'all' and check['preference_status'] not in allowed:
+                continue
+            job.update({key: check[key] for key in ('preference_status', 'conflicts', 'unconfirmed')})
+            selected.append(job)
+            if len(selected) > stop:
+                break
+        jobs = selected
     slim = []
-    for job in jobs[:limit]:  # sin la descripción completa: eso lo da get_job_details
+    for job in jobs[offset:stop]:
         item = {k: job.get(k) for k in ("id", "title", "company", "location", "seniority", "work_mode", "salary_min",
                                         "salary_max", "salary_currency", "salary_period", "published_at", "primary_area", "sector",
                                         "relevance_tier", "relevance_score", "url", "is_favorite", "user_application")}
+        if triage:
+            item.update({key: job.get(key) for key in ('preference_status', 'conflicts', 'unconfirmed', 'required_years_min')})
         item["snippet"] = _smart_snippet(job.get("description") or job.get("description_clean") or "", search)
         item["google_maps_url"] = google_maps_search_url(job.get("company"), job.get("location"))
         if near and "distance_km" in job:
@@ -148,6 +179,8 @@ def search_saved_jobs(
         slim.append(item)
     start, end = visible_date_bounds(max_age_days)
     return {"jobs": slim, "returned": len(slim), "ranking": ranking,
+            "next_offset": stop if len(jobs) > stop else None,
+            **({'triage': triage, 'preferences': evaluator.filters} if triage else {}),
             "published_from": start, "published_before": end,
             **({"radius_km": radius_km or 5} if near else {})}
 

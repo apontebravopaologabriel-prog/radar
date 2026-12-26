@@ -29,6 +29,7 @@ export default function AutoApplyPanel({ onCompleted }: { onCompleted: () => voi
   const [attempts, setAttempts] = useState<ApplyAttempt[]>([]);
   const [portal, setPortal] = useState<PortalChoice>("");
   const [limit, setLimit] = useState(5);
+  const [preview, setPreview] = useState<ApplyRunStatus["results"]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [wasRunning, setWasRunning] = useState(false);
@@ -65,16 +66,19 @@ export default function AutoApplyPanel({ onCompleted }: { onCompleted: () => voi
   }, [status?.running, wasRunning, refresh, onCompleted]);
 
   async function launch(submit: boolean) {
-    if (busy || status?.running) return;
+    if (busy || status?.running || (submit && !preview.length)) return;
     setBusy(true);
     setError("");
     try {
+      setPreview([]);
       const next = await startApplyRun({
+        job_ids: submit ? preview.map(job => job.job_id) : undefined,
         portal: portal || null,
         limit,
         submit,
       });
-      setStatus(next);
+      if (submit) setStatus(next);
+      else setPreview(next.results);
       if (next.total === 0) {
         setError("No hay favoritos listos para ese filtro.");
       }
@@ -99,7 +103,7 @@ export default function AutoApplyPanel({ onCompleted }: { onCompleted: () => voi
       <div className="autoapply-controls">
         <label>
           Portal
-          <select value={portal} onChange={(e) => setPortal(e.target.value as PortalChoice)} disabled={busy || status?.running}>
+          <select value={portal} onChange={(e) => { setPreview([]); setPortal(e.target.value as PortalChoice); }} disabled={busy || status?.running}>
             <option value="">Todos los portales</option>
             <option value="computrabajo">Computrabajo</option>
             <option value="bumeran">Bumerán</option>
@@ -109,17 +113,22 @@ export default function AutoApplyPanel({ onCompleted }: { onCompleted: () => voi
         </label>
         <label>
           Límite
-          <input type="number" min={1} max={20} value={limit} onChange={(e) => setLimit(Math.max(1, Math.min(20, Number(e.target.value) || 5)))} disabled={busy || status?.running} />
+          <input type="number" min={1} max={20} value={limit} onChange={(e) => { setPreview([]); setLimit(Math.max(1, Math.min(20, Number(e.target.value) || 5))); }} disabled={busy || status?.running} />
         </label>
         <div className="process-actions">
-          <button type="button" disabled={busy || status?.running || status?.runner_available === false} onClick={() => void launch(true)}>
-            {status?.running ? `Postulando ${status.completed}/${status.total}…` : "Postular favoritos"}
-          </button>
-          <button type="button" disabled={busy || status?.running || status?.runner_available === false} onClick={() => void launch(false)}>
-            Solo dry-run
+          <button type="button" disabled={busy || status?.running} onClick={() => void launch(false)}>
+            Revisar lote
           </button>
         </div>
       </div>
+      {preview.length > 0 && <div>
+        <ol>{preview.map(job => <li key={job.job_id}>
+          {job.title} · {job.company} · <code>{job.job_id}</code>
+        </li>)}</ol>
+        <button type="button" disabled={busy || status?.running || status?.runner_available === false} onClick={() => void launch(true)}>
+          Confirmar y enviar {preview.length} {preview.length === 1 ? "postulación" : "postulaciones"}
+        </button>
+      </div>}
       {status?.running && status.current_title && (
         <p role="status" className="processes-message">
           En curso ({status.completed}/{status.total}): {status.current_title}

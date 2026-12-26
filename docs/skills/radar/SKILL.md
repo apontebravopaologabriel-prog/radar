@@ -11,11 +11,11 @@ Radar es una app local de inteligencia de carrera. Este servidor MCP expone sus 
 
 | Herramienta | Tipo | Qué hace | Parámetros |
 |---|---|---|---|
-| `get_my_cv` | lee | Tu CV real (cv_master) y preferencias de perfil en 1 llamada: resumen, experiencia, formación, |  |
+| `get_my_cv` | lee | CV real, competencias y preferencias de búsqueda. preferences_only=true devuelve solo criterios, | preferences_only?: boolean, market_id?: string |
 | `update_cv` | escribe | Edita tu CV real (Mi CV). section: certifications {name, issuer, date AAAA-MM}, experience {role, | section: string, action: string, item?: object, match?: string |
 | `get_interview_dossier` | lee | Oferta por ID, URL guardada o nombre; si hay varias, devuelve candidatos antes de preparar el dossier. | query_or_job_id: string, include_full_cv?: boolean, market_id?: string |
 | `health` | lee | Indica que Radar está disponible. |  |
-| `search_saved_jobs` | lee | Busca ofertas vigentes. `place` filtra por lugar; `near` usa radio aproximado (5 km si se omite). | limit?: integer, seniority?: string, area?: string, max_age_days?: integer, search?: string, work_mode?: string, work_days?: string, labor_regime?: string, contract_type?: string, exclude_terms?: string, min_salary?: number, max_salary?: number, include_unlisted_salary?: boolean, place?: string, skill?: string, relevance_tier?: string, sector?: string, exclude_sector?: string, include_applied?: boolean, include_hidden?: boolean, near?: string, radius_km?: number, sort?: string, source?: string, market_id?: string |
+| `search_saved_jobs` | lee | Busca ofertas vigentes. Continúa con offset=next_offset. Para selección personal usa triage='eligible' | limit?: integer, seniority?: string, area?: string, max_age_days?: integer, search?: string, work_mode?: string, work_days?: string, labor_regime?: string, contract_type?: string, exclude_terms?: string, min_salary?: number, max_salary?: number, include_unlisted_salary?: boolean, place?: string, skill?: string, relevance_tier?: string, sector?: string, exclude_sector?: string, include_applied?: boolean, include_hidden?: boolean, near?: string, radius_km?: number, sort?: string, source?: string, offset?: integer, triage?: string, market_id?: string |
 | `get_job_details` | lee | Ficha por ID o URL exacta guardada: descripción, skills, salario, ubicación, seguimiento y encaje. | job_id: string, include_tracking_notes?: boolean, market_id?: string |
 | `compare_jobs` | lee | Compara 2 a 4 ofertas: datos clave, encaje, skills comunes y exclusivas de cada una. | job_ids: array, market_id?: string |
 | `analyze_market` | lee | Resume la muestra de mercado independientemente de tu bandeja. `roles` compara jerarquía del título, | sections?: array, max_age_days?: integer, limit?: integer, place?: string, area?: string, search?: string, work_mode?: string, seniority?: string, skill?: string, source?: string, sector?: string, exclude_sector?: string, market_id?: string |
@@ -24,7 +24,7 @@ Radar es una app local de inteligencia de carrera. Este servidor MCP expone sus 
 | `favorite_job` | escribe | Marca o desmarca una o varias ofertas con estrella (★). `job_id` acepta ID o puesto/empresa único; `job_ids` aplica en lote. | job_id: string, favorite?: boolean, job_ids?: array |
 | `change_inbox` | escribe | Quita ★, oculta, restaura o registra un envío ya realizado. Usa IDs exactos y confirma el lote. Nunca postula. | action: string, job_ids: array |
 | `propose_inbox_action` | escribe | Prepara un lote con IDs exactos; no cambia estados. La persona debe aprobar el enlace en Radar. | action: string, job_ids: array |
-| `list_favorites` | lee | Lista la bandeja ★ de Radar. `preferred=true` muestra solo «Para postular». | limit?: integer, offset?: integer, max_age_days?: integer, preferred?: boolean |
+| `list_favorites` | lee | Lista la bandeja ★ de Radar. `preferred=true` filtra por «Condiciones verificadas». | limit?: integer, offset?: integer, max_age_days?: integer, preferred?: boolean |
 | `track_job_application` | escribe | Registra o actualiza el estado de una o varias ofertas en 1 llamada. | job_id: string, status?: string, notes?: string, job_ids?: array |
 | `list_job_applications` | lee | Lista postulaciones con su estado y enlace. Filtra por `query` o `status` en SQL; usa compact=true para cambios de etapa. | limit?: integer, compact?: boolean, query?: string, status?: string |
 | `list_active_processes` | lee | Procesos activos de Mi búsqueda, primero los que tienen fecha. Incluye procesos sin oferta y omite notas privadas. | limit?: integer, offset?: integer |
@@ -33,7 +33,7 @@ Radar es una app local de inteligencia de carrera. Este servidor MCP expone sus 
 ## Workflows
 
 1. **Review the ★ inbox:** `list_favorites` excludes archived offers. Follow `next_offset` for more; use `compare_jobs` for up to four options. Open `get_job_details` by ID or exact saved URL only when needed.
-2. **Explore the market:** `search_saved_jobs` defaults to Industrial and seven Lima calendar days. Override `market_id` or `max_age_days` per call. Use `near` for approximate distance or `sort=fit` for the reference score when available.
+2. **Explore the market:** `search_saved_jobs` defaults to Industrial and seven Lima calendar days. Override `market_id` or `max_age_days` per call. Use `near` for approximate distance or `sort=fit` for the reference score when available. For personal selection use `triage="eligible"` to exclude conflicts while retaining `verify` cases. Pass `next_offset` as `offset` with unchanged filters. `get_my_cv(preferences_only=true, market_id=...)` reads preferences without the CV.
 3. **Analyze:** request only the needed `analyze_market` sections. State market, dates, sample size and salary coverage. `offers_in_scope` is not a count of stored offers. Unknown pay periods are not monthly. See `radar://markets` for market IDs.
 4. **Prepare:** `get_interview_dossier` includes relevant evidence without loading the full CV. If the name is ambiguous, select an ID first. Use `get_my_cv` only when full factual evidence is needed and approved.
 5. **Follow up:** `list_active_processes` gives dates and next steps; `list_job_applications` gives application history. Personal reads are independent of the current market window.

@@ -252,6 +252,39 @@ def _seed_market():
     return tools.search_saved_jobs(limit=10)["jobs"]
 
 
+def test_mcp_triage_paginates_after_filtering_and_tracks_live_preferences():
+    from radar.db.database import connection
+    from radar.markets import save_search_profile
+
+    jobs = _seed_market()
+    market = 'industrial_engineering'
+    registry = _mcp_instance()._tool_manager._tools
+    search = registry['search_saved_jobs'].fn
+    preferences = registry['get_my_cv'].fn
+    with connection() as conn:
+        conn.execute("UPDATE jobs SET salary_min=1400, salary_max=1400, salary_currency='PEN', salary_period='month' WHERE id=%s",
+                     (jobs[0]['id'],))
+    save_search_profile(market, {'priority': {'min_salary': 1800}})
+    compact = preferences(preferences_only=True, market_id=market)
+    assert 'cv' not in compact and 'skills' not in compact['profile']
+    assert compact['search_profile']['preferences']['priority']['min_salary'] == 1800
+    assert search()['returned'] == 3
+    conflicts = search(triage='conflict')['jobs']
+    assert {j['id'] for j in conflicts} >= {jobs[0]['id']}
+    assert all(j['conflicts'] for j in conflicts)
+    all_jobs = search(triage='all', sort='fit')['jobs']
+    wanted = [j['id'] for j in all_jobs if j['preference_status'] != 'conflict']
+    seen = []
+    for i in range(len(wanted)):
+        page = search(triage='eligible', sort='fit', limit=1, offset=i)
+        seen.extend(j['id'] for j in page['jobs'])
+        assert page['next_offset'] == (i + 1 if i + 1 < len(wanted) else None)
+    assert seen == wanted and seen
+    save_search_profile(market, {'priority': {'min_salary': 1200}})
+    assert search(triage='eligible')['returned'] == 3
+    assert preferences()['search_profile']['preferences']['priority']['min_salary'] == 1200
+
+
 def test_agent_can_answer_open_questions_about_the_market():
     jobs = _seed_market()
     assert {j["title"]: j["url"] for j in jobs}["Practicante de Procesos"] == "https://e.com/1"  # el agente enlaza el puesto sin abrir cada ficha

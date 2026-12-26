@@ -285,7 +285,7 @@ def list_jobs(
         j.location_cache, j.content_hash, {has_desc_col}
         FROM jobs j {market_join} LEFT JOIN companies c ON c.id=j.company_id
         LEFT JOIN job_user_status jus ON jus.job_id=j.id
-        WHERE {" AND ".join(clauses)} ORDER BY j.published_at DESC NULLS LAST, j.detected_at DESC{limit_clause}"""
+        WHERE {" AND ".join(clauses)} ORDER BY j.published_at DESC NULLS LAST, j.detected_at DESC, j.id{limit_clause}"""
     with connection() as conn:
         rows = conn.execute(sql, params).fetchall()
     result = [

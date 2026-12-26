@@ -313,7 +313,8 @@ def propose_inbox_action(action: InboxAction, job_ids: list[str]) -> dict:
 
 @tool()
 def list_favorites(limit: int = 20, offset: int = 0, max_age_days: int | None = 7, preferred: bool = False) -> dict:
-    """Lista la bandeja ★ de Radar. `preferred=true` muestra solo «Para postular».
+    """Lista la bandeja ★ de Radar. `preferred=true` filtra por «Condiciones verificadas».
+    Es opcional: comprueba prioridades guardadas y formación exigida; no autoriza envíos.
     Pasa `max_age_days=null` para quitar el límite de antigüedad. Usa next_offset para continuar."""
     limit, offset = min(max(limit, 1), 30), max(offset, 0)
     rows = list_favorite_jobs(limit=limit + 1, offset=offset, max_age_days=max_age_days, preferred=preferred)
@@ -462,9 +463,9 @@ def start_auto_apply(
     job_ids: list[str] | None = None,
     portal: str | None = None,
     limit: int = 5,
-    submit: bool = True,
+    submit: bool = False,
 ) -> dict:
-    """Lanza una corrida secuencial de auto-postulación vía worker-assistant sobre ofertas o favoritos listos."""
+    """Previsualiza favoritos sin abrir portales. Para enviar, confirma job_ids exactos y submit=true."""
     from radar.apply_runner import apply_manager
 
     return apply_manager.start_run(job_ids=job_ids, portal=portal, limit=limit, submit=submit)

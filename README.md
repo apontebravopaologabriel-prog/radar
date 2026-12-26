@@ -51,7 +51,7 @@ Si se abre el navegador, deja la terminal abierta. Puedes entrar en [Radar local
 - **Filtros:** busca por cargo, empresa, área, fecha o modalidad. En **Más filtros** puedes elegir experiencia, formación, competencia, sueldo, jornada, contrato y portal. La búsqueda de la bandeja solo filtra esa lista.
 - **Ofertas:** ★ guarda una oportunidad; el ojo la oculta; **✓ Postulé** registra un envío que ya hiciste y lo mueve a Mi búsqueda. No envía una solicitud.
 - **Análisis:** compara sueldos publicados, competencias y experiencia. Tus acciones personales no alteran las estadísticas del mercado.
-- **Mi búsqueda:** registra contactos, pruebas, entrevistas, ofertas y próximos pasos. Archivar no equivale a recibir un rechazo. **Auto-postular** es una función separada y opcional que requiere `worker-assistant` y una acción explícita; puede realizar envíos reales.
+- **Mi búsqueda:** registra contactos, pruebas, entrevistas, ofertas y próximos pasos. Archivar no equivale a recibir un rechazo. **Auto-postular** es una integración opcional con un ejecutor externo (`worker-assistant`, no incluido). Radar y su servidor MCP funcionan sin él. El MCP no envía postulaciones. **Revisar lote** solo lista ofertas locales. **Confirmar y enviar** postula a los IDs mostrados; si cambia la disponibilidad, vuelve a revisar el lote.
 
 | Análisis | Mi búsqueda |
 | --- | --- |

@@ -94,8 +94,13 @@ def test_apply_api_endpoints_and_background_run(tmp_path, monkeypatch):
     assert status0.status_code == 200
     assert status0.json()["runner_available"] is True
 
-    # Start background run via POST /api/apply/run
-    resp = client.post("/api/apply/run", json={"portal": "bumeran", "limit": 2, "submit": True})
+    preview = client.post("/api/apply/run", json={"portal": "bumeran"}).json()
+    assert not preview["running"] and not preview["submit"]
+    assert [r["job_id"] for r in preview["results"]] == [job_id]
+    for ids in (None, [], [job_id, "missing"], [job_id, job_id]):
+        assert client.post("/api/apply/run", json={"submit": True, "job_ids": ids}).status_code == 422
+    assert not client.get("/api/apply/attempts").json()["attempts"]
+    resp = client.post("/api/apply/run", json={"job_ids": [job_id], "portal": "bumeran", "limit": 2, "submit": True})
     assert resp.status_code == 200
     assert resp.json()["total"] == 1
 

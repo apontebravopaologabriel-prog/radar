@@ -69,7 +69,9 @@ Search returns up to eight offers by default; the agent can request more with `l
 | Profile, CV, memory | `get_my_profile`, `update_profile_fields`\*, `get_my_cv`, `get_user_memory`, `remember_user`\*, `search_past_conversations`, `get_career_timeline`, `record_career_event`\*, `list_career_tracks`, `set_career_track`\* |
 | Tracking | `change_inbox`\* (on-demand `bandeja` group and opt-in MCP write; exact IDs, never submits), `favorite_job`\* (`job_id` or batch `job_ids`), `track_job_application`\* (`job_id` accepts an ID or unique title/company query, or batch `job_ids`; `responded`, `interview` and `offer` synchronize linked processes, `rejected` archives, `archived`/`unarchived` toggle archive keeping stage), `list_job_applications` (optional `compact=true`, SQL `query` and `status` filters). `list_favorites` (★ inbox; chat group `bandeja`, also MCP). MCP only: `list_active_processes` and opt-in `propose_inbox_action` (desktop approval required) |
 | Capture and system | `refresh_market`\*, `exhaustive_market_capture`\*, `get_refresh_status`, `get_system_status`, `set_refresh_schedule`\*, `run_maintenance`\*, `audit_classification`, `reclassify_jobs`\*, `get_setup_status`, `get_help`. Not exposed to chat or MCP (CLI/onboarding only): `ingest_jobs`, `capture_market_history` |
-| MCP only | `get_interview_dossier`, `list_apply_attempts`; `update_cv`, `import_job_url`, and `start_auto_apply`\* (opt-in writes) |
+| MCP only | `get_interview_dossier`; `update_cv` and `import_job_url`\* (opt-in writes) |
+
+Neither chat nor MCP exposes `list_apply_attempts` or `start_auto_apply`. The optional desktop automation integration is separate from MCP and is not required for search, triage or tracking.
 
 \* writes: the chat shows a card and runs it only after approval. `update_profile` (full replacement) exists
 only for onboarding and the CLI; neither the chat nor the MCP server exposes it (the app agent uses `update_profile_fields`).
@@ -85,7 +87,7 @@ Design decisions:
 - **No limits that break the answer:** at most 8 steps per turn; the last step removes the tools. An identical
   repeated query is cut. Large results are trimmed per item (always valid JSON); older turns keep an excerpt.
 - **Format and speed:** the prompt asks for offers as a numbered list with the title as a link to the portal (never a table; tables only for 2-4 short columns), the title being an internal link `radar:job:<id>` that opens the offer in the map detail (`Markdown.tsx` dispatches `radar:open-job`; `RadarClient` handles it, fetching `GET /api/jobs/{id}` when the offer is not in the current lists) plus a `[portal ↗]` link to the original, 5 offers by default, ~120 words, and independent tools in the same step. `search_saved_jobs` returns `url` and `relevance_score`, so ranking offers needs no `get_job_details` per offer.
-- **Light tools:** `search_saved_jobs` returns a description excerpt; the full card is `get_job_details`.
+- **Light tools:** `search_saved_jobs` returns an excerpt; use `get_job_details` for the full card. Follow `next_offset` with unchanged filters. For personal discovery use `triage='eligible'` (compatible + verify); `all` includes conflicts, or request one status. These use the selected market's saved conditions, not an application approval. Generic searches and capture stay independent. `get_my_cv(preferences_only=true, market_id=...)` reads the same criteria and preferred locations/modes without CV content. Without an explicit market, this CV tool uses the active career.
 - **Not changeable by the agent:** API key, read-only mode and token cap (the person changes them in Settings).
   It never applies to jobs or sends messages.
 

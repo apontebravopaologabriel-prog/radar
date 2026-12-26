@@ -9,23 +9,30 @@ from radar.tools.registry import tool
 
 
 @tool()
-def get_my_cv() -> dict:
-    """Tu CV real (cv_master) y preferencias de perfil en 1 llamada: resumen, experiencia, formación,
-    certificaciones, idiomas, proyectos, áreas objetivo, modalidades y herramientas declaradas con nivel.
-    Úsala cuando pregunten por tu trayectoria, skills o cómo te ves frente a un puesto."""
+def get_my_cv(preferences_only: bool = False, market_id: str | None = None) -> dict:
+    """CV real, competencias y preferencias de búsqueda. preferences_only=true devuelve solo criterios,
+    áreas, sedes y modalidades sin datos de contacto. market_id por defecto: carrera activa."""
     from radar.db.queries import get_profile
+    from radar.markets import search_profile
+    from radar.preferences import selected_market
 
-    cv = cv_store.load_profile()
     profile = get_profile()
+    search = search_profile(market_id or selected_market())
+    if preferences_only:
+        return {'search_profile': search, 'profile': {k: (profile or {}).get(k, [])
+                for k in ('target_roles', 'locations', 'work_modes')}}
+    cv = cv_store.load_profile()
     if cv is None:
         return {
             "cv": None,
+            "search_profile": search,
             "profile": profile,
             "note": "Aún no hay CV cargado. Abre Mi CV para importar un PDF/Word o completar tus datos.",
         }
     return {
         "cv": {k: v for k, v in cv.items() if not k.startswith("_") and k != "has_photo"},
         "profile": profile,
+        "search_profile": search,
     }
 
 

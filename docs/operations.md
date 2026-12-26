@@ -267,9 +267,13 @@ pkill -f ".venv/bin/radar-api"
 nohup .venv/bin/radar-api >>~/.local/state/radar/api.log 2>&1 &
 ```
 
+## Optional application runner
+
+Radar, its MCP server and manual tracking work without a browser automation runner. The desktop's **Mi búsqueda → Auto-postular** integration can use a separately installed, trusted `worker-assistant` executable. Set `RADAR_APPLY_RUNNER` to its absolute path. **Revisar lote** previews local favorites without calling the runner. **Confirmar y enviar** requests real submissions only for the reviewed IDs; if the batch is invalid, preview again. Never configure a runner you do not trust with personal application data.
+
 ## Saving application status and hiding offers
 
-The offer tray has a local title and company search. The map's «Formación requerida o aceptada» filter reads saved descriptions at query time, so existing offers use the current parser without a backfill. The strict shortlist is still available through the favorites API or MCP with `preferred=true`; it checks the chosen reference-market conditions and required education. The tray shows all saved favorites. Configure ranking from Settings → Search, choose the reference market and save. Fields are neutral until configured. Weekday and Saturday closing times are separate optional limits in the non-rotating schedule. Empty times impose no cut-off. AI and application tracking are optional and do not block setup. Reset conditions with «Sin condiciones» and save; role, area, location, level and modality fields remain independent.
+The offer tray has a local title and company search. The map's «Formación requerida o aceptada» filter reads saved descriptions at query time, so existing offers use the current parser without a backfill. The optional «Condiciones verificadas» filter is available through the favorites API or MCP with `preferred=true`. It checks the chosen reference-market conditions and required education, not permission to submit. The tray shows all saved favorites. Configure ranking from Settings → Search, choose the reference market and save. Fields are neutral until configured. Weekday and Saturday closing times are separate optional limits in the non-rotating schedule. Empty times impose no cut-off. AI and application tracking are optional and do not block setup. Reset conditions with «Sin condiciones» and save; role, area, location, level and modality fields remain independent.
 
 Use the star for offers of interest that are not yet submitted. In **Mi búsqueda → Pegar enlace**, paste a public job URL to save it as a favorite or record an application you already sent. If the portal does not provide a title, add it manually. Recording a submission through import preserves any existing application progress and never applies on your behalf. The chat agent is not required.
 

@@ -52,7 +52,7 @@ class ApplyRunStatus(BaseModel):
     completed: int = 0
     current_job_id: str | None = None
     current_title: str | None = None
-    submit: bool = True
+    submit: bool = False
     counts: dict[str, int] = Field(default_factory=dict)
     results: list[ApplyRunResultItem] = Field(default_factory=list)
     error: str | None = None
@@ -64,7 +64,7 @@ class ApplyRunRequest(BaseModel):
     job_ids: list[str] | None = None
     portal: Literal["computrabajo", "bumeran", "indeed", "linkedin"] | None = None
     limit: int = Field(default=5, ge=1, le=30)
-    submit: bool = True
+    submit: bool = False
     auto_answer: bool = True
     model: str = Field(default="deepseek-flash", max_length=80)
     thinking: Literal["off", "minimal", "low", "medium", "high"] = "low"
@@ -125,6 +125,8 @@ def start_apply_run(payload: ApplyRunRequest) -> dict[str, Any]:
             model=payload.model,
             thinking=payload.thinking,
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except RuntimeError as exc:

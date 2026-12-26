@@ -15,7 +15,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from radar.db.database import connection
-from radar.db.queries import get_job, list_favorite_jobs
+from radar.db.queries import list_favorite_jobs
 
 logger = logging.getLogger(__name__)
 
@@ -181,28 +181,19 @@ def _resolve_target_jobs(
     portal: str | None,
     limit: int,
 ) -> list[dict[str, Any]]:
-    if job_ids:
-        selected: list[dict[str, Any]] = []
-        seen: set[str] = set()
-        for raw_id in job_ids:
-            jid = str(raw_id or "").strip()
-            if not jid or jid in seen:
-                continue
-            job = get_job(jid)
-            if not job:
-                continue
-            seen.add(jid)
-            selected.append(job)
-        return selected[:limit]
-
-    rows = list_favorite_jobs(limit=200, max_age_days=None)
+    rows = list_favorite_jobs(max_age_days=None)
+    if job_ids is not None:
+        by_id = {job['id']: job for job in rows}
+        rows = [by_id[jid] for jid in dict.fromkeys(job_ids) if jid in by_id]
     ready: list[dict[str, Any]] = []
     for job in rows:
-        if job.get("user_application") or job.get("application_status") == "closed":
+        if job.get("user_application") or job.get("application_status") in ("closed", "expired"):
             continue
         if job.get("apply_type") == "external_ats":
             continue
         url = str(job.get("url") or "")
+        if classify_apply_type(url) not in ("native", "easy_apply"):
+            continue
         host = (urlsplit(url).hostname or "").lower()
         detected = (
             "computrabajo" if "computrabajo.com" in host
@@ -234,7 +225,7 @@ class ApplyRunManager:
             "completed": 0,
             "current_job_id": None,
             "current_title": None,
-            "submit": True,
+            "submit": False,
             "counts": {},
             "results": [],
             "error": None,
@@ -256,17 +247,28 @@ class ApplyRunManager:
         job_ids: list[str] | None = None,
         portal: str | None = None,
         limit: int = 5,
-        submit: bool = True,
+        submit: bool = False,
         auto_answer: bool = True,
         model: str = "deepseek-flash",
         thinking: str = "low",
         delay_seconds: float = 6.0,
     ) -> dict[str, Any]:
+        if submit and not job_ids:
+            raise ValueError("Confirma los IDs exactos antes de enviar.")
+        capped = min(max(int(limit), 1), 30)
+        targets = _resolve_target_jobs(job_ids, portal, capped)
+        if not submit:
+            return {
+                "running": False, "submit": False, "runner_available": find_worker_assistant() is not None,
+                "total": len(targets), "completed": 0, "counts": {},
+                "results": [{"job_id": job["id"], "title": job.get("title"), "company": job.get("company"),
+                             "status": "dry_run_ready", "url": job.get("url")} for job in targets],
+            }
+        if [job["id"] for job in targets] != job_ids:
+            raise ValueError("El lote cambió o hay IDs duplicados o no disponibles. Vuelve a revisarlo.")
         runner = find_worker_assistant()
         if runner is None:
             raise FileNotFoundError("worker-assistant no encontrado (configura RADAR_APPLY_RUNNER)")
-        capped = min(max(int(limit), 1), 30)
-        targets = _resolve_target_jobs(job_ids, portal, capped)
         with self._lock:
             if self._state["running"]:
                 raise RuntimeError("Ya hay una corrida de auto-postulación en curso")

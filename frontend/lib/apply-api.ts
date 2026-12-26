@@ -61,7 +61,7 @@ export function startApplyRun(payload: {
       job_ids: payload.job_ids,
       portal: payload.portal || undefined,
       limit: payload.limit ?? 5,
-      submit: payload.submit ?? true,
+      submit: payload.submit ?? false,
       auto_answer: true,
     }),
   });
