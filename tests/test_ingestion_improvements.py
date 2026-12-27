@@ -317,6 +317,19 @@ def test_linkedin_429_frame_is_skipped_on_first_hit(monkeypatch):
         JobSpySource(sites=["linkedin"])._search(fake_scrape_jobs, ["linkedin"], "analista", "Lima", 5)
 
 
+def test_cli_rejects_malformed_skill_before_saving(monkeypatch, capsys):
+    import sys
+
+    from radar import cli
+
+    monkeypatch.setattr(sys, "argv", ["radar", "profile", "--name", "Test", "--skill", "SQL"])
+    monkeypatch.setattr(cli, "save_profile", lambda *_: pytest.fail("unexpected profile update"))
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 2
+    assert "--skill nombre=nivel" in capsys.readouterr().err
+
+
 def test_ingest_radar_entrypoint_inserts_ingest_subcommand(monkeypatch, capsys):
     import sys
 

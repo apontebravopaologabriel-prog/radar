@@ -11,6 +11,7 @@ import importlib.util
 import os
 from collections.abc import Callable
 from datetime import UTC, datetime
+from itertools import zip_longest
 from typing import Any
 
 from radar.capture_plan import CaptureMode, Checkpoint, prepare_steps
@@ -132,6 +133,20 @@ def plan_steps(
     return [*national, *steps]
 
 
+def _interleave_plans(packs, plans):
+    """Give each market a turn and run shared searches once, keeping their provenance."""
+    by_key = {}
+    for batch in zip_longest(*plans):
+        for pack, step in zip(packs, batch, strict=True):
+            if step is None:
+                continue
+            key = (step["source"], step["query"], step["location"])
+            if key not in by_key:
+                by_key[key] = {**step, "market_ids": []}
+            by_key[key]["market_ids"].append(pack.id)
+    return list(by_key.values())
+
+
 def run_capture(
     cities: str | list[str] | None = None,
     max_age_days: int | None = None,
@@ -161,24 +176,12 @@ def run_capture(
 
     selected = market_ids or get_json_setting("capture_market_ids", []) or [active_pack().id]
     packs = [load_pack(key) for key in dict.fromkeys(selected)]
-    planned = [plan_steps(_cities(cities), use_computrabajo, tuple(dict.fromkeys((*p.market_queries, *p.queries))),
+    locations = _cities(cities)
+    planned = [plan_steps(locations, use_computrabajo, tuple(dict.fromkeys((*p.market_queries, *p.queries))),
                           p.national_queries[:4] or p.queries,
                           lima_limit=lima_limit, city_limit=city_limit, no_rotation=no_rotation,
                           national_queries=p.national_queries) for p in packs]
-    steps = []
-    # Interleave packs so a limited run does not systematically starve the second market.
-    by_key = {}
-    for i in range(max((len(p) for p in planned), default=0)):
-        for pack, plan in zip(packs, planned, strict=True):
-            if i >= len(plan):
-                continue
-            step = plan[i]
-            key = (step["source"], step["query"], step["location"])
-            if key not in by_key:
-                by_key[key] = {**step, "market_ids": []}
-                steps.append(by_key[key])
-            by_key[key]["market_ids"].append(pack.id)
-    steps = prepare_steps(steps, packs, available_sources(use_computrabajo), mode)
+    steps = prepare_steps(_interleave_plans(packs, planned), packs, available_sources(use_computrabajo), mode)
     checkpoint = Checkpoint(steps, mode, manual=False, max_age_days=age, market_ids=[p.id for p in packs])
     steps = checkpoint.steps
     failed: list[str] = []
@@ -212,18 +215,20 @@ def run_capture(
     for step in steps:
         counts = source_counts.setdefault(step["source"], {"succeeded": 0, "failed": 0, "skipped": 0})
         where = "" if step["location"] == "Lima" else f" [{step['location'] or 'Perú'}]"
+        label = f"{step['source']}{where}: {step['query']}"
+        current = f"{step['source']} · {step['query']}{where}"
         if blocked_counts.get(step["source"], 0) >= 2:
             from radar.pipeline import record_paused
 
             record_paused(step, mode, age)
             checkpoint.advance()
             counts["skipped"] += 1
-            skipped.append(f"{step['source']}{where}: {step['query']}")
+            skipped.append(label)
             if progress:
-                progress({"event": "step", "current": f"{step['source']} · {step['query']}{where}", "skipped": True})
+                progress({"event": "step", "current": current, "skipped": True})
             continue
         stats = run_step(
-            f"{step['source']}{where}: {step['query']}",
+            label,
             lambda s=step: run_ingestion(s["source"], s["query"], s["location"], s["limit"], age,
                                          search_timeout=step_timeout, market_ids=s["market_ids"],
                                          offset=s.get("offset", 0), district=s.get('district'), mode=mode), source=step["source"],
@@ -231,22 +236,22 @@ def run_capture(
         if isinstance(stats, dict) and stats.get("skipped"):
             # Fuente en cooldown (p. ej. LinkedIn 429): no es un exito vacio ni un fallo.
             counts["skipped"] += 1
-            skipped.append(f"{step['source']}{where}: {step['query']}")
+            skipped.append(label)
         else:
             counts["failed" if stats is None else "succeeded"] += 1
+        added = 0
         if isinstance(stats, dict):
             if stats.get('stop') == 'restricted':
                 blocked_counts[step['source']] = 2
-                failed.append(f"{step['source']}{where}: {step['query']} (details restricted; cards preserved)")
-            created += int(stats.get("created", 0))
-            created_by_source[step["source"]] = created_by_source.get(step["source"], 0) + int(stats.get("created", 0))
+                failed.append(f"{label} (details restricted; cards preserved)")
+            added = int(stats.get("created", 0))
+            created += added
+            created_by_source[step["source"]] = created_by_source.get(step["source"], 0) + added
             log(f"[{step['source']}] {step['query']} created={stats.get('created', 0)} "
                 f"stale_discarded={stats.get('discarded_stale_or_undated', 0)}")
         checkpoint.advance()
         if progress:
-            progress({"event": "step", "current": f"{step['source']} · {step['query']}{where}",
-                      "created": int(stats.get("created", 0)) if isinstance(stats, dict) else 0,
-                      "failed": stats is None})
+            progress({"event": "step", "current": current, "created": added, "failed": stats is None})
     checkpoint.finish()
     from radar.source_fetch import close_worker
 

@@ -239,6 +239,18 @@ def _try_portal_native(url: str) -> RawJob | None:
     return None
 
 
+def _fill_from_portal(extracted: dict[str, Any], url: str) -> None:
+    if extracted.get("description") and extracted.get("title"):
+        return
+    job = _try_portal_native(url)
+    if not job:
+        return
+    extracted.setdefault("title", job.title if job.title != "Sin título" else None)
+    for field in ("company", "location", "description", "published_at", "salary_min", "salary_max",
+                  "salary_currency", "employment_type", "work_mode", "external_id"):
+        extracted.setdefault(field, getattr(job, field))
+
+
 def extract_raw_job_from_url(
     url: str,
     *,
@@ -264,20 +276,8 @@ def extract_raw_job_from_url(
 
     # Paso 1: Si es Computrabajo o Empleos Perú con ID de oferta y aún falta título/descripción, usar su conector nativo primero.
     prefer_native = source_name in {"Computrabajo", "Empleos Perú"} and bool(raw_id)
-    if prefer_native and (not extracted.get("description") or not extracted.get("title")):
-        native_job = _try_portal_native(clean_url)
-        if native_job:
-            extracted.setdefault("title", native_job.title if native_job.title != "Sin título" else None)
-            extracted.setdefault("company", native_job.company)
-            extracted.setdefault("location", native_job.location)
-            extracted.setdefault("description", native_job.description)
-            extracted.setdefault("published_at", native_job.published_at)
-            extracted.setdefault("salary_min", native_job.salary_min)
-            extracted.setdefault("salary_max", native_job.salary_max)
-            extracted.setdefault("salary_currency", native_job.salary_currency)
-            extracted.setdefault("employment_type", native_job.employment_type)
-            extracted.setdefault("work_mode", native_job.work_mode)
-            extracted.setdefault("external_id", native_job.external_id)
+    if prefer_native:
+        _fill_from_portal(extracted, clean_url)
 
     # Paso 2: Intentar descarga HTTP pública (solo si la URL apunta a una oferta individual, nunca a un listado de búsqueda)
     if (not extracted.get("description") or not extracted.get("title")) and not is_listing:
@@ -313,20 +313,8 @@ def extract_raw_job_from_url(
                 extracted["description"] = meta_info["description"]
 
     # Paso 3: Fallback a conector nativo si no se probó en el Paso 1
-    if not prefer_native and (not extracted.get("description") or not extracted.get("title")):
-        native_job = _try_portal_native(clean_url)
-        if native_job:
-            extracted.setdefault("title", native_job.title if native_job.title != "Sin título" else None)
-            extracted.setdefault("company", native_job.company)
-            extracted.setdefault("location", native_job.location)
-            extracted.setdefault("description", native_job.description)
-            extracted.setdefault("published_at", native_job.published_at)
-            extracted.setdefault("salary_min", native_job.salary_min)
-            extracted.setdefault("salary_max", native_job.salary_max)
-            extracted.setdefault("salary_currency", native_job.salary_currency)
-            extracted.setdefault("employment_type", native_job.employment_type)
-            extracted.setdefault("work_mode", native_job.work_mode)
-            extracted.setdefault("external_id", native_job.external_id)
+    if not prefer_native:
+        _fill_from_portal(extracted, clean_url)
 
     final_title = (title or "").strip() or extracted.get("title") or slug_title
     final_company = (company or "").strip() or extracted.get("company")

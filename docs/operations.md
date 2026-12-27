@@ -5,7 +5,7 @@ All paths assume the repository root directory. Data lives in `~/.local/share/ra
 
 ## Install
 
-For a source install, use `python3 instalar.py` on macOS/Linux or `py -3.12 instalar.py` on Windows 10/11 x64. It creates a local virtual environment, installs Radar (including desktop and JobSpy extras on Windows), runs `npm ci` and the static build, then starts `radar-app`. Use the virtual environment's `radar-app` directly for subsequent launches. Keep the project folder in place. No global Chromium or SQLite installation is needed. On macOS the default browser opens; the Windows installer uses WebView2 and needs neither Python nor Node installed separately.
+For the installer or automatic source setup, follow the [README](../README.md#instalar). `instalar.py` creates `.venv`, installs dependencies, builds `frontend/out` and starts `radar-app`.
 
 Manual alternative: use Python 3.11+ and Node 22 with npm. The commands below include development tools. For a user-only install, `python -m pip install -e .` is sufficient. The environment file is optional.
 
@@ -307,10 +307,7 @@ screen. `RADAR_API_HOST` is added to the accepted `Host` names automatically; ad
 
 ## Agent configuration
 
-Open **Ajustes → IA** and enable **Agente interno** to set the provider, model and API key. Reasoning, spending limits, context and read-only mode are under **Opciones avanzadas**. Configure external clients separately in the MCP section.
-The key is stored in `secrets.json` (`0600`), never in the database or the browser. Usage is counted in
-`agent_usage` and the chat stops at the cap. DeepSeek model ids: `deepseek-flash` (V4.1 Flash) and
-`deepseek-v4-pro`; `deepseek-v4-flash` is a legacy alias shown only if already stored. Flash uses low reasoning when set to Auto. Set the effort explicitly in Settings or with `/effort` for a different behavior. See [agent.md](agent.md).
+Configure [internal chat](agent.md#start-here) and [external MCP clients](mcp.md#connect-a-client) independently. Provider keys use `RADAR_SECRETS_BACKEND`, not the database or browser. `agent_usage` records usage; chat stops at the configured cap.
 
 ## What to back up, and where
 
@@ -333,13 +330,12 @@ installer's uninstaller never deletes the data folder. Restore and JSON/CSV expo
 ## Verification
 
 ```bash
-.venv/bin/ruff check && .venv/bin/pytest && git diff --check
-cd frontend && npm run lint && npm test && npm run build
+. .venv/bin/activate  # PowerShell: .\.venv\Scripts\Activate.ps1
+ruff check && pytest && git diff --check
+cd frontend && npm run lint && npm test && npm run api:check && npm run build
 ```
 
-Manual logical backup: `sqlite3 ~/.local/share/radar/radar.db ".backup '/path/radar-$(date +%F).db'"`. Include
-`cv_master.json`, `cv_imports/` and `careers/` in any backup. Do not edit the schema by hand; see
-[database.md](database.md).
+After building, `radar-app --smoke` checks HTTP, the static frontend and MCP registration. Use a temporary `RADAR_DB_PATH` and `RADAR_STATE_DIR` for integration tests.
 
 ## First-run CV setup
 

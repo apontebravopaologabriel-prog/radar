@@ -577,6 +577,106 @@ def _provider_history(config: LLMConfig, history: list[dict[str, Any]], context_
     return config, messages
 
 
+def _compact_event(config, head, tail, client, before_tokens):
+    result = compact(config, head, client)
+    return {
+        "type": "compacted", "history": [*summary_messages(result["summary"]), *tail],
+        "summary": result["summary"], "before_tokens": before_tokens,
+        "memory_candidates": result["memory_candidates"],
+    }
+
+
+def _stream_step(turn_config, messages, specs, client, text_parts):
+    """Forward deltas immediately; keep partial text visible to the overflow retry guard."""
+    reasoning_parts: list[str] = []
+    calls: list[dict[str, Any]] = []
+    started = monotonic()
+    first_text_ms = None
+    for event in stream_chat(turn_config, messages, specs, client):
+        if "text" in event:
+            if first_text_ms is None:
+                first_text_ms = round((monotonic() - started) * 1000)
+            text_parts.append(event["text"])
+            yield {"type": "text", "delta": event["text"]}
+        elif "reasoning" in event:
+            reasoning_parts.append(event["reasoning"])
+            yield {"type": "reasoning", "delta": event["reasoning"]}
+        elif "tool_calls" in event:
+            calls = event["tool_calls"]
+        elif "usage" in event:
+            _record_usage(turn_config, event["usage"], started, first_text_ms)
+            usage_event: dict[str, Any] = {
+                "type": "usage",
+                "prompt_tokens": int(event["usage"].get("prompt_tokens") or 0),
+                "completion_tokens": int(event["usage"].get("completion_tokens") or 0),
+            }
+            cache_hit = int(event["usage"].get("prompt_cache_hit_tokens") or 0)
+            if cache_hit > 0:
+                usage_event["cache_hit_tokens"] = cache_hit
+            yield usage_event
+    return reasoning_parts, calls
+
+
+def _assistant_tool_message(calls, text_parts, reasoning_parts):
+    # Assign local approval IDs before persisting or displaying any write proposal.
+    for call in calls:
+        entry = tools.REGISTRY.get(call["name"])
+        if entry is not None and entry.write:
+            call["id"] = f"call_{uuid4().hex}"
+    message = {"role": "assistant", "content": "".join(text_parts) or None, "tool_calls": [
+        {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": c["arguments"]}}
+        for c in calls
+    ]}
+    if reasoning_parts:
+        message["reasoning_content"] = "".join(reasoning_parts)
+    return message
+
+
+def _dispatch_calls(calls, query, plan, loaded, screen_analysis, seen_calls, specs):
+    """Validate in order, queue writes for approval, then run independent reads in parallel."""
+    allowed_writes = not (plan or read_only())
+    pending = []
+    results: dict[int, Any] = {}
+    to_run: list[tuple[int, tools.Tool, dict[str, Any]]] = []
+    for index, call in enumerate(calls):
+        entry = tools.REGISTRY.get(call["name"])
+        try:
+            args = json.loads(call["arguments"] or "{}")
+        except json.JSONDecodeError:
+            args = None
+        signature = (call["name"], json.dumps(args, sort_keys=True, default=str))
+        if call["name"] == LOAD_TOOLS:
+            wanted = [g for g in (args or {}).get("groups", []) if g in tools.TOOL_GROUPS] if isinstance(args, dict) else []
+            loaded.update(wanted)
+            specs = _tool_specs(plan, loaded, screen_analysis=screen_analysis)
+            names = [spec["function"]["name"] for spec in specs if tools.group_of(spec["function"]["name"]) in wanted]
+            results[index] = {"loaded": wanted, "tools": names} if wanted else {"error": "Grupo desconocido"}
+        elif entry is not None and tools.group_of(entry.name) not in (None, *loaded):
+            results[index] = {"error": f"Primero activa el grupo «{tools.group_of(entry.name)}» con load_tools."}
+        elif entry is None or not entry.chat or not isinstance(args, dict) or (entry.write and not allowed_writes):
+            results[index] = {"error": "Herramienta o argumentos inválidos"}
+        elif signature in seen_calls:
+            results[index] = {"error": "Ya hiciste esta misma consulta; usa el resultado anterior o cambia el enfoque."}
+        elif entry.write:
+            action = {"id": call["id"], "name": call["name"], "arguments": args,
+                      "description": entry.description.splitlines()[0]}
+            preview = tools.PREVIEWS.get(call["name"])
+            if preview is not None:  # «antes → después» para que la persona vea qué aprueba
+                with contextlib.suppress(Exception):
+                    action["preview"] = preview(args)
+            store_pending_proposal(call["id"], call["name"], args)
+            pending.append(action)
+        else:
+            seen_calls.add(signature)
+            to_run.append((index, entry, args))
+    if to_run:
+        with ThreadPoolExecutor(max_workers=len(to_run)) as pool:
+            futures = {index: pool.submit(_call_tool_safely, entry, args, query) for index, entry, args in to_run}
+            for index, future in futures.items():
+                results[index] = future.result()
+    return results, pending, specs
+
+
 def run_turn(
     config: LLMConfig,
     history: list[dict[str, Any]],
@@ -598,13 +698,12 @@ def run_turn(
     if should_autocompact(history, last_prompt_tokens):
         head, tail = split_for_compaction(history)
         try:
-            result = compact(config, head, client)
-        except ProviderError as exc:  # sin resumen se sigue con la poda de resultados antiguos
+            event = _compact_event(config, head, tail, client, last_prompt_tokens)
+        except ProviderError as exc:
             yield {"type": "notice", "message": f"No se pudo compactar el contexto ({exc}); sigo sin resumir."}
         else:
-            history = [*summary_messages(result["summary"]), *tail]
-            yield {"type": "compacted", "history": history, "summary": result["summary"], "before_tokens": last_prompt_tokens,
-                   "memory_candidates": result["memory_candidates"]}
+            history = event["history"]
+            yield event
     prompt = SYSTEM_PROMPT + ("\n\n" + PLAN_PROMPT if plan else "")
     context = sanitize_context(context) if context else None
     from radar.careers import active_pack, load_pack
@@ -639,33 +738,10 @@ def run_turn(
             yield {"type": "error", "message": "Alcanzaste el tope mensual de tokens. Súbelo en Ajustes."}
             return
         text_parts: list[str] = []
-        reasoning_parts: list[str] = []
-        calls: list[dict[str, Any]] = []
         try:
-            started = monotonic()
-            first_text_ms = None
-            for event in stream_chat(turn_config, messages, [] if final_step else specs, client):
-                if "text" in event:
-                    if first_text_ms is None:
-                        first_text_ms = round((monotonic() - started) * 1000)
-                    text_parts.append(event["text"])
-                    yield {"type": "text", "delta": event["text"]}
-                elif "reasoning" in event:
-                    reasoning_parts.append(event["reasoning"])
-                    yield {"type": "reasoning", "delta": event["reasoning"]}
-                elif "tool_calls" in event:
-                    calls = event["tool_calls"]
-                elif "usage" in event:
-                    _record_usage(turn_config, event["usage"], started, first_text_ms)
-                    usage_event: dict[str, Any] = {
-                        "type": "usage",
-                        "prompt_tokens": int(event["usage"].get("prompt_tokens") or 0),
-                        "completion_tokens": int(event["usage"].get("completion_tokens") or 0),
-                    }
-                    cache_hit = int(event["usage"].get("prompt_cache_hit_tokens") or 0)
-                    if cache_hit > 0:
-                        usage_event["cache_hit_tokens"] = cache_hit
-                    yield usage_event
+            reasoning_parts, calls = yield from _stream_step(
+                turn_config, messages, [] if final_step else specs, client, text_parts
+            )
         except ProviderError as exc:
             err_lower = str(exc).lower()
             is_overflow = any(k in err_lower for k in ("context_length", "maximum context", "too many tokens", "context window"))
@@ -673,77 +749,24 @@ def run_turn(
             if is_overflow and not overflow_retried and not text_parts and head:
                 overflow_retried = True
                 try:
-                    comp = compact(config, head, client)
+                    event = _compact_event(config, head, tail, client, last_prompt_tokens)
                 except ProviderError:
                     yield {"type": "error", "message": str(exc)}
                     return
-                history = [*summary_messages(comp["summary"]), *tail]
-                yield {"type": "compacted", "history": history, "summary": comp["summary"], "before_tokens": last_prompt_tokens,
-                       "memory_candidates": comp["memory_candidates"]}
+                history = event["history"]
+                yield event
                 turn_config, provider_history = _provider_history(config, history, context_note)
                 messages = [{"role": "system", "content": prompt}, *provider_history]
                 continue
             yield {"type": "error", "message": str(exc)}
             return
-        assistant: dict[str, Any] = {"role": "assistant", "content": "".join(text_parts) or None}
-        if reasoning_parts:
-            assistant["reasoning_content"] = "".join(reasoning_parts)
         if not calls:
             yield {"type": "done"}
             return
-        for call in calls:
-            entry = tools.REGISTRY.get(call["name"])
-            if entry is not None and entry.write:
-                call["id"] = f"call_{uuid4().hex}"
-        assistant["tool_calls"] = [
-            {"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": c["arguments"]}}
-            for c in calls
-        ]
+        assistant = _assistant_tool_message(calls, text_parts, reasoning_parts)
         messages.append(assistant)
         yield {"type": "assistant_message", "message": assistant}
-        # Decide qué hacer con cada llamada (rápido, secuencial: valida y arma `pending`); las lecturas
-        # se ejecutan después, todas a la vez, porque son varias consultas independientes a la misma base
-        # y correrlas en paralelo evita que su latencia se sume turno a turno.
-        allowed_writes = not (plan or read_only())
-        pending = []
-        results: dict[int, Any] = {}
-        to_run: list[tuple[int, tools.Tool, dict[str, Any]]] = []
-        for index, call in enumerate(calls):
-            entry = tools.REGISTRY.get(call["name"])
-            try:
-                args = json.loads(call["arguments"] or "{}")
-            except json.JSONDecodeError:
-                args = None
-            signature = (call["name"], json.dumps(args, sort_keys=True, default=str))
-            if call["name"] == LOAD_TOOLS:
-                wanted = [g for g in (args or {}).get("groups", []) if g in tools.TOOL_GROUPS] if isinstance(args, dict) else []
-                loaded.update(wanted)
-                specs = _tool_specs(plan, loaded, screen_analysis=screen_analysis)
-                names = [spec["function"]["name"] for spec in specs if tools.group_of(spec["function"]["name"]) in wanted]
-                results[index] = {"loaded": wanted, "tools": names} if wanted else {"error": "Grupo desconocido"}
-            elif entry is not None and tools.group_of(entry.name) not in (None, *loaded):
-                results[index] = {"error": f"Primero activa el grupo «{tools.group_of(entry.name)}» con load_tools."}
-            elif entry is None or not entry.chat or not isinstance(args, dict) or (entry.write and not allowed_writes):
-                results[index] = {"error": "Herramienta o argumentos inválidos"}
-            elif signature in seen_calls:
-                results[index] = {"error": "Ya hiciste esta misma consulta; usa el resultado anterior o cambia el enfoque."}
-            elif entry.write:
-                action = {"id": call["id"], "name": call["name"], "arguments": args,
-                          "description": entry.description.splitlines()[0]}
-                preview = tools.PREVIEWS.get(call["name"])
-                if preview is not None:  # «antes → después» para que la persona vea qué aprueba
-                    with contextlib.suppress(Exception):
-                        action["preview"] = preview(args)
-                store_pending_proposal(call["id"], call["name"], args)
-                pending.append(action)
-            else:
-                seen_calls.add(signature)
-                to_run.append((index, entry, args))
-        if to_run:
-            with ThreadPoolExecutor(max_workers=len(to_run)) as pool:
-                futures = {index: pool.submit(_call_tool_safely, entry, args, query) for index, entry, args in to_run}
-                for index, future in futures.items():
-                    results[index] = future.result()
+        results, pending, specs = _dispatch_calls(calls, query, plan, loaded, screen_analysis, seen_calls, specs)
         for index, call in enumerate(calls):
             if index not in results:
                 continue  # quedó en `pending` (escritura por confirmar)

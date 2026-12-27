@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import type { FeatureCollection, MultiPolygon, Polygon } from "geojson";
-import { loadDistrictGeoJson, districtKey } from "../lib/districts";
+import { districtGroups, loadDistrictGeoJson, districtKey } from "../lib/districts";
 import { countryMeta, departmentMeta, loadDepartmentGeoJson, loadWorldGeoJson } from "../lib/geo";
 import type { Job } from "../types";
 import type { MapViewProps } from "./MapView";
@@ -39,23 +39,6 @@ function addCountLabels(map: L.Map, items: CountLabel[]) {
       }),
     }).addTo(map);
   }
-}
-
-function districtLabelItems(jobs: Job[]): CountLabel[] {
-  const groups = new Map<string, CountLabel>();
-  for (const job of jobs) {
-    const key = districtKey(job.district);
-    if (!key || job.latitude === null || job.longitude === null) continue;
-    const current = groups.get(key);
-    if (current) {
-      current.count += 1;
-      current.latitude = (current.latitude * (current.count - 1) + job.latitude) / current.count;
-      current.longitude = (current.longitude * (current.count - 1) + job.longitude) / current.count;
-    } else {
-      groups.set(key, { label: job.district as string, count: 1, latitude: job.latitude, longitude: job.longitude });
-    }
-  }
-  return [...groups.values()];
 }
 
 function colorForCount(count: number, max: number) {
@@ -231,7 +214,7 @@ export default function LeafletMapView({ jobs, mode, radarCenter, radarRadiusKm,
           if (key) layer.on("click", () => onSelectDistrict(key));
         },
       }).addTo(map);
-      if (interactive) addCountLabels(map, districtLabelItems(jobs));
+      if (interactive) addCountLabels(map, districtGroups(jobs).map(({ district, ...point }) => ({ label: district, ...point })));
     }
 
     if (mode === "jobs") {

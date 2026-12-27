@@ -103,7 +103,7 @@ savepoint rolls back job/source changes on failure while preserving run diagnost
 `{}`. Stable source identity precedes title/location fingerprints; historical conflicts require explicit
 audit rather than automatic destructive merging.
 
-- Market metrics come from `jobs`, `job_areas` and `job_skills`. User data never alters market statistics.
+- Ingestion, re-ingestion, repair and reclassification use `write_classification` to replace canonical `job_areas` and `job_skills` together in the caller's transaction. Market-specific reads use `job_market_classifications`. Personal tracking never alters market statistics.
 - Every explicit profile update creates a `profile_versions` row.
 - Hiding an offer excludes it from normal queries; the reason is optional and restoring sets it back to `visible`.
   Neither touches `jobs`. Hiding always wins over the star: hidden offers are not listed as favorites either.

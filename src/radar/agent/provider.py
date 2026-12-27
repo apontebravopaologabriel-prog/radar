@@ -114,12 +114,7 @@ def _has_images(messages: list[dict[str, Any]]) -> bool:
     return False
 
 
-def _stream_once(
-    config: LLMConfig,
-    messages: list[dict[str, Any]],
-    tools: list[dict[str, Any]],
-    client: httpx.Client,
-) -> Iterator[dict[str, Any]]:
+def _request_body(config: LLMConfig, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> dict[str, Any]:
     # En DeepSeek V4, la visión multimodal nativa vive en deepseek-flash (DeepSeek V4.1 Flash).
     model = (
         "deepseek-flash"
@@ -149,6 +144,30 @@ def _stream_once(
         body["thinking"] = {"type": "disabled" if effort == "none" else "enabled"}
         if effort != "none":
             body["reasoning_effort"] = effort
+    return body
+
+
+def _check_response(response: httpx.Response) -> None:
+    code = response.status_code
+    if code < 400:
+        return
+    if code in (401, 403):
+        raise ProviderError("El proveedor rechazó la clave de API.")
+    if code == 402:
+        raise ProviderError("Saldo insuficiente en el proveedor.")
+    if code == 429:
+        raise ProviderError("Límite de uso del proveedor alcanzado; reintenta luego.", transient=True)
+    detail = response.read().decode("utf-8", "replace")[:300]
+    raise ProviderError(f"Error {code} del proveedor: {detail}", transient=code >= 500)
+
+
+def _stream_once(
+    config: LLMConfig,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]],
+    client: httpx.Client,
+) -> Iterator[dict[str, Any]]:
+    body = _request_body(config, messages, tools)
     headers = {"Content-Type": "application/json"}
     if config.api_key:
         headers["Authorization"] = f"Bearer {config.api_key}"
@@ -157,17 +176,7 @@ def _stream_once(
         with client.stream(
             "POST", f"{config.base_url}/chat/completions", json=body, headers=headers
         ) as response:
-            if response.status_code >= 400:
-                detail = response.read().decode("utf-8", "replace")[:300]
-                if response.status_code in (401, 403):
-                    raise ProviderError("El proveedor rechazó la clave de API.")
-                if response.status_code == 402:
-                    raise ProviderError("Saldo insuficiente en el proveedor.")
-                if response.status_code == 429:
-                    raise ProviderError("Límite de uso del proveedor alcanzado; reintenta luego.", transient=True)
-                if response.status_code >= 500:
-                    raise ProviderError(f"Error {response.status_code} del proveedor: {detail}", transient=True)
-                raise ProviderError(f"Error {response.status_code} del proveedor: {detail}")
+            _check_response(response)
             for line in response.iter_lines():
                 if not line.startswith("data:"):
                     continue

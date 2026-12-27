@@ -66,16 +66,11 @@ def list_jobs(
 ) -> list[dict[str, Any]]:
     from radar.query_context import CURRENT_QUERY
 
+    # Resolve agent overrides once. SQL and post-filters never read ambient state.
     scope = CURRENT_QUERY.get()
-    place = scope.values().get("place") if scope else None
-    near = scope.values().get("near") if scope else None
-    requested_limit = limit
-    if work_days or labor_regime or contract_type or education_path or exclude_terms:
-        limit = None
-    if place or near or geo_scope:
-        limit = None
-    if scope:
-        values = scope.values()
+    values = scope.values() if scope else {}
+    place, near = values.get("place"), values.get("near")
+    if values:
         geo_scope = values.get("geo_scope", geo_scope)
         market_id = values.get("market_id", market_id)
         max_age_days = values.get("max_age_days", max_age_days)
@@ -97,37 +92,21 @@ def list_jobs(
         profile_mode = values.get("profile_mode", profile_mode)
         include_applied = values.get("include_applied", include_applied)
         include_hidden = values.get("include_hidden", include_hidden)
-    if work_days:
-        limit = None
-        from radar.work_conditions import WORK_DAYS_BUCKETS, WORK_DAYS_GROUPS
-
-        if work_days not in WORK_DAYS_BUCKETS and work_days not in WORK_DAYS_GROUPS:
-            raise ValueError("Días de trabajo inválidos")
-    if labor_regime:
-        limit = None
-        if labor_regime not in {"sin_mype", "general", "general_sin_mype", "mype", "honorarios"}:
-            raise ValueError("Régimen laboral inválido")
-    if contract_type:
-        limit = None
-        if contract_type not in {"sin_temporal", "temporal", "renovable", "indeterminado"}:
-            raise ValueError("Tipo de contrato inválido")
-    if geo_scope not in {None, "", "lima_callao", "peru", "world"}:
-        raise ValueError("Ámbito geográfico inválido")
+    _validate_job_filters(work_days, labor_regime, contract_type, geo_scope)
     excluded_companies: list[dict[str, Any]] = []
     if not market_sample:
         from radar.company_registry import list_excluded_companies
 
         excluded_companies = list_excluded_companies()
-        if excluded_companies:
-            limit = None
-    if geo_scope == "lima_callao":
-        limit = None
     if market_id and not preview_market:
         from radar.markets import backfill_market
 
         backfill_market(market_id)
+    needs_text = bool(work_days or labor_regime or contract_type or education_path or exclude_terms or place or near)
+    need_desc = include_description or needs_text
+    post_filter = needs_text or geo_scope == "lima_callao" or bool(excluded_companies)
+    sql_limit = None if post_filter else limit
     relevance = "m" if market_id else "j"
-    tier_col = "+m.relevance_tier" if market_id else "j.relevance_tier"
     area_column = "json_extract(m.areas, '$[0].name')" if market_id else "ia.name"
     market_join = (
         "JOIN job_market_classifications m ON m.job_id=j.id AND m.market_id=%s"
@@ -140,13 +119,47 @@ def list_jobs(
     if not include_inactive:
         clauses.extend(["j.is_active = 1", "COALESCE(j.application_status, 'unknown') NOT IN ('closed', 'expired')"])
     params: list[Any] = [market_id, *pub_params] if market_id else list(pub_params)
+    _profile_clauses(clauses, params, profile_mode, market_id, area_column)
+    _role_clauses(clauses, params, seniority, area, market_id, area_column, include_secondary)
+    _search_clauses(clauses, params, search, geo_scope, country, work_mode, sector, exclude_sectors)
+    _salary_clauses(clauses, params, min_salary, max_salary, strict_salary_period, include_unlisted_salary)
+    _market_clauses(clauses, params, source, skill, relevance, relevance_tier)
+    if not market_sample:
+        _inbox_clauses(clauses, include_hidden, include_applied)
+    result = _fetch_jobs(clauses, params, market_join, area_column, relevance, need_desc, sql_limit)
+    result = _filter_locations(result, geo_scope, need_desc, place, near, values.get("radius_km", 5))
+    result = _filter_conditions(result, work_days, labor_regime, contract_type, exclude_terms, education_path)
+    if excluded_companies:
+        from radar.company_registry import company_records, is_company_excluded
+
+        records = company_records()
+        result = [job for job in result if not is_company_excluded(job.get("company"), excluded=excluded_companies, records=records)]
+    if post_filter and limit is not None:
+        return result[:max(limit, 1)]
+    return result
+
+
+def _validate_job_filters(work_days, labor_regime, contract_type, geo_scope):
+    if work_days:
+        from radar.work_conditions import WORK_DAYS_BUCKETS, WORK_DAYS_GROUPS
+
+        if work_days not in WORK_DAYS_BUCKETS and work_days not in WORK_DAYS_GROUPS:
+            raise ValueError("Días de trabajo inválidos")
+    if labor_regime and labor_regime not in {"sin_mype", "general", "general_sin_mype", "mype", "honorarios"}:
+        raise ValueError("Régimen laboral inválido")
+    if contract_type and contract_type not in {"sin_temporal", "temporal", "renovable", "indeterminado"}:
+        raise ValueError("Tipo de contrato inválido")
+    if geo_scope not in {None, "", "lima_callao", "peru", "world"}:
+        raise ValueError("Ámbito geográfico inválido")
+
+
+def _profile_clauses(clauses, params, profile_mode, market_id, area_column):
     if profile_mode not in {"market", "saved"}:
         raise ValueError("Perfil de búsqueda inválido")
     if profile_mode == "saved":
         if not market_id:
             raise ValueError("El perfil necesita un mercado")
         from radar.markets import search_profile
-        from radar.normalize import normalize_text
 
         preferences = search_profile(market_id)["preferences"]
         if not preferences:
@@ -165,14 +178,20 @@ def list_jobs(
             if value.strip():
                 clauses.append("instr(j.title_normalized,%s)=0")
                 params.append(normalize_text(value))
-    if seniority:
-        if seniority == "senior":
-            clauses.append("j.seniority IN ('senior', 'senior_or_lead')")
-        elif seniority == "intern":
-            clauses.append("j.seniority IN ('intern', 'trainee')")
-        else:
-            clauses.append("j.seniority = %s")
-            params.append(seniority)
+
+
+def _seniority_clause(clauses, params, seniority):
+    if seniority == "senior":
+        clauses.append("j.seniority IN ('senior', 'senior_or_lead')")
+    elif seniority == "intern":
+        clauses.append("j.seniority IN ('intern', 'trainee')")
+    elif seniority:
+        clauses.append("j.seniority = %s")
+        params.append(seniority)
+
+
+def _role_clauses(clauses, params, seniority, area, market_id, area_column, include_secondary):
+    _seniority_clause(clauses, params, seniority)
     if area in {'@focus', '@other'}:
         from radar.careers import active_pack, load_pack
 
@@ -198,6 +217,9 @@ def list_jobs(
         else:
             clauses.append(f"{area_column} = %s")
         params.append(area)
+
+
+def _search_clauses(clauses, params, search, geo_scope, country, work_mode, sector, exclude_sectors):
     if search:
         clauses.append("(j.title LIKE %s OR c.name LIKE %s OR j.description_clean LIKE %s OR j.location LIKE %s)")
         search_value = f"%{search}%"
@@ -216,6 +238,9 @@ def list_jobs(
     if exclude_sectors:
         clauses.append(f"COALESCE(j.sector, '') NOT IN ({','.join(['%s'] * len(exclude_sectors))})")
         params.extend(exclude_sectors)
+
+
+def _salary_clauses(clauses, params, min_salary, max_salary, strict_salary_period, include_unlisted_salary):
     if min_salary is not None and min_salary < 0 or max_salary is not None and max_salary < 0:
         raise ValueError("El sueldo debe ser positivo")
     if min_salary is not None and max_salary is not None and min_salary > max_salary:
@@ -236,6 +261,11 @@ def list_jobs(
             clauses.append(f"((j.salary_min IS NULL AND j.salary_max IS NULL) OR ({combined}))")
         else:
             clauses.append(f"({combined})")
+
+
+def _market_clauses(clauses, params, source, skill, relevance, relevance_tier):
+    projected = relevance == "m"
+    tier_col = "+m.relevance_tier" if projected else "j.relevance_tier"
     if source:
         clauses.append(
             "EXISTS (SELECT 1 FROM job_sources jsource JOIN sources src ON src.id=jsource.source_id "
@@ -244,7 +274,7 @@ def list_jobs(
         params.extend([f"%{source}%", f"%{source}%"])
     if skill:
         clauses.append("EXISTS (SELECT 1 FROM json_each(m.skills) ms WHERE json_extract(ms.value, '$.name')=%s)"
-                       if market_id else "EXISTS (SELECT 1 FROM job_skills jskill JOIN skills skill ON skill.id=jskill.skill_id WHERE jskill.job_id=j.id AND skill.name=%s)")
+                       if projected else "EXISTS (SELECT 1 FROM job_skills jskill JOIN skills skill ON skill.id=jskill.skill_id WHERE jskill.job_id=j.id AND skill.name=%s)")
         params.append(skill)
     if relevance_tier == "market":
         clauses.append(f"{tier_col} IN ('core', 'adjacent')")
@@ -255,13 +285,18 @@ def list_jobs(
             raise ValueError("relevance_tier inválido")
         clauses.append(f"{tier_col} = %s")
         params.append(relevance_tier)
-    if not market_sample and not include_hidden:
+
+
+def _inbox_clauses(clauses, include_hidden, include_applied):
+    if not include_hidden:
         clauses.append("NOT EXISTS (SELECT 1 FROM job_user_status jus WHERE jus.job_id=j.id AND jus.status='hidden')")
-    if not market_sample and not include_applied:
+    if not include_applied:
         clauses.append(
             "NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id=j.id AND a.status IN ('applied','responded','interview','offer','rejected')) AND NOT EXISTS (SELECT 1 FROM processes p WHERE p.job_id=j.id)"
         )
-    need_desc = include_description or bool(work_days or labor_regime or contract_type or education_path or exclude_terms or place or near)
+
+
+def _fetch_jobs(clauses, params, market_join, area_column, relevance, need_desc, limit):
     desc_col = (
         "j.description_clean"
         if need_desc
@@ -288,7 +323,7 @@ def list_jobs(
         WHERE {" AND ".join(clauses)} ORDER BY j.published_at DESC NULLS LAST, j.detected_at DESC, j.id{limit_clause}"""
     with connection() as conn:
         rows = conn.execute(sql, params).fetchall()
-    result = [
+    return [
         dict(
             _row_to_dict(row[:-5]),
             employment_type=row[-5],
@@ -299,35 +334,44 @@ def list_jobs(
         )
         for row in rows
     ]
-    if not need_desc or geo_scope == "lima_callao":
-        from radar.geolocation import decode_location_cache, infer_job_location, point_in_lima_metro
 
-        stale: list[dict[str, Any]] = []
-        for job in result:
-            if (job.get("country") or "PE").strip().upper() != "PE":
-                continue
-            hit, point = decode_location_cache(
-                job.get("location_cache"), job.get("location"), job.get("title"), job.get("content_hash")
+
+def _attach_locations(result, need_desc):
+    from radar.geolocation import decode_location_cache, infer_job_location
+
+    stale: list[dict[str, Any]] = []
+    for job in result:
+        if (job.get("country") or "PE").strip().upper() != "PE":
+            continue
+        hit, point = decode_location_cache(
+            job.get("location_cache"), job.get("location"), job.get("title"), job.get("content_hash")
+        )
+        if hit:
+            job["_location_point"] = point
+        elif not need_desc and job.get("location_cache") is not None:
+            stale.append(job)
+        else:
+            job["_location_point"] = infer_job_location(job.get("location"), job.get("title"), job.get("description"))
+    if stale:
+        with connection() as conn:
+            desc_map = dict(
+                conn.execute(
+                    "SELECT id, description_clean FROM jobs WHERE id IN (SELECT value FROM json_each(%s))",
+                    (json.dumps([job["id"] for job in stale]),),
+                ).fetchall()
             )
-            if hit:
-                job["_location_point"] = point
-            elif not need_desc and job.get("location_cache") is not None:
-                stale.append(job)
-            else:
-                job["_location_point"] = infer_job_location(job.get("location"), job.get("title"), job.get("description"))
-        if stale:
-            with connection() as conn:
-                desc_map = dict(
-                    conn.execute(
-                        "SELECT id, description_clean FROM jobs WHERE id IN (SELECT value FROM json_each(%s))",
-                        (json.dumps([job["id"] for job in stale]),),
-                    ).fetchall()
-                )
-            for job in stale:
-                job["_location_point"] = infer_job_location(
-                    job.get("location"), job.get("title"), desc_map.get(job["id"])
-                )
+        for job in stale:
+            job["_location_point"] = infer_job_location(
+                job.get("location"), job.get("title"), desc_map.get(job["id"])
+            )
+
+
+def _filter_locations(result, geo_scope, need_desc, place, near, radius_km):
+    if not need_desc or geo_scope == "lima_callao":
+        _attach_locations(result, need_desc)
     if geo_scope == "lima_callao":
+        from radar.geolocation import point_in_lima_metro
+
         result = [j for j in result if point_in_lima_metro(j.get("_location_point"))]
     if place or near:
         from radar.geolocation import infer_job_location, infer_location
@@ -340,13 +384,43 @@ def list_jobs(
             if near:
                 from radar.cv.store import distance_km
 
-                radius = float(scope.values().get("radius_km", 5))
+                radius = float(radius_km)
                 if target.precision == 'district' and radius <= 25 and point and point.precision != 'district':
                     return False
                 return point and distance_km(target, point) <= radius
             return point and (point.label == target.label or
                              (target.label == "Lima" and point.precision == "district"))
         result = [job for job in result if matches(job)]
+    return result
+
+
+def _filter_regime(result, labor_regime):
+    from radar.company_registry import company_key, company_records
+    from radar.work_conditions import advertises_mype, work_conditions
+
+    registry = company_records() if labor_regime in {"sin_mype", "general_sin_mype"} else {}
+
+    def matches_regime(job):
+        description = job.get("description") or ""
+        label = work_conditions(description)["labor_regime"][0]
+        if labor_regime in {"sin_mype", "general_sin_mype"}:
+            record = registry.get(company_key(job.get("company")))
+            mype = (label == "MYPE/REMYPE explícito" or bool(record and record["remype"])
+                    or advertises_mype(description, conflicting_regimes=label == "Por confirmar"))
+            return not mype and (labor_regime == "sin_mype" or label == "Régimen General explícito")
+        if labor_regime == "general":
+            return label == "Régimen General explícito"
+        if labor_regime == "mype":
+            return label == "MYPE/REMYPE explícito"
+        return label == "Honorarios explícitos"
+
+    result = [job for job in result if matches_regime(job)]
+    if labor_regime == "general_sin_mype":
+        result.sort(key=lambda job: not registry.get(company_key(job.get("company")), {}).get("large"))
+    return result
+
+
+def _filter_conditions(result, work_days, labor_regime, contract_type, exclude_terms, education_path):
     if work_days:
         from radar.work_conditions import work_conditions, work_days_bucket
 
@@ -356,28 +430,7 @@ def list_jobs(
 
         result = [job for job in result if matches_work_days(job)]
     if labor_regime:
-        from radar.company_registry import company_key, company_records
-        from radar.work_conditions import advertises_mype, work_conditions
-
-        registry = company_records() if labor_regime in {"sin_mype", "general_sin_mype"} else {}
-
-        def matches_regime(job):
-            description = job.get("description") or ""
-            label = work_conditions(description)["labor_regime"][0]
-            if labor_regime in {"sin_mype", "general_sin_mype"}:
-                record = registry.get(company_key(job.get("company")))
-                mype = (label == "MYPE/REMYPE explícito" or bool(record and record["remype"])
-                        or advertises_mype(description, conflicting_regimes=label == "Por confirmar"))
-                return not mype and (labor_regime == "sin_mype" or label == "Régimen General explícito")
-            if labor_regime == "general":
-                return label == "Régimen General explícito"
-            if labor_regime == "mype":
-                return label == "MYPE/REMYPE explícito"
-            return label == "Honorarios explícitos"
-
-        result = [job for job in result if matches_regime(job)]
-        if labor_regime == "general_sin_mype":
-            result.sort(key=lambda job: not registry.get(company_key(job.get("company")), {}).get("large"))
+        result = _filter_regime(result, labor_regime)
     if contract_type:
         from radar.evaluation import temporary
         from radar.work_conditions import work_conditions
@@ -395,8 +448,6 @@ def list_jobs(
 
         result = [job for job in result if matches_contract(job)]
     if exclude_terms:
-        from radar.normalize import normalize_text
-
         norm_terms = [normalize_text(term) for term in exclude_terms if term and term.strip()]
         if norm_terms:
             result = [
@@ -412,13 +463,6 @@ def list_jobs(
 
         allowed = {"technical", "in_progress"} if education_path == "either" else {education_path}
         result = [job for job in result if education_paths(job.get("description") or "") & allowed]
-    if excluded_companies:
-        from radar.company_registry import company_records, is_company_excluded
-
-        records = company_records()
-        result = [job for job in result if not is_company_excluded(job.get("company"), excluded=excluded_companies, records=records)]
-    if requested_limit is not None and (geo_scope or place or near or work_days or labor_regime or contract_type or education_path or exclude_terms or excluded_companies):
-        result = result[:max(requested_limit, 1)]
     return result
 
 
@@ -617,14 +661,7 @@ def skill_overview(
     if area:
         clauses.append("EXISTS (SELECT 1 FROM job_areas ja2 JOIN industrial_areas ia2 ON ia2.id=ja2.area_id WHERE ja2.job_id=j.id AND ja2.is_primary=1 AND ia2.name=%s)")
         params.append(area)
-    if seniority:
-        if seniority == "senior":
-            clauses.append("j.seniority IN ('senior', 'senior_or_lead')")
-        elif seniority == "intern":
-            clauses.append("j.seniority IN ('intern', 'trainee')")
-        else:
-            clauses.append("j.seniority=%s")
-            params.append(seniority)
+    _seniority_clause(clauses, params, seniority)
     if work_mode:
         clauses.append("j.work_mode=%s")
         params.append(work_mode)
@@ -904,6 +941,29 @@ APPLICATION_ARCHIVED_AT = """COALESCE(a.personal_archived_at, CASE WHEN a.status
                 ), a.updated_at) END)"""
 
 
+def _title_company_filter(query: str | None) -> tuple[list[str], list[str]]:
+    tokens = normalize_text(query).split()
+    clause = "(instr(j.title_normalized, %s) > 0 OR instr(c.normalized_name, %s) > 0)"
+    return [clause] * len(tokens), [token for token in tokens for _ in range(2)]
+
+
+def tracking_candidates(query: str) -> list[dict[str, Any]]:
+    """Find historical offers by literal title/company tokens, independent of the current map."""
+    conditions, params = _title_company_filter(query)
+    if not conditions:
+        return []
+    with connection() as conn:
+        rows = conn.execute(
+            f"""SELECT j.id, j.title, c.name, COALESCE(s.status, 'visible')
+                FROM jobs j LEFT JOIN companies c ON c.id=j.company_id
+                LEFT JOIN job_user_status s ON s.job_id=j.id
+                WHERE j.duplicate_status='canonical' AND {' AND '.join(conditions)}
+                ORDER BY j.published_at DESC, j.id LIMIT 8""",
+            params,
+        ).fetchall()
+    return [{"job_id": row[0], "title": row[1], "company": row[2], "status": row[3]} for row in rows]
+
+
 def applications(
     limit: int = 50,
     *,
@@ -942,10 +1002,9 @@ def applications(
             conditions.append("a.personal_archived_at IS NULL")
     elif not include_archived:
         conditions.append("a.personal_archived_at IS NULL AND a.status NOT IN ('rejected', 'ignored')")
-    for token in normalize_text(query).split():
-        like = f"%{token}%"
-        conditions.append("(j.title_normalized LIKE %s OR COALESCE(c.normalized_name, '') LIKE %s)")
-        params.extend((like, like))
+    search_conditions, search_params = _title_company_filter(query)
+    conditions.extend(search_conditions)
+    params.extend(search_params)
     scope = f"WHERE {' AND '.join(conditions)}" if conditions else ""
     if tracking_since is None:
         params.append(min(max(limit, 1), 200))

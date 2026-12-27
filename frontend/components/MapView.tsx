@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import type { Feature, FeatureCollection, MultiPolygon, Point, Polygon } from "geojson";
-import { loadDistrictGeoJson, districtKey } from "../lib/districts";
+import { districtGroups, loadDistrictGeoJson, districtKey } from "../lib/districts";
 import { countryMeta, departmentMeta, loadDepartmentGeoJson, loadWorldGeoJson } from "../lib/geo";
 import type { Job, MapMode } from "../types";
 import LeafletMapView from "./LeafletMapView";
@@ -136,25 +136,12 @@ type DepartmentCount = { department: string; departmentKey: string; job_count: n
 type CountryCount = { country: string; countryCode: string; job_count: number };
 
 function districtCountFeatures(jobs: Job[]): FeatureCollection<Point, DistrictCount> {
-  const groups = new Map<string, { district: string; count: number; latitude: number; longitude: number }>();
-  for (const job of jobs) {
-    const key = districtKey(job.district);
-    if (!key || job.latitude === null || job.longitude === null) continue;
-    const current = groups.get(key);
-    if (current) {
-      current.count += 1;
-      current.latitude = (current.latitude * (current.count - 1) + job.latitude) / current.count;
-      current.longitude = (current.longitude * (current.count - 1) + job.longitude) / current.count;
-    } else {
-      groups.set(key, { district: job.district as string, count: 1, latitude: job.latitude, longitude: job.longitude });
-    }
-  }
   return {
     type: "FeatureCollection",
-    features: [...groups.entries()].map(([key, group]) => ({
+    features: districtGroups(jobs).map((group) => ({
       type: "Feature",
       geometry: { type: "Point", coordinates: [group.longitude, group.latitude] },
-      properties: { district: group.district, districtKey: key, job_count: group.count },
+      properties: { district: group.district, districtKey: group.key, job_count: group.count },
     })),
   };
 }

@@ -85,17 +85,8 @@ class Evaluator:
         self.registry = company_records()
         self.origin = infer_location(self.cv.get('home_district') or next(iter(account.get('locations') or []), None))
 
-    def evaluate(self, job: dict) -> dict:
-        prefs = self.priority
+    def _check_profile(self, job, issues, verify):
         title = job.get('title') or ''
-        text = job.get('description') or ''
-        conditions = work_conditions(text or job.get('schedule_text') or '')
-        regime = conditions['labor_regime'][0]
-        days, schedule = conditions['work_days']
-        contract = conditions['contract_type'][0]
-        issues: list[str] = []
-        verify: list[str] = []
-        flags: list[str] = []
         for key, field, label in [('work_modes', 'work_mode', 'Modalidad'), ('seniority', 'seniority', 'Nivel'),
                                   ('areas', 'primary_area', 'Área')]:
             value = job.get(field)
@@ -112,17 +103,29 @@ class Evaluator:
         if any(normalize_text(x) in normalize_text(title) for x in self.filters.get('excluded_titles', [])):
             issues.append('Título excluido en tu perfil')
 
+    def _distance(self, job, issues, verify):
+        if job.get('work_mode') == 'remote':
+            return None
         km = None
-        if job.get('work_mode') != 'remote':
-            point = infer_job_location(job.get('location'), title, text)
-            if self.origin and self.origin.precision == 'district' and point and point.precision == 'district':
+        if self.origin and self.origin.precision == 'district':
+            point = infer_job_location(job.get('location'), job.get('title') or '', job.get('description') or '')
+            if point and point.precision == 'district':
                 km = store.distance_km(self.origin, point)
-            if prefs.max_km is not None:
-                if km is None:
-                    verify.append('Distancia sin confirmar')
-                elif km > prefs.max_km:
-                    issues.append(f'Fuera de tu radio de {prefs.max_km:g} km')
+        limit = self.priority.max_km
+        if limit is not None:
+            if km is None:
+                verify.append('Distancia sin confirmar')
+            elif km > limit:
+                issues.append(f'Fuera de tu radio de {limit:g} km')
+        return km
 
+    def _check_conditions(self, job, conditions, issues, verify):
+        prefs = self.priority
+        title = job.get('title') or ''
+        text = job.get('description') or ''
+        regime = conditions['labor_regime'][0]
+        contract = conditions['contract_type'][0]
+        days, schedule = conditions['work_days']
         if prefs.regime != 'any':
             registered = self.registry.get(company_key(job.get('company')), {}).get('remype')
             if registered or regime == 'MYPE/REMYPE explícito' or advertises_mype(text, regime == 'Por confirmar'):
@@ -151,6 +154,8 @@ class Evaluator:
             elif hours is None:
                 verify.append('Horario solicitado no acreditado')
 
+    def _salary(self, job, regime, issues, verify, flags):
+        prefs = self.priority
         salary = monthly_pen(job)
         percent = {'MYPE/REMYPE explícito': prefs.mype_percent, 'Honorarios explícitos': prefs.fees_percent}.get(regime, 100)
         adjusted = round(salary * percent / 100, 2) if salary is not None else None
@@ -166,6 +171,18 @@ class Evaluator:
                     verify.append('La banda cruza tu mínimo; confirmar sueldo')
                 else:
                     issues.append(f'Bajo tu mínimo de S/ {prefs.min_salary:,.0f}')
+        return adjusted, percent
+
+    def evaluate(self, job: dict) -> dict:
+        conditions = work_conditions(job.get('description') or job.get('schedule_text') or '')
+        regime = conditions['labor_regime'][0]
+        issues: list[str] = []
+        verify: list[str] = []
+        flags: list[str] = []
+        self._check_profile(job, issues, verify)
+        km = self._distance(job, issues, verify)
+        self._check_conditions(job, conditions, issues, verify)
+        adjusted, percent = self._salary(job, regime, issues, verify, flags)
         score = job.get('score')
         if issues or (score is not None and score < 55):
             tier = 'C'
@@ -173,7 +190,7 @@ class Evaluator:
             tier = 'B'
         else:
             tier = 'A'
-        return {'labor_regime': regime, 'work_days': days, 'contract_type': contract,
+        return {'labor_regime': regime, 'work_days': conditions['work_days'][0], 'contract_type': conditions['contract_type'][0],
                 'distance_km': round(km, 1) if km is not None else None, 'effective_salary': adjusted,
                 'priority_tier': tier, 'priority_flags': issues + verify + flags,
                 'preference_status': 'conflict' if issues else 'verify' if verify else 'compatible',

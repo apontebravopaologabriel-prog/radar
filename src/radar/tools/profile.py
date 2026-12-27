@@ -347,16 +347,12 @@ def _resolve_track_targets(
             for r in app_matches[:8]
         ]
         return [], compact
-    from radar.db.queries import list_jobs
+    from radar.db.queries import tracking_candidates
 
-    job_matches = list_jobs(search=needle, limit=10, include_closed=True, include_hidden=True, max_age_days=None)
-    if len(job_matches) == 1:
-        return [str(job_matches[0]["id"])], []
-    compact = [
-        {"job_id": str(r["id"]), "title": r["title"], "company": r.get("company"), "status": r.get("user_status")}
-        for r in job_matches[:8]
-    ]
-    return [], compact
+    candidates = tracking_candidates(needle)
+    if len(candidates) == 1:
+        return [candidates[0]["job_id"]], []
+    return [], candidates
 
 
 def _apply_track_one(job_id: str, status: str, notes: str | None) -> dict[str, Any]:

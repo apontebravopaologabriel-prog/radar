@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import html
 import json
 import re
 import urllib.error
@@ -10,7 +9,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from radar.domain.models import RawJob
-from radar.sources.base import SearchBatch, fetch_details, http_status
+from radar.sources.base import SearchBatch, calendar_date, fetch_details, http_status
+from radar.sources.base import strip_html as _strip_html
 
 BASE_URL = "https://mtpe-candidatos.empleosperu.gob.pe"
 REQUEST_TIMEOUT = 20.0
@@ -68,16 +68,6 @@ def _resolve_ubigeo(loc: dict[str, Any]) -> str | None:
         return _LIMA_PROVINCES_UBIGEO[province]
     dept = str(loc.get("DEPARTMENT") or "").strip()
     return _UBIGEO_DEPARTMENTS.get(dept)
-
-
-def _strip_html(raw: str | None) -> str:
-    if not raw:
-        return ""
-    text = re.sub(r"<br\s*/?>|</p>|</li>", "\n", str(raw), flags=re.IGNORECASE)
-    text = re.sub(r"<[^>]+>", " ", text)
-    text = html.unescape(text)
-    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in text.splitlines()]
-    return "\n".join(line for line in lines if line)
 
 
 class EmpleosPeruSource:
@@ -356,12 +346,4 @@ class EmpleosPeruSource:
             return now
         if text == "ayer":
             return now - timedelta(days=1)
-        for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y"):
-            try:
-                return datetime.strptime(text[:10], fmt).replace(tzinfo=UTC)
-            except ValueError:
-                continue
-        try:
-            return datetime.fromisoformat(text.replace("z", "+00:00"))
-        except ValueError:
-            return None
+        return calendar_date(text)

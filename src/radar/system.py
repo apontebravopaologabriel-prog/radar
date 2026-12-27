@@ -119,6 +119,15 @@ def set_schedule(days: int, on_boot: bool | None = None) -> dict[str, Any]:
     return {"changed": f"cada {days} día(s)", **schedule_status()}
 
 
+def sources_freshness(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """SELECT s.name, max(js.last_seen_at), sum(j.published_at >= datetime('now', '-7 days'))
+        FROM job_sources js JOIN sources s ON s.id = js.source_id
+        JOIN jobs j ON j.id = js.job_id GROUP BY s.name ORDER BY 3 DESC"""
+    )
+    return [{"source": name, "last_seen": str(seen), "published_7d": int(count or 0)} for name, seen, count in rows]
+
+
 def system_status() -> dict[str, Any]:
     """Foto del sistema: BD, ofertas, captura, temporizador, clasificación y agente (sin claves)."""
     from radar import maintenance
@@ -133,20 +142,14 @@ def system_status() -> dict[str, Any]:
         tiers = dict(conn.execute("SELECT relevance_tier, count(*) FROM jobs WHERE is_active=1 GROUP BY 1").fetchall())
         newest = conn.execute("SELECT max(published_at) FROM jobs").fetchone()[0]
         last_run = conn.execute("SELECT max(finished_at) FROM ingestion_runs WHERE status='success'").fetchone()[0]
-        freshness_rows = conn.execute(
-            """SELECT s.name, max(js.last_seen_at),
-            sum(j.published_at >= datetime('now', '-7 days'))
-            FROM job_sources js JOIN sources s ON s.id = js.source_id
-            JOIN jobs j ON j.id = js.job_id GROUP BY s.name ORDER BY 3 DESC"""
-        ).fetchall()
+        freshness = sources_freshness(conn)
     backups = sorted((path.parent / "backups").glob("radar-*.db"))
     config = load_config()
     return {
         "database": {"path": str(path), "size_mb": round(path.stat().st_size / 1e6, 1) if path.exists() else 0,
                      "integrity": integrity, "backups": [b.name for b in backups][-3:]},
         "jobs_active_by_tier": tiers, "newest_published": str(newest) if newest else None,
-        "sources_freshness": [{"source": name, "last_seen": str(last_seen),
-                               "published_7d": int(count or 0)} for name, last_seen, count in freshness_rows],
+        "sources_freshness": freshness,
         "last_successful_ingestion": str(last_run) if last_run else None,
         "refresh": refresh_status(), "schedule": schedule_status(),
         "classification_rules_stale": maintenance.rules_stale(), "career": active_pack().name,

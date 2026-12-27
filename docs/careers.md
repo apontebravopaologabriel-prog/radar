@@ -126,7 +126,7 @@ follow-up work; these corrections are covered by diagnostic regression cases, no
 - A user pack can only be created from the form/tool with simplified fields; the full format above needs a JSON file in
   `<database folder>/careers/`.
 
-## Independent Industrial and Systems market exploration
+## Independent market projections
 
 Canonical offers now receive independent deterministic projections in `job_market_classifications` for
 all installed packs during ingestion, including replacement of detected skills on re-ingestion. Existing
@@ -140,21 +140,12 @@ read may take longer while backfilling existing offers.
 `GET /api/markets` describes installed markets. `GET/PUT /api/markets/{market_id}/profile` stores independent
 search preferences (arrays: areas, roles, locations, work_modes, seniority, excluded_titles). PUT replaces
 the preferences object and increments its version. Select them with `profile_mode=saved` on job and skill-overview queries. They filter the market rather than changing the legacy match score.
-Manual `POST /api/refresh` accepts `market_ids` for either or both built-in markets; its query list is frozen
-when requested. Existing clients retain their previous behavior when market IDs are omitted.
+Manual `POST /api/refresh` accepts `market_ids` and freezes the query list when requested. Omitting IDs preserves the default behavior.
 
 Existing databases receive an SQLite backup in `backups/pre-dual-market-*.db` before the additive schema
 change. No offer, application, favorite or real profile is removed by this migration.
 
-On desktop, Filters shows a single Market selector, saved automatically in browser storage. Extra
-criteria are collapsed under Filter offers. Switching markets resets optional filters and uses the market's
-core and related offers from the last 7 calendar dates in Lima; old per-market filter storage is ignored to avoid restoring restrictive
-or hidden saved-search modes. Aborted listing requests cannot replace newly selected results. Loading
-and API errors are distinguished from a valid empty result. Favorites/applications/archive stay shared.
-
-Capture controls live in Settings -> Search -> Market, with Industrial, Systems, or both. Search profiles
-remain editable in Settings and available through the explicit `profile_mode=saved` API; the minimal map
-selector uses unrestricted market exploration rather than implicitly applying a personal saved profile.
+Changing the desktop market resets optional filters without applying a saved profile implicitly. The selected market persists in browser storage. Favorites, applications and archives remain shared across markets.
 
 Existing-offer backfill serializes rebuilds per database, computes classifications with no open DB
 transaction, and commits batches of at most 50 projections under an immediate write transaction. A
@@ -163,8 +154,4 @@ observed when listings/competencies and market capture ran concurrently. Warm ma
 waiting for an unrelated rebuild. First schema initialization is serialized per database and commits its
 catalog before publishing readiness to other request threads.
 
-Market read tools now inherit the UI query context or accept explicit `market_id`; their responses report
-resolved scope. Parallel calls are isolated. See [agent scope](agent.md#market-scoped-reads).
-Free-form Analysis SQL, legacy match scores and scheduled capture retain their reference behavior.
-Cross-market scores are not invented: reference scores and legacy snapshots are labelled accordingly.
-Versioned history, source-level availability verification and full market-aware scoring remain planned.
+See [agent scope](agent.md#market-scoped-reads) for parallel tool calls, scores and legacy snapshots, and [query boundaries](architecture.md#query-boundaries) for global SQL and market samples.

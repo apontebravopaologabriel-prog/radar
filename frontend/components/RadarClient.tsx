@@ -2,17 +2,19 @@
 
 import dynamic from "next/dynamic";
 import { FormEvent, PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { confirmInboxProposal, fetchFavoriteJobs, fetchHiddenJobs, fetchJob, fetchJobs, markJobApplied, reviewInboxProposal, updateJobFavorite, updateJobStatus } from "../lib/api";
+import { confirmInboxProposal, fetchJob, reviewInboxProposal } from "../lib/api";
+import { useMapSelection } from "./radar/useMapSelection";
+import { useJobActions } from "./radar/useJobActions";
+import { useJobListings } from "./radar/useJobListings";
 import type { AnalysisScope } from "../lib/analysis-api";
 import { analysisScope, filtersFromScope } from "../lib/analysis-scope";
-import { districtKey } from "../lib/districts";
+import { districtGroups, districtKey } from "../lib/districts";
 import { countryDisplayLabel, countryMeta, departmentMeta } from "../lib/geo";
 import { districtDistances } from "../lib/radar-distance";
 import { useSelectedOffer } from "./radar/useSelectedOffer";
 import { fetchMarkets, type Market } from "../lib/markets-api";
 import type { AgentContext } from "../lib/desktop-api";
 import {
-  APPLIED_STATES,
   distanceKm,
   INITIAL_FILTERS,
   RADAR_RADII,
@@ -45,10 +47,6 @@ const SCOPE_LABELS: Record<string, string> = {
   target: "Puestos priorizados", core: "Núcleo del mercado", adjacent: "Áreas relacionadas", out_of_focus: "Fuera de foco",
 };
 
-async function fetchInterestJobs(marketId?: string) {
-  return (await fetchFavoriteJobs(false, marketId)).filter((job) => !APPLIED_STATES.includes(job.user_application || ""));
-}
-
 function sortByScoreDesc(items: Job[]) {
   return [...items].sort((a, b) => Number(a.score == null) - Number(b.score == null) || (b.score ?? 0) - (a.score ?? 0));
 }
@@ -66,7 +64,6 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
   const [markets, setMarkets] = useState<Market[]>([]);
   const [cachedFocus, setCachedFocus] = useState<Record<string, boolean>>({});
   const [marketReady, setMarketReady] = useState(false);
-  const [hasOffers, setHasOffers] = useState<boolean | null>(null);
   const [refreshOpen, setRefreshOpen] = useState(false);
   const marketId = filters.market_id || "industrial_engineering";
   const currentMarket = markets.find((market) => market.id === marketId);
@@ -80,6 +77,28 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
   const [analysisOptions, setAnalysisOptions] = useState<Pick<AnalysisScope, "department" | "sector" | "role" | "include_inactive"> & { nationwide?: boolean }>({});
   const [analysisFacets, setAnalysisFacets] = useState<{ departments: string[]; sectors: string[]; roles: string[] }>({ departments: [], sectors: [], roles: [] });
   const refreshMarketResults = useCallback(() => setMarketRevision((current) => current + 1), []);
+  const [draftSearch, setDraftSearch] = useState("");
+  const [traySearch, setTraySearch] = useState("");
+  const [selectedSkill, setSelectedSkill] = useState<string | null>(null);
+  const [mode, setMode] = useState<MapMode>("heatmap");
+  const activeView: RadarView = mode === "jobs" || mode === "heatmap" || mode === "departments" || mode === "world" || mode === "radar" ? "map" : mode;
+  const {
+    selectedId, setSelectedId, selectedDistrictKey, setSelectedDistrictKey,
+    selectedDepartmentKey, setSelectedDepartmentKey, selectedCountryCode, setSelectedCountryCode,
+    selectJob, selectDistrict, selectDepartment, selectCountry, clearGeography,
+  } = useMapSelection(mode);
+  const listings = useJobListings({
+    activeView, filters, hasFocus, marketId, marketReady, marketRevision, mode, selectedSkill,
+    refreshMarketResults, setSelectedId,
+  });
+  const {
+    jobs, setJobs, hiddenJobs, favoriteJobs, chatJobs, setChatJobs, trayView, setTrayView,
+    showHidden, showFavorites, switchView, clearListings, portalJobs, hasOffers, setHasOffers,
+    salaryRangeInvalid, loading, error, statusError, setStatusError,
+  } = listings;
+  const { toast, setToast, notify, statusBusy, favoriteBusy, toggleFavorite, hideJob, restoreJob, markApplied } =
+    useJobActions(listings, setSelectedId, refreshMarketResults);
+
   useEffect(() => {
     const controller = new AbortController();
     let previous: { filters?: Filters; skill?: string } | null = null;
@@ -115,7 +134,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
       setMarketReady(true);
     }).catch((reason) => { if (reason.name !== "AbortError") { setStatusError("No se pudo cargar la lista de mercados."); setMarketReady(true); } });
     return () => controller.abort();
-  }, []);
+  }, [setHasOffers, setStatusError]);
   useEffect(() => {
     if (!marketReady) return;
     try {
@@ -126,45 +145,22 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     const next = { ...INITIAL_FILTERS, market_id: id };
     try { localStorage.setItem("radar.market", id); } catch { /* Storage is optional. */ }
     setFilters(next); setDraftSearch(next.search); setSelectedSkill(null); setSelectedId(null);
-    setJobs([]); setChatJobs([]); setHiddenJobs([]); setFavoriteJobs([]); setSelectedDistrictKey(null); setSelectedDepartmentKey(null); setSelectedCountryCode(null);
-    setTrayView("active");
+    clearListings();
+    clearGeography();
   };
-  const [draftSearch, setDraftSearch] = useState("");
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [hiddenJobs, setHiddenJobs] = useState<Job[]>([]);
-  const [favoriteJobs, setFavoriteJobs] = useState<Job[]>([]);
-  const [traySearch, setTraySearch] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [selectedSkill, setSelectedSkill] = useState<string | null>(null);
-  const [mode, setMode] = useState<MapMode>("heatmap");
-  const [selectedDistrictKey, setSelectedDistrictKey] = useState<string | null>(null);
-  const [selectedDepartmentKey, setSelectedDepartmentKey] = useState<string | null>(null);
-  const [selectedCountryCode, setSelectedCountryCode] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [radarCenter, setRadarCenter] = useState({ longitude: -77.043, latitude: -12.046 });
   const [radarRadiusKm, setRadarRadiusKm] = useState<number>(5);
   const [radarDistrictKey, setRadarDistrictKey] = useState<string | null>(null);
   const [radarCenterOpen, setRadarCenterOpen] = useState(false);
-  const [trayView, setTrayView] = useState<"active" | "favorites" | "hidden">("active");
-  const showHidden = trayView === "hidden";
-  const showFavorites = trayView === "favorites";
-  const [chatJobs, setChatJobs] = useState<Job[]>([]); // ofertas abiertas desde el chat que no estaban en ningún listado
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const activeView: RadarView = mode === "jobs" || mode === "heatmap" || mode === "departments" || mode === "world" || mode === "radar" ? "map" : mode;
   const [applicationsContext, setApplicationsContext] = useState<{ count: number; status: string } | null>(null);
   const onApplicationsContext = useCallback((count: number, status: string) => setApplicationsContext((current) => (current && current.count === count && current.status === status ? current : { count, status })), []);
   const [analysisContext, setAnalysisContext] = useState<AgentContext["analysis"]>({ ready: false, updatedAt: new Date(0).toISOString(), windows: [], recentQueries: [] });
   const lastMapMode = useRef<"heatmap" | "departments" | "world" | "radar">("heatmap");
-  const [statusBusy, setStatusBusy] = useState(false);
-  const [removedIds, setRemovedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [favoriteBusy, setFavoriteBusy] = useState(false);
-  const [statusError, setStatusError] = useState<string | null>(null);
   const [offerPanelHeight, setOfferPanelHeight] = useState<number | null>(null);
   const offerPanelRef = useRef<HTMLDivElement | null>(null);
   const offerResizeRef = useRef<{ startY: number; startHeight: number; lastY: number; frame: number | null } | null>(null);
   const [radarLabel, setRadarLabel] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ id: number; message: string; undo?: () => void } | null>(null);
   const refresh = useMarketRefresh(result => {
     if (result.created) setHasOffers(true);
     setToast({ id: Date.now(), message: refreshMessage(result) });
@@ -173,7 +169,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
   const firstResults = Boolean(refresh.state?.running && refresh.state.created > 0);
   useEffect(() => {
     if (firstResults) { setHasOffers(true); refreshMarketResults(); }
-  }, [firstResults, refreshMarketResults]);
+  }, [firstResults, refreshMarketResults, setHasOffers]);
   useEffect(() => {
     const url = new URL(window.location.href);
     const id = url.searchParams.get("inbox_proposal");
@@ -197,57 +193,13 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
       setToast({ id: Date.now(), message: reason instanceof Error ? reason.message : "No se pudo revisar la propuesta." });
     });
     return () => controller.abort();
-  }, []);
+  }, [setToast]);
 
   const baseJob = useMemo(() => [...jobs, ...hiddenJobs, ...favoriteJobs, ...chatJobs].find((job) => job.id === selectedId) || null, [chatJobs, favoriteJobs, hiddenJobs, jobs, selectedId]);
   const selectedJob = useSelectedOffer(baseJob, marketId, marketRevision);
 
-  const salaryRangeInvalid = filters.min_salary !== "" && filters.max_salary !== "" && Number(filters.min_salary) > Number(filters.max_salary);
-  const mapGeoScope = mode === "world" ? "world" : mode === "departments" ? "peru" : filters.geo_scope || "lima_callao";
-  useEffect(() => {
-    if (!marketReady || activeView !== "map") return;
-    if (salaryRangeInvalid) { setError("El sueldo mínimo no puede superar el máximo."); setLoading(false); return; }
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    const queryFilters: Filters = {
-      ...filters, area: filters.area || (hasFocus ? "@focus" : ""), relevance_tier: "market",
-      geo_scope: mapGeoScope, work_mode: mode === "world" ? filters.work_mode || "remote" : filters.work_mode,
-    };
-    fetchJobs(selectedSkill ? { ...queryFilters, skill: selectedSkill } : queryFilters, controller.signal, setJobs)
-      .then((result) => {
-        if (controller.signal.aborted) return;
-        setJobs(result);
-        if (result.length) setHasOffers(true);
-      })
-      .catch((reason: Error) => {
-        if (reason.name !== "AbortError") setError("No se pudieron cargar las ofertas. Recarga Radar; si hay una captura activa, espera a que termine.");
-      })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [activeView, filters, hasFocus, mapGeoScope, mode, selectedSkill, marketReady, salaryRangeInvalid, marketRevision]);
-
-  const activeBaseJobs = useMemo(
-    () => jobs.filter((job) => !APPLIED_STATES.includes(job.user_application || "") && job.user_status !== "hidden" && !removedIds.has(job.id)),
-    [jobs, removedIds],
-  );
-  const portalJobs = activeBaseJobs;
-  const districtStats = useMemo<DistrictSummary[]>(() => {
-    const groups = new Map<string, DistrictSummary>();
-    for (const job of portalJobs) {
-      const key = districtKey(job.district);
-      if (!key || job.latitude === null || job.longitude === null) continue;
-      const current = groups.get(key);
-      if (current) {
-        current.count += 1;
-        current.latitude = (current.latitude * (current.count - 1) + job.latitude) / current.count;
-        current.longitude = (current.longitude * (current.count - 1) + job.longitude) / current.count;
-      } else {
-        groups.set(key, { key, district: job.district as string, count: 1, latitude: job.latitude, longitude: job.longitude });
-      }
-    }
-    return [...groups.values()].sort((a, b) => b.count - a.count || a.district.localeCompare(b.district));
-  }, [portalJobs]);
+  const districtStats = useMemo<DistrictSummary[]>(() =>
+    districtGroups(portalJobs).sort((a, b) => b.count - a.count || a.district.localeCompare(b.district)), [portalJobs]);
   const departmentStats = useMemo<DepartmentSummary[]>(() => {
     const groups = new Map<string, DepartmentSummary>();
     for (const job of portalJobs) {
@@ -346,12 +298,6 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
   } = useProgressiveList(listedJobs, selectedId);
 
   useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast((current) => current?.id === toast.id ? null : current), 6000);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
-
-  useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.defaultPrevented) return;
       if (event.key === "Escape" && filtersOpen && !(event.target as HTMLElement | null)?.closest('[role="dialog"]')) {
@@ -397,144 +343,6 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     setFilters((current) => ({ ...current, [key]: value, ...(key === "area" && (!value || value === "@all" || value === "@other") ? { include_secondary: "" } : {}) }));
   }
 
-  const selectJob = useCallback((job: Job) => {
-    setSelectedId(job.id);
-    if (mode === "heatmap") setSelectedDistrictKey(districtKey(job.district));
-    else if (mode === "departments" && job.department_key) setSelectedDepartmentKey(job.department_key);
-    else if (mode === "world" && job.country_code) setSelectedCountryCode(job.country_code.toUpperCase());
-  }, [mode]);
-
-  function selectDistrict(key: string) {
-    setSelectedDistrictKey((current) => current === key ? null : key);
-    setSelectedId(null);
-  }
-
-  function selectDepartment(key: string) {
-    setSelectedDepartmentKey((current) => current === key ? null : key);
-    setSelectedId(null);
-  }
-
-  function selectCountry(code: string) {
-    const upper = code.toUpperCase();
-    setSelectedCountryCode((current) => current === upper ? null : upper);
-    setSelectedId(null);
-  }
-
-  async function switchView(view: typeof trayView) {
-    setStatusError(null);
-    try {
-      if (view === "hidden") setHiddenJobs(await fetchHiddenJobs(undefined, marketId));
-      // Siempre se relee: una oferta oculta o postulada no debe seguir apareciendo en ★.
-      if (view === "favorites") setFavoriteJobs(await fetchInterestJobs(marketId));
-    } catch {
-      setStatusError(view === "hidden" ? "No se pudieron cargar las ofertas ocultas." : "No se pudieron cargar los favoritos.");
-      return;
-    }
-    setTrayView(view);
-    setSelectedId(null);
-  }
-
-  function notify(message: string, undo?: () => void) {
-    setToast({ id: Date.now(), message, undo });
-  }
-
-  const toggleFavorite = useCallback(async (job: Job) => {
-    const nextValue = !job.is_favorite;
-    setFavoriteBusy(true);
-    setStatusError(null);
-    try {
-      await updateJobFavorite(job.id, nextValue);
-      const update = (item: Job) => item.id === job.id ? { ...item, is_favorite: nextValue } : item;
-      setJobs((current) => current.map(update));
-      setHiddenJobs((current) => current.map(update));
-      setChatJobs((current) => current.map(update));
-      setFavoriteJobs((current) => {
-        const without = current.filter((item) => item.id !== job.id);
-        // Una oferta oculta no entra a ★: el archivo es su único lugar.
-        return nextValue && job.user_status !== "hidden" ? [{ ...job, is_favorite: true }, ...without] : without;
-      });
-      if (!nextValue && showFavorites) setSelectedId(null);
-      return update(job);
-    } catch {
-      const message = nextValue ? "No se pudo guardar el favorito." : "No se pudo quitar el favorito.";
-      setStatusError(message);
-      setToast({ id: Date.now(), message });
-      return null;
-    } finally {
-      setFavoriteBusy(false);
-    }
-  }, [showFavorites]);
-
-  // Hide and "applied" update the UI first (the API can be slow while an ingestion holds the database) and roll back on failure.
-  const forgetJob = useCallback((id: string) => {
-    setRemovedIds((current) => new Set(current).add(id));
-    setJobs((current) => current.filter((job) => job.id !== id));
-    setFavoriteJobs((current) => current.filter((job) => job.id !== id));
-    setSelectedId((current) => current === id ? null : current);
-  }, []);
-  const unforgetJob = useCallback((job: Job) => {
-    setRemovedIds((current) => { const next = new Set(current); next.delete(job.id); return next; });
-    setJobs((current) => current.some((item) => item.id === job.id) ? current : [...current, job]);
-  }, []);
-
-  async function hideJob(target: Job, onRestored?: () => void): Promise<Job | null> {
-    setStatusError(null);
-    forgetJob(target.id);
-    setHiddenJobs((current) => [{ ...target, user_status: "hidden", user_reason: "not_interested" }, ...current.filter((job) => job.id !== target.id)]);
-    try {
-      await updateJobStatus(target.id, "hidden", "not_interested");
-      refreshMarketResults();
-      notify("Oferta archivada", () => { void restoreJob(target).then((restored) => { if (restored) onRestored?.(); }); });
-      return { ...target, user_status: "hidden", user_reason: "not_interested" };
-    } catch {
-      unforgetJob(target);
-      setHiddenJobs((current) => current.filter((job) => job.id !== target.id));
-      notify("No se pudo ocultar la oferta.");
-      setStatusError("No se pudo ocultar la oferta.");
-      return null;
-    }
-  }
-
-  async function markApplied(target: Job) {
-    if (APPLIED_STATES.includes(target.user_application || "")) return null;
-    setStatusBusy(true);
-    setStatusError(null);
-    forgetJob(target.id);
-    try {
-      const changed = await markJobApplied(target.id);
-      notify(changed ? "Postulación guardada en Mi búsqueda." : "La oferta ya tenía seguimiento; no se cambió su estado.");
-      window.dispatchEvent(new CustomEvent("radar:jobs-changed"));
-      return changed ? { ...target, user_application: "applied", is_favorite: false } : null;
-    } catch {
-      unforgetJob(target);
-      const message = "No se pudo guardar la postulación.";
-      setStatusError(message);
-      notify(message);
-      return null;
-    } finally {
-      setStatusBusy(false);
-    }
-  }
-
-  async function restoreJob(job: Job) {
-    setStatusBusy(true);
-    setStatusError(null);
-    try {
-      await updateJobStatus(job.id, "visible");
-      setRemovedIds((current) => { const next = new Set(current); next.delete(job.id); return next; });
-      setHiddenJobs((current) => current.filter((item) => item.id !== job.id));
-      if (showHidden) setSelectedId(null);
-      refreshMarketResults();
-      setToast(null);
-      return true;
-    } catch {
-      setStatusError("No se pudo restaurar la oferta.");
-      return false;
-    } finally {
-      setStatusBusy(false);
-    }
-  }
-
   function selectRadarDistrict(key: string) {
     const district = districtStats.find((item) => item.key === key);
     if (!district) return;
@@ -553,7 +361,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     setRadarLabel(label);
     setRadarCenterOpen(false);
     setSelectedId(null);
-  }, [districtStats]);
+  }, [districtStats, setSelectedId]);
 
   const [locating, setLocating] = useState(false);
   function locateMe() {
@@ -571,9 +379,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     setMode(nextMode);
     setRadarCenterOpen(false);
     setSelectedId(null);
-    if (nextMode !== "heatmap") setSelectedDistrictKey(null);
-    if (nextMode !== "departments") setSelectedDepartmentKey(null);
-    if (nextMode !== "world") setSelectedCountryCode(null);
+    clearGeography(nextMode);
     if (nextMode === "heatmap" || nextMode === "departments" || nextMode === "world" || nextMode === "radar") lastMapMode.current = nextMode;
     if (nextMode === "radar") {
       setRadarDistrictKey(null);
@@ -582,16 +388,6 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     }
   }
 
-
-  useEffect(() => {
-    function onJobsChanged() {
-      refreshMarketResults();
-      if (showFavorites) void fetchInterestJobs(marketId).then(setFavoriteJobs).catch(() => undefined);
-      if (showHidden) void fetchHiddenJobs(undefined, marketId).then(setHiddenJobs).catch(() => undefined);
-    }
-    window.addEventListener("radar:jobs-changed", onJobsChanged);
-    return () => window.removeEventListener("radar:jobs-changed", onJobsChanged);
-  }, [filters, marketId, showFavorites, showHidden, refreshMarketResults]);
 
   const traySearchInput = <input className="offer-quick-search" type="search" aria-label="Buscar en la bandeja" placeholder="Buscar cargo o empresa" value={traySearch} onChange={(event) => setTraySearch(event.target.value)} />;
 
@@ -624,7 +420,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     selectViewRef.current("map");
     setSelectedId(job.id);
     if (lastMapMode.current !== "radar" && job.district) setSelectedDistrictKey(districtKey(job.district));
-  }, [chatJobs, favoriteJobs, hiddenJobs, jobs]);
+  }, [chatJobs, favoriteJobs, hiddenJobs, jobs, setChatJobs, setJobs, setSelectedDistrictKey, setSelectedId, setStatusError, setTrayView]);
   const selectViewRef = useRef(selectView);
   useEffect(() => { selectViewRef.current = selectView; });
   useEffect(() => {
@@ -641,9 +437,7 @@ export default function RadarClient({ onAgentContextChange }: { onAgentContextCh
     setFilters({ ...INITIAL_FILTERS, market_id: marketId });
     setDraftSearch("");
     setSelectedSkill(null);
-    setSelectedDistrictKey(null);
-    setSelectedDepartmentKey(null);
-    setSelectedCountryCode(null);
+    clearGeography();
     setRadarDistrictKey(null);
     setRadarLabel(null);
     setRadarCenterOpen(false);

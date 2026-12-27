@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import html
 import json
 import re
 import urllib.parse
@@ -9,15 +8,15 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from radar.domain.models import RawJob
-from radar.sources.base import SearchBatch, http_status
+from radar.sources.base import SearchBatch, calendar_date, http_status, relative_date
+from radar.sources.base import query_variants as _query_variants
+from radar.sources.base import strip_html as _strip_html
 
 BASE_URL = "https://www.bumeran.com.pe"
 SEARCH_API_URL = f"{BASE_URL}/api/avisos/searchV2"
 REQUEST_TIMEOUT = 20.0
 # The public search matches every term (AND), so a long phrase of the pack returns nothing even when the
 # market has offers for that role. Retry with progressively shorter prefixes before reporting an empty page.
-QUERY_WORD_LIMITS = (4, 3, 2)
-_STOPWORDS = frozenset({"de", "del", "la", "el", "los", "las", "y", "e", "en", "para", "con", "a", "al", "por"})
 
 _USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -36,34 +35,6 @@ class BumeranUnavailable(RuntimeError):
     def __init__(self, message: str, status_code: int | None = None):
         super().__init__(message)
         self.status_code = status_code
-
-
-def _query_variants(query: str) -> list[str]:
-    """La frase completa y luego prefijos más cortos, sin dejar de ser una consulta con sentido."""
-    words = query.split()
-    variants = [query]
-    for size in QUERY_WORD_LIMITS:
-        if size >= len(words):
-            continue
-        head = words[:size]
-        while head and head[-1].lower() in _STOPWORDS:
-            head.pop()
-        if len([word for word in head if word.lower() not in _STOPWORDS]) < 2:
-            continue
-        candidate = " ".join(head)
-        if candidate.lower() not in {variant.lower() for variant in variants}:
-            variants.append(candidate)
-    return variants
-
-
-def _strip_html(raw: str | None) -> str:
-    if not raw:
-        return ""
-    text = re.sub(r"<br\s*/?>|</p>|</li>", "\n", str(raw), flags=re.IGNORECASE)
-    text = re.sub(r"<[^>]+>", " ", text)
-    text = html.unescape(text)
-    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in text.splitlines()]
-    return "\n".join(line for line in lines if line)
 
 
 class BumeranSource:
@@ -351,25 +322,4 @@ class BumeranSource:
             return now
         if text in {"ayer", "publicado ayer"}:
             return now - timedelta(days=1)
-        relative = re.search(r"hace\s+(\d+)\s+(minuto|hora|día|dia|semana|mes)(?:es|s)?", text)
-        if relative:
-            amount = int(relative.group(1))
-            unit = relative.group(2)
-            if unit == "minuto":
-                return now - timedelta(minutes=amount)
-            if unit == "hora":
-                return now - timedelta(hours=amount)
-            if unit in {"día", "dia"}:
-                return now - timedelta(days=amount)
-            if unit == "semana":
-                return now - timedelta(weeks=amount)
-            return now - timedelta(days=amount * 30)
-        for fmt in ("%d-%m-%Y", "%d/%m/%Y", "%Y-%m-%d"):
-            try:
-                return datetime.strptime(text[:10], fmt).replace(tzinfo=UTC)
-            except ValueError:
-                continue
-        try:
-            return datetime.fromisoformat(text.replace("z", "+00:00"))
-        except ValueError:
-            return None
+        return relative_date(text, now) or calendar_date(text)

@@ -1131,6 +1131,23 @@ def test_mcp_application_interview_and_archive_share_tracking(monkeypatch):
     assert list_processes()["processes"] == [process]
 
 
+def test_tracking_by_title_before_first_application(monkeypatch):
+    from radar.db.database import connection
+
+    jobs = _seed_market()
+    monkeypatch.setenv("RADAR_MCP_ALLOW_WRITES", "1")
+    track = _mcp_instance()._tool_manager._tools["track_job_application"].fn
+    ambiguous = track(job_id="ACME", status="applied")
+    assert ambiguous["updated"] == 0 and len(ambiguous["matches"]) == 2
+    assert not tools.list_job_applications()["applications"]
+    target = next(job for job in jobs if job["company"] == "Beta")
+    with connection() as conn:
+        conn.execute("UPDATE jobs SET is_active=0, published_at='2020-01-01' WHERE id=%s", (target["id"],))
+    assert track(job_id="logistica beta", status="applied")["job_id"] == target["id"]
+    with pytest.raises(ValueError, match="No se encontró"):
+        track(job_id="%", status="applied")
+
+
 def test_mcp_track_application_by_query_batch_and_sql_filters():
     jobs = _seed_market()
     first, second = jobs[0]["id"], jobs[1]["id"]

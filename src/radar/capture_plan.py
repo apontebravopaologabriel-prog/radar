@@ -139,29 +139,36 @@ def prepare_steps(steps, packs, sources, mode: CaptureMode, *, manual=False, lim
             ceiling = limit if manual else 400 if mode == 'deep' else 200
             step['limit'] = min(ceiling, step['limit'] * 2)
         local.append(step)
-    districts = {}
-    if 'computrabajo' in sources:
-        for pack in packs:
-            if not pack.district_queries:
-                continue
-            names = [place['name'] for place in LIMA_PLACES]
-            order = {name: index for index, name in enumerate(names)}
-            names.sort(key=lambda name: max(visits[pack.id, name].values(), default=''))
-            for name in names[:50 if mode in {'districts', 'deep'} else 8]:
-                history = visits[pack.id, name]
-                choices = pack.district_queries
-                pivot = order[name] % len(choices)
-                query = min(choices[pivot:] + choices[:pivot], key=lambda q: history.get(q, ''))
-                location = district_location(name)
-                budget = 40 if ('computrabajo', location, query) in capped or mode == 'deep' else 20
-                step = districts.setdefault((name, query), {'source': 'computrabajo', 'district': name,
-                    'location': location, 'query': query, 'offset': 0, 'limit': min(limit, budget),
-                    'requested_limit': limit, 'market_ids': []})
-                step['market_ids'].append(pack.id)
+    districts = _district_steps(packs, visits, capped, mode, limit) if 'computrabajo' in sources else []
     if mode == 'districts' and not districts:
         raise ValueError('El barrido requiere Computrabajo y un mercado con búsquedas distritales.')
-    # Start all three scopes early so an interruption does not starve the last scope.
-    district_rows = list(districts.values())
+    return _combine_scopes(local, districts, regional, stride=max(1, len(packs)))
+
+
+def _district_steps(packs, visits, capped, mode, limit):
+    districts = {}
+    order = {place['name']: i for i, place in enumerate(LIMA_PLACES)}
+    count = 50 if mode in {'districts', 'deep'} else 8
+    for pack in packs:
+        choices = pack.district_queries
+        if not choices:
+            continue
+        names = sorted(order, key=lambda name: max(visits[pack.id, name].values(), default=''))
+        for name in names[:count]:
+            history = visits[pack.id, name]
+            pivot = order[name] % len(choices)
+            query = min(choices[pivot:] + choices[:pivot], key=lambda q: history.get(q, ''))
+            location = district_location(name)
+            budget = 40 if ('computrabajo', location, query) in capped or mode == 'deep' else 20
+            step = districts.setdefault((name, query), {'source': 'computrabajo', 'district': name,
+                'location': location, 'query': query, 'offset': 0, 'limit': min(limit, budget),
+                'requested_limit': limit, 'market_ids': []})
+            step['market_ids'].append(pack.id)
+    return list(districts.values())
+
+
+def _combine_scopes(local, district_rows, regional, *, stride):
+    """Start all three scopes early so an interruption does not starve the last scope."""
     planned = {(s['source'], s['location'], s['query']): s for s in local}
     extra = []
     for row in regional:
@@ -171,7 +178,6 @@ def prepare_steps(steps, packs, sources, mode: CaptureMode, *, manual=False, lim
         else:
             existing['market_ids'] = list(dict.fromkeys([*existing['market_ids'], *row['market_ids']]))
     combined = []
-    stride = max(1, len(packs))
     rounds = max((len(local) + stride - 1) // stride, len(district_rows), len(extra))
     for i in range(rounds):
         combined.extend(local[i * stride:(i + 1) * stride])

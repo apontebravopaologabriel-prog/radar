@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import html
+import re
 from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from radar.domain.models import RawJob
@@ -25,6 +28,36 @@ def query_variants(query: str, sizes: tuple[int, ...] = _QUERY_WORD_LIMITS) -> l
         if candidate.lower() not in {v.lower() for v in variants}:
             variants.append(candidate)
     return variants
+
+
+def relative_date(text: str, now: datetime) -> datetime | None:
+    match = re.search(r"hace\s+(\d+)\s+(minuto|hora|día|dia|semana|mes)", text)
+    if not match:
+        return None
+    minutes = {"minuto": 1, "hora": 60, "día": 1440, "dia": 1440, "semana": 7 * 1440, "mes": 30 * 1440}
+    return now - timedelta(minutes=int(match[1]) * minutes[match[2]])
+
+
+def calendar_date(text: str) -> datetime | None:
+    """Date-only portals report the publication day, not the time of day."""
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y"):
+        try:
+            return datetime.strptime(text[:10], fmt).replace(tzinfo=UTC)
+        except ValueError:
+            continue
+    try:
+        return datetime.fromisoformat(text.replace("z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def strip_html(raw: str | None) -> str:
+    if not raw:
+        return ""
+    text = re.sub(r"<br\s*/?>|</p>|</li>", "\n", str(raw), flags=re.IGNORECASE)
+    text = html.unescape(re.sub(r"<[^>]+>", " ", text))
+    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in text.splitlines()]
+    return "\n".join(line for line in lines if line)
 
 
 def http_status(exc: Exception) -> int | None:

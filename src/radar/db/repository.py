@@ -136,16 +136,22 @@ def get_source_id(conn, source_name: str):
     return row[0]
 
 
-def _write_areas(conn, job_id: str, classified) -> None:
-    """Reemplaza las áreas de una oferta por la clasificación vigente (primaria + hasta dos secundarias)."""
+def write_classification(conn, job_id: str, classified) -> None:
+    """Replace both canonical projections in the caller's transaction."""
     conn.execute("DELETE FROM job_areas WHERE job_id=%s", (job_id,))
-    for idx, area in enumerate([classified.primary_area, *classified.secondary_areas]):
-        area_id = conn.execute("SELECT id FROM industrial_areas WHERE name=%s", (area.value,)).fetchone()
-        if area_id:
-            conn.execute(
-                "INSERT INTO job_areas(job_id,area_id,is_primary,confidence,evidence) VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
-                (job_id, area_id[0], idx == 0, area.confidence, area.evidence),
-            )
+    conn.execute("DELETE FROM job_skills WHERE job_id=%s", (job_id,))
+    conn.executemany(
+        """INSERT INTO job_areas(job_id, area_id, is_primary, confidence, evidence)
+           SELECT %s, id, %s, %s, %s FROM industrial_areas WHERE name=%s ON CONFLICT DO NOTHING""",
+        [(job_id, idx == 0, area.confidence, area.evidence, area.value)
+         for idx, area in enumerate([classified.primary_area, *classified.secondary_areas])],
+    )
+    conn.executemany(
+        """INSERT INTO job_skills(job_id, skill_id, requirement_type, importance, confidence, evidence)
+           SELECT %s, id, %s, 0.7, %s, %s FROM skills WHERE name=%s ON CONFLICT DO NOTHING""",
+        [(job_id, evidence.requirement_type, evidence.confidence, evidence.evidence, skill)
+         for skill, evidence in classified.skills],
+    )
 
 
 def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: str | None = None,
@@ -269,7 +275,6 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                          application_status, raw.application_checked_at, application_source,
                          raw.published_at, job_id),
                     )
-                    _write_areas(conn, job_id, classified)
                     stats["updated"] += 1
                 else:
                     title_norm = normalize_text(raw.title)
@@ -332,23 +337,7 @@ def ingest_jobs(jobs: list[RawJob], pack: CareerPack | None = None, *, run_id: s
                     ).fetchone()
                     job_id = row[0]
                     stats["created"] += 1
-                    _write_areas(conn, job_id, classified)
-                    for skill, evidence in classified.skills:
-                        skill_id = conn.execute(
-                            "SELECT id FROM skills WHERE name=%s", (skill,)
-                        ).fetchone()
-                        if skill_id:
-                            conn.execute(
-                                "INSERT INTO job_skills(job_id,skill_id,requirement_type,importance,confidence,evidence) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
-                                (
-                                    job_id,
-                                    skill_id[0],
-                                    evidence.requirement_type,
-                                    0.7,
-                                    evidence.confidence,
-                                    evidence.evidence,
-                                ),
-                            )
+                write_classification(conn, job_id, classified)
                 from radar.markets import project_job
 
                 project_job(conn, job_id, raw)
@@ -540,25 +529,10 @@ def repair_data_quality() -> dict[str, int]:
                     sector=%s, sector_confidence=%s, relevance_tier=%s, relevance_score=%s,
                     relevance_evidence=%s, hours_per_week=%s, schedule_text=%s, seniority=%s,
                     required_degree_min=%s, required_years_min=%s, analysis_facts=%s, location_cache=%s WHERE id=%s""",
-                    (*new_job[:6], sector, sector_confidence, relevance.tier, relevance.score, relevance.evidence,
-                     hours_per_week, schedule_text, seniority, required_degree_min, required_years_min, facts_json, loc_cache, row[0]),
+                    (*new_job, row[0]),
                 )
             if derived_changed:
-                # Rebuild derived areas/skills so classifier fixes apply to old jobs too.
-                conn.execute("DELETE FROM job_areas WHERE job_id=%s", (row[0],))
-                conn.execute("DELETE FROM job_skills WHERE job_id=%s", (row[0],))
-                for idx, area in enumerate([classified.primary_area, *classified.secondary_areas]):
-                    if area.value in area_ids:
-                        conn.execute(
-                            "INSERT INTO job_areas(job_id,area_id,is_primary,confidence,evidence) VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
-                            (row[0], area_ids[area.value], idx == 0, area.confidence, area.evidence),
-                        )
-                for skill, evidence in classified.skills:
-                    if skill in skill_ids:
-                        conn.execute(
-                            "INSERT INTO job_skills(job_id,skill_id,requirement_type,importance,confidence,evidence) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
-                            (row[0], skill_ids[skill], evidence.requirement_type, 0.7, evidence.confidence, evidence.evidence),
-                        )
+                write_classification(conn, row[0], classified)
                 stats["classifications_rebuilt"] += 1
             pending += 1
             if pending >= REPAIR_BATCH:

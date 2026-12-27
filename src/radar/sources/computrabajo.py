@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import os
 import queue
-import re
 import shutil
 import subprocess
 import threading
@@ -14,6 +13,7 @@ from typing import Any
 
 from radar import __version__
 from radar.domain.models import RawJob
+from radar.sources.base import relative_date
 
 RPC_TIMEOUT_SECONDS = 30.0
 PINNED_VERSION = "1.0.0"  # versión fija: `@latest` ejecutaría código remoto sin revisar en cada corrida
@@ -276,19 +276,8 @@ class ComputrabajoSource:
             return now
         if text == "ayer":
             return now - timedelta(days=1)
-        relative = re.search(r"hace\s+(\d+)\s+(minuto|hora|día|dia|semana|mes)(?:s)?", text)
-        if relative:
-            amount = int(relative.group(1))
-            unit = relative.group(2)
-            if unit == "minuto":
-                return now - timedelta(minutes=amount)
-            if unit == "hora":
-                return now - timedelta(hours=amount)
-            if unit in {"día", "dia"}:
-                return now - timedelta(days=amount)
-            if unit == "semana":
-                return now - timedelta(weeks=amount)
-            return now - timedelta(days=amount * 30)
+        if relative := relative_date(text, now):
+            return relative
         try:
             return datetime.fromisoformat(text.replace("z", "+00:00"))
         except ValueError:

@@ -1,108 +1,42 @@
 # Radar: guide for coding agents
 
-## Context
+Radar is a local career intelligence app for Peru. Prioritize interpretable market figures: scope, denominator, missing data and sample coverage. Filtering, refresh, tracking, CV import and company exclusions must work without AI. Use Spanish for UI, help and agent voice; English for code, new comments and technical docs.
 
-Radar is a local Career Intelligence app for exploring job offers in Peru (Lima is the main market, plus other cities). SQLite (a local file, no server) is the source of truth; FastAPI exposes the API; Next.js builds the static frontend that FastAPI serves at `/radar`. UI strings, help text and the agent persona are in Spanish; code, comments for new code and docs are in English.
-
-Read before changing behavior, in this order:
-
-1. `README.md` (install and use)
-2. `docs/architecture.md` (boundaries and responsibilities)
-3. `docs/operations.md` (launcher, ingestion, verification)
-4. `docs/troubleshooting.md` (when the problem is at runtime)
+Before changing behavior read [README](README.md), [architecture](docs/architecture.md), [operations](docs/operations.md), then [troubleshooting](docs/troubleshooting.md) for runtime issues.
 
 ## Code map
 
-Backend (`src/radar/`):
-
-- `api.py`: HTTP endpoints and static frontend mount. `routers/`: domain routers (`agent.py`, `market.py`, `tracking.py`, `cv.py`, `me.py`, `mcp.py`). `auth.py`: access token. `feed.py`: Today feed. `settings.py`: settings and `secrets.json`.
-- `db/`: connection, repository, queries, read-only analytics. Schema: `db/schema_sqlite.sql`.
-- `careers/`: career packs (`packs/*.json`) plus the loader (cached by file `mtime_ns`). `classify.py`, `classification_text.py`, `taxonomy.py`, and `markets.py` (per-market projections in `job_market_classifications`) are engines that read the active or requested pack; no career-specific rules in Python.
-- `classify.py`, `normalize.py`, `scoring.py`, `enrichment.py`, `salary.py`, `freshness.py`, `liveness.py`: the deterministic pipeline.
-- `sources/`: portal adapters (`jobspy.py` for Indeed/LinkedIn, `computrabajo.py` + `computrabajo_native.py`, `bumeran.py`, `empleos_peru.py`). `pipeline.py` and `importers.py` run them; `refresh.py` is the in-app market refresh.
-- `geolocation.py`: Lima/Callao districts, cities, departments. Resolution order: city (whole word) → Lima district → department → Lima. A bare "Perú" does not locate. Add cities in `_CITIES`.
-- `tools/`: single tool registry (MCP and chat), split by domain (`registry.py`, `market.py`, `profile.py`, `cv.py`, `system.py`) and re-exported through `tools/__init__.py`. Each tool declares `write` and `chat`. `TOOL_GROUPS` defines on-demand groups (`cv`, `perfil`, `sistema`).
-- `agent/`: OpenAI-compatible provider, agent loop, memory (`memory.py`), conversation search (`history.py`), persona (`soul.md`, ISE BoK framework). Reference: `docs/agent.md`.
-- `mcp/server.py`: stdio MCP server over the registry. `mcp_config.py` + `routers/mcp.py`: "Connect an AI client" (snippets and confirmed install for Claude Desktop, Cursor, Gemini CLI).
-- `capture.py` (`radar refresh`), `capture_plan.py` (modes `regular`/`incremental`/`districts`/`deep`, district rotation, resumable checkpoints), `discovery.py` (staged card discovery and detail reuse), `scheduled_capture.py`, `source_fetch.py`: the scheduled market capture, cross-platform and driven by the active pack. `scheduler.py`: in-process scheduler used where there is no systemd timer. `refresh.py`: the in-app "update now" run (same ingestion, in-process).
-- `app.py` (`radar-app`): desktop entry (API + window + scheduler, `--smoke`). `paths.py`: OS-specific data/state/frontend folders. `security.py`: Host/Origin guard, headers, file permissions. `settings.py`: settings and secrets (OS credential store on Windows).
-- `analysis.py`: deterministic scoped overview and bucket drill-down, reusing `list_jobs` and shared approximate location inference. `market_study.py`: cross-market career path comparison (`/api/analytics/paths`) and district/classification capture audit (`/api/analytics/capture-audit`). `insights.py`: read-only queries behind open questions (job card, fit, demand, breakdowns, salaries, SQL). `skill_export.py` generates `docs/skills/radar/SKILL.md`.
-- `cv/`: factual CV, profile and matching (`store.py`, `baseline.py`, `edit.py`, `import_cv.py`, `profile.py`, `profile_edit.py`). `processes.py`: recruitment process logic. See `docs/cv.md`.
-- `maintenance.py`, `system.py`: classification audit/reclassification, system status, systemd timer. Closed action lists, confirmation, backup first; they never delete offers.
-- `help.md` + `help.py`: curated product help; the agent explains the product only from it (`get_help`). Update it when a visible feature changes.
-
-Frontend (`frontend/`):
-
-- `components/RadarClient.tsx` (+ `components/radar/JobCards.tsx`, `components/radar/JobDetailViews.tsx`, `lib/radar-format.tsx`): state, filters, offers, popups, map tools. `MapView.tsx` (MapLibre), `LeafletMapView.tsx` (fallback without WebGL2), `AnalysisView.tsx` (scoped overview, + `CareerPaths.tsx`, `components/analysis.css`, `lib/analysis-api.ts`, `lib/analysis-scope.ts`), `AnalysisSqlView.tsx` (optional global read-only SQL), and `MyCvProfile.tsx` and `CvHistoryEditor.tsx` for factual CV editing.
-- `components/ApplicationsView.tsx` (+ `applications.css`): the secondary application history; `ProcessesView.tsx` and `ProcessForm.tsx` implement response-driven follow-up. `scripts/copy-maplibre-worker.mjs` (npm `prebuild`) copies the MapLibre 6 worker to `public/maplibre/`, served at `/maplibre`; without it the map is blank. Chat links `radar:job:<id>` open an offer through the `radar:open-job` event (`agent/Markdown.tsx`).
-- `components/agent/`: shared chat (`useAgentChat`, `AgentChatPanel`) and the desktop window (`AgentDock`, mounted in `app/radar/page.tsx`). Two modes: floating window and panel pinned right (`--agent-dock-w`, container `.radar-stage`). It exists only when the agent is enabled; do not reintroduce a permanent button when it is off (only the link to `/ajustes` remains). `commands.ts` holds the `/` commands (`local` ones use the API and spend no tokens; add one = one entry in `COMMANDS`). `Markdown.tsx` is the safe renderer (no raw HTML, only http/https/mailto links). `RadarMark.tsx` is the agent symbol.
-- `components/settings/`: first-run, settings (`/ajustes`), onboarding, MCP connect and profile editor, with the shared terminal styles (`terminal.css`).
-- `app/globals.css` (layout, graphite theme, popups, scrolls), `lib/api.ts` (HTTP client).
-- `frontend/out/`: static export served by FastAPI. Built by `npm run build`, **not versioned** (gitignored); the launcher builds it if missing. Never edit it by hand.
+- `src/radar/`: `api.py` and `routers/` expose FastAPI; `app.py` starts the desktop. `db/` owns SQLite. Keep career rules in [packs](docs/careers.md), never in Python. Add cities to `_CITIES` in `geolocation.py`; a bare country is not a city.
+- `capture.py` and `refresh.py` coordinate scheduled and interactive capture. Keep failures isolated by [source](docs/data-sources.md); default sources include Computrabajo (native HTTP), Bumeran, Empleos Perú and configured JobSpy sites. Keep maintenance tasks closed, confirmed and backed up.
+- `frontend/components/RadarClient.tsx` coordinates views; `radar/` owns selection, listings, actions, cards and details. `AnalysisView.tsx`, `ProcessesView.tsx`, `settings/` and `agent/` own their screens. Never edit `frontend/out/`; the static export and MapLibre worker are built by npm.
 
 ## Desktop interface contracts
 
-- The main screen is `/radar`, centered on Lima/Callao and the `Districts` view by default.
-- The map fills the background. Controls are floating tools: Filters, Radar and Analysis. My CV is optional through Settings. Do not reintroduce a top bar, a bottom bar, map zoom controls or map attribution badges.
-- Monochrome design: black, graphite, grays. No green accents without an explicit product decision.
-- Auto-refresh queries Computrabajo (native HTTP adapter), Bumeran, Empleos Perú, and Indeed/LinkedIn (through JobSpy) by default. Each portal runs isolated so one failure does not stop the refresh.
-- Districts shows compact labels `District · count` with collision handling and a selector listing every district/count; avoid overlapping circles and a permanent ranking panel.
-- Radar requires a selected district and offers 2, 5 and 10 km radii. Its district selector may open upward; the radius uses a compact select and the panel floats bottom-right. Salary uses optional From/To inputs without preset buttons.
-- Mi búsqueda (`ProcessesView.tsx`, ✓ in the rail) puts response-driven processes above a compact 20-row submission history from `ApplicationsView.tsx`. Company and role suffice for processes; job linkage is optional. “Me contactaron” opens a confirmation form. Row details hold the actions; a single page scroll adapts to the agent panel. Legacy endpoints keep their meaning. Application automation is allowed when explicitly triggered, marking `applied` only after real portal confirmation.
-- Analysis replaces the map with a full-screen view, leaving room for the toolbar. It starts with the shared map scope; national, department, sector and title-rank filters affect Analysis only. Personal inbox actions do not change market counts. SQL is explicitly global. Análisis has no offer comparison tab; keep matching evidence available through the agent tools. Saved views store relative filters. Mi CV is reached from Settings (`/ajustes#perfil`), without a primary rail button, and edits factual trajectory data (`cv_master.json`). Historical target CVs remain hypothetical and must never be exported as real CVs. Do not create another target-selection mechanism.
-- Offers appear in a floating tray, resizable from the top handle, with internal scroll. Cards keep a compact height even with few offers. The tray also exposes compact icons to toggle favorites and hidden offers. Cards expose only favorite and archive actions; no application checkbox or p shortcut.
-- In the map and Analysis details, Nivel and Portal appear in the facts grid, not next to the area. The map card title remains a direct link to the original offer.
-- The company may show a discreet `⌖` icon that opens an external Google Maps search (company + location). Do not turn it into an API integration or auto-draw sites on the map.
-- The filter panel has portal and competency selectors; both reuse the API filters and stay in sync with the map.
-- In the map detail popover (`MapJobPopover`), `✓` (Postulé) and hide (eye icon) sit next to the close `X` at the top-right; there is no bottom action bar (`Me contactaron` lives in Mi búsqueda).
-- Maintenance (`system.py` `run_maintenance`): closed `TASKS` include `repair_data`, `expire_stale`, `check_applications`, `market_snapshot`, `backup`, `deduplicate_jobs` (cross-portal/district merge within 30 days, same geo bucket), and `compact_db` (prunes redundant `job_observations`, clears old `job_sources.raw_payload`, deletes orphaned `job_market_classifications`, and runs `VACUUM` after automatic backup).
-- Descriptions render with the local Markdown renderer. Never use `dangerouslySetInnerHTML` with external content.
+- `/radar` opens on Lima/Callao Districts. Keep a full-bleed map, floating tools and monochrome graphite. No green accents, permanent top/bottom bars, zoom controls, attribution badges or ranking panel. Use compact collision-managed `District · count` labels and a complete selector.
+- Radar floats bottom-right. Require a district, allow the selector to open upward and use a compact 2/5/10 km select. Salary uses optional From/To inputs without presets. Portal and competency selectors share API filters with the map.
+- The offer tray resizes from the top, scrolls internally and toggles favorites/hidden. Keep cards compact: linked original title, favorite and archive only, no application checkbox or `p` shortcut. In `MapJobPopover`, Postulé and hide sit by the top-right close button, not in a bottom bar.
+- Map and Analysis details put Nivel and Portal in the facts grid. `⌖` may open a Google Maps company/location search, not an API or exact worksite. Render external descriptions with safe Markdown, never `dangerouslySetInnerHTML`.
+- Analysis replaces the map, leaving toolbar space. Share map filters; national, department, sector and title rank are Analysis-only. Save relative filters. Keep comparisons and interview synthesis in tools, not extra tabs. Access factual Mi CV only through `/ajustes#perfil`; no second target selector.
+- Mi búsqueda (✓) shows response-driven processes above 20 recent submissions with one page scroll. Company and role suffice; linkage is optional. Actions live in row details; “Me contactaron” opens a confirmation form. Preserve legacy endpoints.
+- Chat exists only when enabled (otherwise only Settings). Preserve floating and pinned modes and `radar:open-job` links. Register commands once in `commands.ts`; local commands spend no tokens.
 
-## Product focus
+## MCP and chat
 
-Radar prioritizes market analysis: demand by role and location, skills, published salaries and capture coverage. Core actions (filtering, refreshing, tracking, importing a CV, and managing company exclusions) must work without AI. Keep offer comparisons and interview synthesis available to clients through existing tools rather than adding permanent controls or dedicated tabs. Prioritize changes that make market figures easier to interpret: scope, denominator, missing data and sample coverage.
+When asked to connect, check for the `radar` MCP server and call `health` first. If absent, follow [client setup](docs/mcp.md#connect-a-client) via Ajustes → Clientes MCP or `radar mcp config`. Install only with approval or share the snippet and request a client restart. The client must support local stdio; internal chat can stay off.
 
-## Connect an external agent via MCP
+Default to read-only. Confirm market, geography and dates. Use `analyze_market` for totals and `search_saved_jobs` for examples. Report Radar's sample, not all vacancies. Never enable writes or disclose the full CV without authorization. See [permissions](docs/mcp.md#independent-permissions) and the [client skill](docs/skills/radar/SKILL.md).
 
-When the user asks you to connect to Radar, check whether the current client already exposes the `radar` MCP server. If available, call `health` first. If not configured, follow [the client setup guide](docs/mcp.md#connect-a-client): use **Ajustes → Clientes MCP** or run `radar mcp config` to obtain the local stdio command. Install only with the user's approval, or give them the snippet and ask them to restart the client. This file is a guide, not a connection; the client must support local stdio MCP. The internal agent can stay off.
-
-Default to read-only. Confirm the market, geography and date range for market questions; use `analyze_market` for totals and `search_saved_jobs` for examples. Report counts as Radar's captured sample, not all vacancies. Do not enable writes or disclose full CV data without explicit authorization. See [MCP permissions](docs/mcp.md#independent-permissions) and [the client skill](docs/skills/radar/SKILL.md).
-
-## Tools and agent contracts
-
-- Register new tools in their domain module with the decorator from `tools/registry.py`; if it writes, `write=True` (it appears as a confirmation card). Add it to the table in `docs/agent.md`, regenerate the skill (`radar skill export --out docs/skills`) and cover it in `tests/test_tools.py`.
-- Each chat tool costs tokens on every message: set `chat=False` for MCP-only tools, keep descriptions short, and put heavy rarely-used tools in a `TOOL_GROUPS` group.
-- Do not expose free-form SQL against writable data to the chat; any tool that triggers job applications or external portal actions must declare `write=True` (explicit user confirmation).
+Register tools in the domain module via `tools/registry.py`. Declare `write=True` for mutations and external actions (explicit confirmation), `chat=False` for MCP-only tools. Keep descriptions short; group heavy tools in `TOOL_GROUPS`. Never offer writable SQL to chat. Update the [tool catalog](docs/agent.md#tool-catalog), regenerate `radar skill export --out docs/skills` and cover changes in `tests/test_tools.py`.
 
 ## Change workflow
 
-1. Check `git status`; keep existing changes that are not part of the task.
-2. Edit source; never edit `frontend/out`.
-3. For visual changes run `cd frontend && npm run build`.
-4. Run `git diff --check`, `pytest`, `ruff check` (and `npm test`, `npm run lint` for the frontend).
-5. Review the diff.
-6. Document behavior changes in the matching doc (`README.md` or `docs/`), and in `help.md` if user-visible.
-
-## Verification commands
-
-```bash
-# From repository root
-.venv/bin/pytest
-.venv/bin/ruff check
-git diff --check
-
-cd frontend
-npm run lint && npm test && npm run build
-```
-
-The build must exit 0 without new warnings. If Autoprefixer flags alignment values, prefer `flex-start`/`flex-end`.
-CI (`.github/workflows/ci.yml`) runs Python 3.11, 3.12 and 3.14 on Linux, the frontend job and an informational dependency audit. Do not use POSIX-only APIs without an `os.name` guard: the code must run on Windows.
+1. Check `git status`; preserve unrelated edits. Edit source, not generated output.
+2. Update the matching doc and `src/radar/help.md` for visible behavior. The agent explains Radar only from `get_help`.
+3. Run the [verification commands](docs/operations.md#verification) and review the diff. Build visual changes without new warnings; prefer `flex-start`/`flex-end` for Autoprefixer. Keep Windows support; guard POSIX-only APIs with `os.name`.
 
 ## Limits and safety
 
-- Application automation is allowed when triggered by the user, subject to safety boundaries: never bypass CAPTCHAs or anti-bot challenges, never auto-submit unconfirmed sensitive fields (e.g. DNI) or credentials, never store portal secrets in the repo, and only mark `applied` after real portal confirmation.
-- Never delete historical offers or modify `jobs` to hide personal state; use the status/favorites tables and endpoints.
-- Keep coordinate inference approximate and never present it as an exact location.
-- Target CVs are hypothetical: never present or export them as a real CV. The real profile, target CVs and photo live outside the repo (`~/.local/share/radar/`); never version them.
-- Never use an LLM to silently decide scores, competency levels or offer validity.
-- Schema changes go in `src/radar/db/schema_sqlite.sql` (and in `_ensure_runtime_schema()` if they must apply to existing databases); never delete the `.db` file. See `docs/database.md`.
+- Application automation requires an explicit trigger. Never bypass CAPTCHAs or anti-bot challenges, auto-submit unconfirmed sensitive fields or credentials, or store portal secrets in Git. Mark `applied` only after real confirmation.
+- Never delete historical offers or modify `jobs` for personal visibility. Use status/favorites tables and endpoints. Personal actions must not change market counts. Locations are approximate. SQL analysis is read-only and global.
+- Keep the [factual CV](docs/cv.md), photo and hypothetical target CVs outside Git. Never export targets as real history. Never let an LLM silently decide scores, competency levels or offer validity.
+- Change `src/radar/db/schema_sqlite.sql` and `_ensure_runtime_schema()` for existing databases. Never delete the database. See [database](docs/database.md).

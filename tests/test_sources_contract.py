@@ -72,6 +72,19 @@ def test_relative_dates_in_spanish():
     assert parse("fecha rara") is None and parse(None) is None
 
 
+def test_publication_date_granularity_by_portal():
+    from radar.sources.bumeran import BumeranSource
+    from radar.sources.empleos_peru import EmpleosPeruSource
+
+    timestamp = "2026-09-01T10:00:00Z"
+    assert ComputrabajoSource._parse_published_at(timestamp) == datetime(2026, 9, 1, 10, tzinfo=UTC)
+    for source in (BumeranSource, EmpleosPeruSource):
+        for value in (timestamp, "01/09/2026", "01-09-2026"):
+            assert source._parse_published_at(value) == datetime(2026, 9, 1, tzinfo=UTC)
+    expected = datetime.now(UTC) - timedelta(days=60)
+    assert abs(BumeranSource._parse_published_at("Hace 2 meses") - expected) < timedelta(seconds=5)
+
+
 def test_jobspy_row_handles_nan_and_remote():
     row = {
         "id": "in-1", "title": "Data Analyst", "company": "ACME", "job_url": "https://pe.indeed.com/viewjob?jk=1",

@@ -189,10 +189,7 @@ def _corporate_rows(zip_path: Path):
                         yield fields[0].decode(), fields[1].decode('latin-1').strip(), fields[3]
 
 
-def match_sunat(zip_path: Path, names: set[str], aliases: dict[str, str] | None = None) -> dict[str, CompanyRecord]:
-    aliases = aliases or {}
-    labels = {company_key(name): _name_parts(norm) for name in sorted(names)
-              if (norm := normalize_text(name)) and not GENERIC_NAME.search(norm)}
+def _name_indexes(labels):
     roots = defaultdict(list)
     countries = defaultdict(list)
     anchors = defaultdict(list)
@@ -208,6 +205,33 @@ def match_sunat(zip_path: Path, names: set[str], aliases: dict[str, str] | None 
         if len(root) >= 9 and (prefix := _distinctive_prefix(root)):
             prefixes[prefix].append(key)
 
+    return roots, countries, anchors, prefixes
+
+
+def _resolve_company(confirmed, direct, by_root, ranked, declared_suffix) -> CompanyRecord | None:
+    """Only verified aliases and unambiguous legal matches may supply an address."""
+    if confirmed:
+        return {**confirmed, 'match': 'confirmed'}
+    if len(direct) == 1:
+        return {**next(iter(direct.values())), 'match': 'exact'}
+    if not direct and len(by_root) == 1:
+        record, registered_suffix = next(iter(by_root.values()))
+        if not declared_suffix or declared_suffix == registered_suffix:
+            return {**record, 'match': 'legal_suffix'}
+    options = ranked.copy()
+    options.update({ruc: (95, record['legal_name']) for ruc, (record, _) in by_root.items()})
+    options.update({ruc: (100, record['legal_name']) for ruc, record in direct.items()})
+    if not options:
+        return None
+    best = sorted(options.items(), key=lambda item: (-item[1][0], item[1][1], item[0]))[:3]
+    return {**_empty_record(), 'candidates': [{'ruc': ruc, 'legal_name': name} for ruc, (_, name) in best]}
+
+
+def match_sunat(zip_path: Path, names: set[str], aliases: dict[str, str] | None = None) -> dict[str, CompanyRecord]:
+    aliases = aliases or {}
+    labels = {company_key(name): _name_parts(norm) for name in sorted(names)
+              if (norm := normalize_text(name)) and not GENERIC_NAME.search(norm)}
+    roots, countries, anchors, prefixes = _name_indexes(labels)
     exact = defaultdict(dict)
     legal = defaultdict(dict)
     ranked = defaultdict(dict)
@@ -256,25 +280,10 @@ def match_sunat(zip_path: Path, names: set[str], aliases: dict[str, str] | None 
 
     result = {}
     for key, (_, declared_suffix) in labels.items():
-        direct = exact.get(key, {})
-        by_root = legal.get(key, {})
-        if confirmed := by_alias_ruc.get(aliases.get(key)):
-            result[key] = {**confirmed, 'match': 'confirmed'}
-        elif len(direct) == 1:
-            result[key] = {**next(iter(direct.values())), 'match': 'exact'}
-        elif not direct and len(by_root) == 1:
-            record, registered_suffix = next(iter(by_root.values()))
-            if not declared_suffix or declared_suffix == registered_suffix:
-                result[key] = {**record, 'match': 'legal_suffix'}
-        if key not in result:
-            options = ranked.get(key, {}).copy()
-            options.update({ruc: (95, record['legal_name']) for ruc, (record, _) in by_root.items()})
-            options.update({ruc: (100, record['legal_name']) for ruc, record in direct.items()})
-            if options:
-                best = sorted(options.items(), key=lambda item: (-item[1][0], item[1][1], item[0]))[:3]
-                result[key] = {**_empty_record(), 'candidates': [
-                    {'ruc': ruc, 'legal_name': name} for ruc, (_, name) in best
-                ]}
+        match = _resolve_company(by_alias_ruc.get(aliases.get(key)), exact.get(key, {}), legal.get(key, {}),
+                                 ranked.get(key, {}), declared_suffix)
+        if match:
+            result[key] = match
     return result
 
 

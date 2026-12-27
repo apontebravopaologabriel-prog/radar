@@ -1,4 +1,22 @@
 import places from "../../src/radar/places_lima.json";
+import type { DistrictSummary, Job } from "../types";
+
+export function districtGroups(jobs: Pick<Job, "district" | "latitude" | "longitude">[]): DistrictSummary[] {
+  const groups = new Map<string, DistrictSummary>();
+  for (const { district, latitude, longitude } of jobs) {
+    const key = districtKey(district);
+    if (!district || !key || latitude === null || longitude === null) continue;
+    const group = groups.get(key);
+    if (!group) {
+      groups.set(key, { key, district, count: 1, latitude, longitude });
+      continue;
+    }
+    group.latitude = (group.latitude * group.count + latitude) / (group.count + 1);
+    group.longitude = (group.longitude * group.count + longitude) / (group.count + 1);
+    group.count++;
+  }
+  return [...groups.values()];
+}
 /** Bundled as a lazy chunk: FastAPI only serves /_next and /radar, so a public/ file would 404. */
 export function loadDistrictGeoJson() {
   return import("./lima_distritos.json").then((module) => module.default as unknown as GeoJSON.FeatureCollection<GeoJSON.Polygon | GeoJSON.MultiPolygon, Record<string, unknown>>);

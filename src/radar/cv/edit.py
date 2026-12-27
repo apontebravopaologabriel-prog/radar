@@ -122,6 +122,50 @@ def update_cv(section: str, action: str, item: dict[str, Any] | None = None, mat
         return _update_cv(section, action, item, match)
 
 
+def _edit_gaps(gaps: list[str], action: str, item: dict, match: str | None) -> list[str]:
+    text = " ".join(str(item.get("text", "")).split())[:300]
+    if action == "add":
+        if not text:
+            raise ValueError("item.text es obligatorio")
+        gaps.append(text)
+        return gaps
+    needle = normalize_text(match or str(item.get("text", "")))
+    hits = [i for i, gap in enumerate(gaps) if needle and needle in normalize_text(gap)]
+    if len(hits) != 1:
+        raise ValueError(f"«{needle}» coincide con {len(hits)} brechas; sé más específico. Hay: {gaps}")
+    if action == "remove":
+        gaps.pop(hits[0])
+    else:
+        gaps[hits[0]] = text
+    return gaps
+
+
+def _edit_entries(section: str, items: list[dict], action: str, item: dict, match: str | None) -> list[dict]:
+    if action == "add":
+        _, required, keys = LIST_SECTIONS[section]
+        new = _clean(section, item)
+        missing = [k for k in required if not new.get(k)]
+        if missing:
+            raise ValueError(f"Faltan datos para añadir a {section}: {', '.join(missing)}. Pregúntaselos a la persona.")
+
+        def identity(entry):
+            return normalize_text(" ".join(str(entry.get(key, "")) for key in keys))
+
+        probe = identity(new)
+        if any(probe == identity(entry) for entry in items):
+            raise ValueError("Ese ítem ya existe; usa action=update para modificarlo.")
+        items.append(new)
+        return items
+    if not match:
+        raise ValueError("match es obligatorio para update y remove")
+    index = _find(section, items, match)
+    if action == "remove":
+        items.pop(index)
+    else:
+        items[index] = {**items[index], **_clean(section, item)}
+    return items
+
+
 def _update_cv(section: str, action: str, item: dict[str, Any] | None, match: str | None) -> dict[str, Any]:
     if section not in SECTIONS:
         raise ValueError(f"section debe ser una de: {', '.join(SECTIONS)}. Las skills y herramientas se cambian con update_profile.")
@@ -133,7 +177,6 @@ def _update_cv(section: str, action: str, item: dict[str, Any] | None, match: st
         text = " ".join(str(item.get("text", "")).split())
         if not text or len(text) > 600:
             raise ValueError("item.text debe tener entre 1 y 600 caracteres")
-        cv[section] = text
         result: Any = text
     elif section == "contact":  # solo action «update»: se fusionan los campos dados
         extra = set(item) - set(CONTACT_FIELDS)
@@ -147,48 +190,12 @@ def _update_cv(section: str, action: str, item: dict[str, Any] | None, match: st
             if key == "email" and value and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", value):
                 raise ValueError("email no parece válido")
             contact[key] = value
-        cv["contact"] = {k: v for k, v in contact.items() if v}
-        result = cv["contact"]
+        result = {k: v for k, v in contact.items() if v}
     elif section == "gaps":
-        gaps = list(cv.get("gaps_of_evidence") or [])
-        if action == "add":
-            text = " ".join(str(item.get("text", "")).split())[:300]
-            if not text:
-                raise ValueError("item.text es obligatorio")
-            gaps.append(text)
-        else:
-            needle = normalize_text(match or str(item.get("text", "")))
-            hits = [i for i, g in enumerate(gaps) if needle and needle in normalize_text(g)]
-            if len(hits) != 1:
-                raise ValueError(f"«{needle}» coincide con {len(hits)} brechas; sé más específico. Hay: {gaps}")
-            if action == "remove":
-                gaps.pop(hits[0])
-            else:
-                gaps[hits[0]] = " ".join(str(item.get("text", "")).split())[:300]
-        cv["gaps_of_evidence"] = gaps
-        result = gaps
+        result = _edit_gaps(list(cv.get("gaps_of_evidence") or []), action, item, match)
     else:
-        items = [dict(x) for x in cv.get(section) or []]
-        required = LIST_SECTIONS[section][1]
-        if action == "add":
-            new = _clean(section, item)
-            missing = [k for k in required if not new.get(k)]
-            if missing:
-                raise ValueError(f"Faltan datos para añadir a {section}: {', '.join(missing)}. Pregúntaselos a la persona.")
-            probe = " ".join(str(new.get(k, "")) for k in LIST_SECTIONS[section][2])
-            if any(normalize_text(probe) == normalize_text(" ".join(str(it.get(k, "")) for k in LIST_SECTIONS[section][2])) for it in items):
-                raise ValueError("Ese ítem ya existe; usa action=update para modificarlo.")
-            items.append(new)
-        else:
-            if not match:
-                raise ValueError("match es obligatorio para update y remove")
-            index = _find(section, items, match)
-            if action == "remove":
-                items.pop(index)
-            else:
-                items[index] = {**items[index], **_clean(section, item)}
-        cv[section] = items
-        result = items
+        result = _edit_entries(section, [dict(x) for x in cv.get(section) or []], action, item, match)
+    cv["gaps_of_evidence" if section == "gaps" else section] = result
     backup = _backup_and_write(cv)
     hint = ("Si esto aporta evidencia a una brecha, ofrece actualizarla con section=gaps."
             if section in ("certifications", "experience", "education") else None)

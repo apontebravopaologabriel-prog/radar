@@ -389,12 +389,7 @@ def doctor() -> dict[str, Any]:
         ).fetchone()[0]
         newest = conn.execute("SELECT max(published_at) FROM jobs").fetchone()[0]
         conversations = conn.execute("SELECT count(*) FROM conversations").fetchone()[0]
-        freshness_rows = conn.execute(
-            """SELECT s.name, max(js.last_seen_at),
-            sum(j.published_at >= datetime('now', '-7 days'))
-            FROM job_sources js JOIN sources s ON s.id = js.source_id
-            JOIN jobs j ON j.id = js.job_id GROUP BY s.name ORDER BY 3 DESC"""
-        ).fetchall()
+        freshness = system.sources_freshness(conn)
     backups = sorted((path.parent / "backups").glob("radar-*.db"))
     config = load_config()
     return {
@@ -405,8 +400,7 @@ def doctor() -> dict[str, Any]:
             "backups": [b.name for b in backups][-5:],
         },
         "jobs": {"active": jobs, "last_14_days": fresh, "newest_published": str(newest) if newest else None},
-        "sources_freshness": [{"source": name, "last_seen": str(last_seen),
-                               "published_7d": int(count or 0)} for name, last_seen, count in freshness_rows],
+        "sources_freshness": freshness,
         "career": active_pack().name,
         "agent": {
             "enabled": agent_enabled(),

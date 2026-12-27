@@ -172,6 +172,14 @@ def _relax_hidden_reason_check(conn: sqlite3.Connection) -> None:
     )
 
 
+def _add_missing_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:
+    """Only call with fixed migration identifiers and definitions, never user input."""
+    existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+    for name, definition in columns.items():
+        if name not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+
+
 def _ensure_runtime_schema(conn: sqlite3.Connection) -> None:
     """Apply versioned schema migrations (`PRAGMA user_version`) and sync pack catalogs."""
     current_version = int(conn.execute("PRAGMA user_version").fetchone()[0] or 0)
@@ -189,33 +197,23 @@ def _ensure_runtime_schema(conn: sqlite3.Connection) -> None:
         score_columns = {row[1] for row in conn.execute("PRAGMA table_info(job_scores)").fetchall()}
         if score_columns and "assessment" not in score_columns:
             conn.execute("ALTER TABLE job_scores ADD COLUMN assessment TEXT NOT NULL DEFAULT '{}'")
-        columns = {row[1] for row in conn.execute("PRAGMA table_info(jobs)").fetchall()}
-        if "relevance_tier" not in columns:
-            conn.execute("ALTER TABLE jobs ADD COLUMN relevance_tier TEXT NOT NULL DEFAULT 'out_of_focus'")
-        if "relevance_score" not in columns:
-            conn.execute("ALTER TABLE jobs ADD COLUMN relevance_score REAL NOT NULL DEFAULT 0")
-        if "relevance_evidence" not in columns:
-            conn.execute("ALTER TABLE jobs ADD COLUMN relevance_evidence TEXT")
-        if "required_degree_min" not in columns:
-            conn.execute("ALTER TABLE jobs ADD COLUMN required_degree_min INTEGER")
-        if "required_years_min" not in columns:
-            conn.execute("ALTER TABLE jobs ADD COLUMN required_years_min INTEGER")
-        if "analysis_facts" not in columns:
-            conn.execute("ALTER TABLE jobs ADD COLUMN analysis_facts TEXT")
-        if "location_cache" not in columns:
-            conn.execute("ALTER TABLE jobs ADD COLUMN location_cache TEXT")
-        if "apply_type" not in columns:
-            conn.execute("ALTER TABLE jobs ADD COLUMN apply_type TEXT NOT NULL DEFAULT 'unknown'")
+        _add_missing_columns(conn, "jobs", {
+            "relevance_tier": "TEXT NOT NULL DEFAULT 'out_of_focus'",
+            "relevance_score": "REAL NOT NULL DEFAULT 0",
+            "relevance_evidence": "TEXT",
+            "required_degree_min": "INTEGER",
+            "required_years_min": "INTEGER",
+            "analysis_facts": "TEXT",
+            "location_cache": "TEXT",
+            "apply_type": "TEXT NOT NULL DEFAULT 'unknown'",
+        })
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS jobs_fingerprint_unique_idx ON jobs (canonical_fingerprint)")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS job_areas_one_primary_idx ON job_areas (job_id) WHERE is_primary = 1")
         # Sin este índice cada oferta escaneaba toda la tabla job_sources (4 s por consulta con ~2 000 ofertas).
         conn.execute("CREATE INDEX IF NOT EXISTS job_sources_job_seen_idx ON job_sources (job_id, last_seen_at DESC)")
         conn.execute("CREATE INDEX IF NOT EXISTS job_sources_external_idx ON job_sources (source_id, external_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS job_scores_profile_idx ON job_scores (profile_id, total_score DESC)")
-        application_columns = {row[1] for row in conn.execute("PRAGMA table_info(applications)")}
-        for column in ("personal_archived_at", "rejected_at"):
-            if column not in application_columns:
-                conn.execute(f"ALTER TABLE applications ADD COLUMN {column} TEXT")
+        _add_missing_columns(conn, "applications", {"personal_archived_at": "TEXT", "rejected_at": "TEXT"})
         conn.execute("CREATE INDEX IF NOT EXISTS applications_job_idx ON applications (job_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS jobs_relevance_idx ON jobs (relevance_tier, relevance_score DESC, is_active)")
         conn.execute("CREATE INDEX IF NOT EXISTS jobs_active_canonical_pub_idx ON jobs (is_active, duplicate_status, published_at DESC)")
@@ -226,10 +224,9 @@ def _ensure_runtime_schema(conn: sqlite3.Connection) -> None:
             "model TEXT NOT NULL, prompt_tokens INTEGER NOT NULL DEFAULT 0, completion_tokens INTEGER NOT NULL DEFAULT 0, "
             "created_at TEXT NOT NULL DEFAULT (now()))"
         )
-        usage_columns = {row[1] for row in conn.execute("PRAGMA table_info(agent_usage)")}
-        for column in ("prompt_cache_hit_tokens", "duration_ms", "first_text_ms"):
-            if column not in usage_columns:
-                conn.execute(f"ALTER TABLE agent_usage ADD COLUMN {column} INTEGER")
+        _add_missing_columns(conn, "agent_usage", {
+            "prompt_cache_hit_tokens": "INTEGER", "duration_ms": "INTEGER", "first_text_ms": "INTEGER",
+        })
         conn.execute(
             "CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()), title TEXT NOT NULL, "
             "data TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (now()), updated_at TEXT NOT NULL DEFAULT (now()))"
@@ -241,10 +238,7 @@ def _ensure_runtime_schema(conn: sqlite3.Connection) -> None:
         conn.execute("CREATE TRIGGER IF NOT EXISTS agent_memories_ad AFTER DELETE ON agent_memories BEGIN INSERT INTO agent_memories_fts(agent_memories_fts, rowid, topic_key, content) VALUES ('delete', old.rowid, old.topic_key, old.content); END")
         conn.execute("CREATE TRIGGER IF NOT EXISTS agent_memories_au AFTER UPDATE ON agent_memories BEGIN INSERT INTO agent_memories_fts(agent_memories_fts, rowid, topic_key, content) VALUES ('delete', old.rowid, old.topic_key, old.content); INSERT INTO agent_memories_fts(rowid, topic_key, content) VALUES (new.rowid, new.topic_key, new.content); END")
         conn.executescript(_schema_section("-- Response-driven processes", "-- End response-driven processes"))
-        process_columns = {row[1] for row in conn.execute("PRAGMA table_info(processes)")}
-        for column in ("archived_at", "rejected_at"):
-            if column not in process_columns:
-                conn.execute(f"ALTER TABLE processes ADD COLUMN {column} TEXT")
+        _add_missing_columns(conn, "processes", {"archived_at": "TEXT", "rejected_at": "TEXT"})
         if current_version < 6:
             conn.execute("""INSERT OR IGNORE INTO processes
                 (job_id, source_application_id, company, title, url, stage, notes, created_at, updated_at)

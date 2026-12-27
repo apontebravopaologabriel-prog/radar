@@ -2,9 +2,10 @@
 
 import re
 
-from radar.geolocation import infer_location, mentioned_district_spans
+from radar.geolocation import CALLAO_DISTRICTS, infer_location, mentioned_district_spans
 from radar.normalize import normalize_text
 
+_CALLAO_LABELS = {label.casefold() for label in CALLAO_DISTRICTS}
 TRIGGER = re.compile(
     r"\b(?:trasladarse|movilizarse|desplazarse|desplazamientos?|acudir|asistir|visitar|visitas?|rotar|rotacion|volante)\b"
 )
@@ -93,12 +94,82 @@ def _is_alternative(norm: str, spans) -> bool:
 
 def _result(segment: str, norm: str, spans, anchor: int, *, primary: set[str]) -> str | None:
     labels = {label for _, _, label in spans}
-    if not labels:
-        return None
     if labels <= primary:
         return None
     quote = _quote(segment, anchor, spans)
     return f"Sedes alternativas: {quote}" if _is_alternative(norm, spans) else quote
+
+
+def _movement_evidence(segment, norm, active, primary):
+    for trigger in TRIGGER.finditer(norm):
+        start, end = trigger.span()
+        before = norm[:start]
+        if NEGATED_TRIGGER.search(before):
+            continue
+        if trigger.group() in {"asistir", "acudir"}:
+            if not re.search(r"\b(?:a|en)\b", norm[end:end + 25]):
+                continue
+            if not (STRONG_TRIGGER.search(before) or WORK_BEFORE.search(before) or CADENCE.search(norm)
+                    or re.search(r"\b(?:sede|oficina|almacen|planta)\b", norm)):
+                continue
+        if trigger.group() not in {"visitar", "visitas"} and re.search(
+            r"\b(?:gestionar|responsable de|encargado de)\b[^.;•*]{0,45}$", before
+        ):
+            continue
+        candidates = [span for span in active if start <= span[0] <= end + 90]
+        if result := _result(segment, norm, candidates, start, primary=primary):
+            return result
+    return None
+
+
+def _attendance_anchor(norm, active, labels, primary, is_title):
+    if not is_title and not WORK_CONTEXT.search(norm):
+        return None
+    if len(active) == 1 and TRAINING.search(norm[active[0][1]:active[0][1] + 50]):
+        return None
+    if len(labels) == 1 and not primary and not re.search(
+        r"\b(?:trabajar|laborar|asistir|acudir|presencial\w*|oficina\w*|sede\w*|modalidad|asistencia)\b", norm
+    ):
+        return None
+    for cadence in CADENCE.finditer(norm):
+        if not re.search(r"\b(?:descanso|libre|off)\b[^.;•*]{0,30}$", norm[:cadence.start()]):
+            return cadence.start()
+    return None
+
+
+def _multiple_sites(norm, active, is_title):
+    before = norm[:active[0][0]]
+    if not (is_title or WORK_BEFORE.search(before) or WORK_CONTEXT.search(before) or re.search(
+        r"\bde acuerdo a (?:necesidad|asignacion)\b|\bsegun (?:asignacion|disponibilidad|necesidad|requerimiento|operacion)\b", norm
+    )):
+        return False
+    if re.search(r"\b(?:entre sedes|ambas sedes|dos sedes|otra sede|otros almacenes)\b", norm):
+        return True
+    starts = [0, *(span[1] for span in active[:-1])]
+    gaps = [norm[start:span[0]] for start, span in zip(starts, active, strict=True)]
+    if sum(bool(re.search(r"\bsede\b", gap)) for gap in gaps) >= 2:
+        return True
+    connectors = gaps[1:]
+    if all("," in gap and not re.search(r"\b(?:y|o)\b", gap) for gap in connectors) and not re.search(r"\bsedes\b", norm):
+        return False
+    return any(re.search(r"(?:,|\by\b|\bo\b)", gap) for gap in connectors) or (
+        any("/" in gap for gap in connectors) and bool(re.search(r"\b(?:sedes|base|lugar de trabajo|asignacion)\b", norm))
+    )
+
+
+def _different_location(segment, norm, spans, active, primary):
+    in_callao = any(label.casefold() in _CALLAO_LABELS for label in primary)
+    for match in EXPLICIT_LOCATION.finditer(norm):
+        for span in active:
+            if not (match.start() <= span[0] <= match.end() + 55) or span[2] in primary:
+                continue
+            if span[2] == "Callao" and in_callao:
+                continue
+            if any(label in primary and (0 <= span[0] - end <= 45 or 0 <= start - span[1] <= 40)
+                   for start, end, label in spans):
+                continue
+            return f"Ubicación distinta en el aviso: {_quote(segment, match.start(), [span])}"
+    return None
 
 
 def additional_worksite(description: str | None, location: str | None = None, title: str | None = None) -> str | None:
@@ -127,75 +198,16 @@ def additional_worksite(description: str | None, location: str | None = None, ti
         if not active:
             continue
 
-        # 1) Explicit movement, visits or rotation.
-        for trigger in TRIGGER.finditer(norm):
-            if NEGATED_TRIGGER.search(norm[:trigger.start()]):
-                continue
-            word = trigger.group()
-            if word in {"asistir", "acudir"} and not re.search(r"\b(?:a|en)\b", norm[trigger.end():trigger.end() + 25]):
-                continue
-            if word in {"asistir", "acudir"} and not (STRONG_TRIGGER.search(norm[:trigger.start()]) or WORK_BEFORE.search(norm[:trigger.start()]) or CADENCE.search(norm) or re.search(r"\b(?:sede|oficina|almacen|planta)\b", norm)):
-                continue
-            if re.search(r"\b(?:gestionar|responsable de|encargado de)\b[^.;•*]{0,45}$", norm[:trigger.start()]) and word not in {"visitar", "visitas"}:
-                continue
-            candidates = [span for span in active if trigger.start() <= span[0] <= trigger.end() + 90]
-            result = _result(segment, norm, candidates, trigger.start(), primary=primary)
-            if result:
-                return result
-
-        # 2) Attendance cadence, in either order: place + frequency or frequency + place.
-        for cadence in CADENCE.finditer(norm):
-            if re.search(r"\b(?:descanso|libre|off)\b[^.;•*]{0,30}$", norm[:cadence.start()]):
-                continue
-            if not WORK_CONTEXT.search(norm) and not is_title:
-                continue
-            candidates = active
-            labels = {label for _, _, label in candidates}
-            if len(candidates) == 1 and TRAINING.search(norm[candidates[0][1]:candidates[0][1] + 50]):
-                continue
-            has_attendance = bool(re.search(r"\b(?:trabajar|laborar|asistir|acudir|presencial\w*|oficina\w*|sede\w*|modalidad|asistencia)\b", norm))
-            if len(labels) < 2 and labels and labels <= primary:
-                continue
-            if len(labels) == 1 and primary and labels == primary:
-                continue
-            if len(labels) == 1 and not primary and not has_attendance:
-                continue
-            result = _result(segment, norm, candidates, cadence.start(), primary=primary)
-            if result:
-                return result
-
-        # 3) Two work locations in one clause, including alternatives.
         labels = {label for _, _, label in active}
-        if len(labels) >= 2:
-            first_start = active[0][0]
-            before_first = norm[:first_start]
-            explicit_work = bool(WORK_BEFORE.search(before_first) or WORK_CONTEXT.search(before_first) or is_title or re.search(r"\bde acuerdo a (?:necesidad|asignacion)\b|\bsegun (?:asignacion|disponibilidad|necesidad|requerimiento|operacion)\b", norm))
-            connectors = [norm[active[i][1]:active[i + 1][0]] for i in range(len(active) - 1)]
-            list_connector = any(re.search(r"(?:,|\by\b|\bo\b)", connector) for connector in connectors)
-            slash_connector = any("/" in connector for connector in connectors) and bool(re.search(r"\b(?:sedes|base|lugar de trabajo|asignacion)\b", norm))
-            between_sites = bool(re.search(r"\b(?:entre sedes|ambas sedes|dos sedes|otra sede|otros almacenes)\b", norm))
-            repeated_sede, previous_end = 0, 0
-            for span in active:
-                if re.search(r"\bsede\b", norm[previous_end:span[0]]):
-                    repeated_sede += 1
-                previous_end = span[1]
-            repeated_sede = repeated_sede >= 2
-            comma_only = bool(connectors) and all("," in connector and not re.search(r"\b(?:y|o)\b", connector) for connector in connectors)
-            if (not comma_only or between_sites or repeated_sede or re.search(r"\bsedes\b", norm)) and explicit_work and (list_connector or slash_connector or between_sites or repeated_sede):
-                result = _result(segment, norm, active, first_start, primary=primary)
-                if result:
-                    return result
-
-        # 4) The portal district differs from the explicit work location in the posting.
-        if primary and not is_title:
-            for match in EXPLICIT_LOCATION.finditer(norm):
-                for span in active:
-                    if not (match.start() <= span[0] <= match.end() + 55) or span[2] in primary:
-                        continue
-                    primary_before = [other for other in spans if other[2] in primary and other[1] <= span[0] and span[0] - other[1] <= 45]
-                    primary_after = [other for other in spans if other[2] in primary and span[1] <= other[0] <= span[1] + 40]
-                    callao_districts = {label.casefold() for label in primary if label.casefold() in {"bellavista", "callao", "carmen de la legua reynoso", "la perla", "la punta", "mi perú", "ventanilla"}}
-                    if primary_before or primary_after or (span[2] == "Callao" and callao_districts):
-                        continue
-                    return f"Ubicación distinta en el aviso: {_quote(segment, match.start(), [span])}"
+        if labels <= primary:
+            continue
+        if result := _movement_evidence(segment, norm, active, primary):
+            return result
+        anchor = _attendance_anchor(norm, active, labels, primary, is_title)
+        if anchor is not None:
+            return _result(segment, norm, active, anchor, primary=primary)
+        if len(labels) >= 2 and _multiple_sites(norm, active, is_title):
+            return _result(segment, norm, active, active[0][0], primary=primary)
+        if primary and not is_title and (result := _different_location(segment, norm, spans, active, primary)):
+            return result
     return None

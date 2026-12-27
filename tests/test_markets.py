@@ -32,12 +32,15 @@ def test_shared_offer_has_independent_classifications_and_identity():
         assert conn.execute("SELECT count(*) FROM job_market_classifications").fetchone()[0] == len(list_packs())
 
 
-def test_reingestion_replaces_skills_in_both_projections():
+def test_reingestion_replaces_canonical_skills_and_market_projections():
     raw = RawJob("test", "Analista de Datos", "Example", "https://example.com/data", description="Excel")
     ingest_jobs([raw])
     ingest_jobs([replace(raw, description="Python y SQL")])
     with connection() as conn:
+        canonical = {row[0] for row in conn.execute("SELECT s.name FROM job_skills js JOIN skills s ON s.id=js.skill_id")}
+        assert "SQL" in canonical and "Excel" not in canonical
         rows = conn.execute("SELECT skills FROM job_market_classifications WHERE market_id IN ('industrial_engineering','sistemas_software')").fetchall()
+    assert len(rows) == 2
     for row in rows:
         names = {item["name"] for item in json.loads(row[0])}
         assert "SQL" in names and "Excel" not in names

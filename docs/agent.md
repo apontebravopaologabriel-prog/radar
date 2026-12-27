@@ -17,14 +17,7 @@ The system prompt has two parts: operational rules (`SYSTEM_PROMPT` in `src/rada
 persona (`src/radar/agent/soul.md`, packaged with the `radar` package). The persona sets the voice and judgment style.
 Market packs determine classification; operational rules tell the agent how to use and report it.
 
-- Loads the selected pack's areas; ISEBoK describes Industrial, not the Systems/Software taxonomy.
-- Separates data (tool output) from inference or projection and states its confidence.
-- When comparing, always states the criterion (volume, median salary, mode, seniority, area mix).
-- Answers a greeting without calling tools; never runs `get_setup_status` or `get_today_feed` on its own.
-- Knows the person: name and CV headline are in the turn's context; `get_my_cv` gives the full history.
-- If classification rules changed since the last reclassification, the prompt adds a notice to run
-  `audit_classification` and propose `reclassify_jobs`.
-- Replies in Spanish, without announcing what it is about to do.
+Use the selected pack's areas (ISEBoK is specific to Industrial). Distinguish tool evidence from inference. When classification rules change, audit before proposing reclassification.
 
 Change personality in `soul.md`; update `help.md` when something visible changes.
 
@@ -86,7 +79,9 @@ Design decisions:
 - **Shortest path:** direct, typed tools first. SQL stays in the Analysis editor and in explicitly configured MCP clients. The fixed system prompt is separate from navigation and personal context; mutable data is attached to the current user request, not to system instructions.
 - **No limits that break the answer:** at most 8 steps per turn; the last step removes the tools. An identical
   repeated query is cut. Large results are trimmed per item (always valid JSON); older turns keep an excerpt.
-- **Format and speed:** the prompt asks for offers as a numbered list with the title as a link to the portal (never a table; tables only for 2-4 short columns), the title being an internal link `radar:job:<id>` that opens the offer in the map detail (`Markdown.tsx` dispatches `radar:open-job`; `RadarClient` handles it, fetching `GET /api/jobs/{id}` when the offer is not in the current lists) plus a `[portal ↗]` link to the original, 5 offers by default, ~120 words, and independent tools in the same step. `search_saved_jobs` returns `url` and `relevance_score`, so ranking offers needs no `get_job_details` per offer.
+- **Turn execution:** `run_turn` handles limits, context and retries. `_stream_step` forwards provider events and usage. `_dispatch_calls` validates requests, queues writes for confirmation and runs independent reads in parallel, preserving result order.
+- **Offer links:** `radar:job:<id>` opens the map detail via `radar:open-job`, fetching missing offers by ID. The portal URL remains separate.
+- **Tracking:** `favorite_job` and `track_job_application` accept exact IDs. For text, search existing applications first, then canonical historical titles and companies, including inactive postings. Multiple matches return candidates without writing. Prefer IDs for batches.
 - **Light tools:** `search_saved_jobs` returns an excerpt; use `get_job_details` for the full card. Follow `next_offset` with unchanged filters. For personal discovery use `triage='eligible'` (compatible + verify); `all` includes conflicts, or request one status. These use the selected market's saved conditions, not an application approval. Generic searches and capture stay independent. `get_my_cv(preferences_only=true, market_id=...)` reads the same criteria and preferred locations/modes without CV content. Without an explicit market, this CV tool uses the active career.
 - **Not changeable by the agent:** API key, read-only mode and token cap (the person changes them in Settings).
   It never applies to jobs or sends messages.
@@ -97,9 +92,7 @@ Every chat write needs one explicit confirmation of a matching, unexpired propos
 
 ## Interface
 
-Floating window (`Ctrl+J`) or panel pinned right on desktop. Terminal look (12 px text,
-square corners, hidden scrollbars, Claude Code style colors). The empty conversation shows a banner with the
-mark, version, model, career and active offers. The top bar shows the conversation title (click or `/rename`).
+Open the floating window with `Ctrl+J` or pin it to the right on desktop.
 
 | Key | Action |
 | --- | --- |
@@ -118,18 +111,7 @@ mark, version, model, career and active offers. The top bar shows the conversati
 
 ### Commands
 
-Names follow Claude Code, with Spanish aliases. `local` commands use the API and spend no tokens
-(`COMMANDS` in `frontend/components/agent/commands.ts`).
-
-- Temporary window (closes with `Esc`, not part of the conversation): `/help`, `/keys`, `/status`, `/doctor`,
-  `/tools`, `/context`, `/cost`, `/profile`.
-- Short notice: `/copy`, `/export`, `/pin`, `/readonly`, `/refresh`, and `/model` or `/effort` with an argument.
-- Answer in chat: `/today`, `/map`, `/pipeline`, `/skills`, `/compact`, `/memory`. Use `/refresh estado` to read capture progress without model tokens.
-- Pickers: `/model` and `/effort` share one (`↑↓` model, `←→` effort: `auto`, `none`, `low`, `high`, `max`;
-  `Enter` applies); `/resume` lists conversations (type to filter by title or content, `Enter` opens, `Ctrl+D`
-  deletes after confirmation).
-- `/plan` (plan mode), `/delete todo` (needs `/delete todo confirmar`), `/rename`, `/clear` (`/new`).
-- Ask the model: `/learn`, `/triaje`, `/beneficios`.
+Use `/help` for the current command list and `/keys` for shortcuts. Names, aliases and execution modes live in [COMMANDS](../frontend/components/agent/commands.ts). Local commands such as `/refresh estado` use the API without model tokens.
 
 ### Screen context
 

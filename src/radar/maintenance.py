@@ -9,7 +9,11 @@ from typing import Any
 from radar.careers import active_pack, list_packs
 from radar.classify import classify
 from radar.db.database import connection
-from radar.db.repository import _write_areas, recompute_other_market_scores, recompute_scores
+from radar.db.repository import (
+    recompute_other_market_scores,
+    recompute_scores,
+    write_classification,
+)
 from radar.domain.models import RawJob
 from radar.settings import get_setting, set_setting
 from radar.taxonomy import infer_relevance
@@ -104,14 +108,7 @@ def reclassify_jobs() -> dict[str, Any]:
                 if not updated:
                     skipped += 1
                     continue
-                _write_areas(conn, row[0], classified)
-                conn.execute("DELETE FROM job_skills WHERE job_id=%s", (row[0],))
-                for skill, evidence in classified.skills:
-                    conn.execute(
-                        """INSERT INTO job_skills(job_id,skill_id,requirement_type,importance,confidence,evidence)
-                        SELECT %s,id,%s,0.7,%s,%s FROM skills WHERE name=%s""",
-                        (row[0], evidence.requirement_type, evidence.confidence, evidence.evidence, skill),
-                    )
+                write_classification(conn, row[0], classified)
                 changed += int((row[5], row[6], row[7], row[8]) != (
                     classified.primary_area.value, relevance.tier, relevance.score, relevance.evidence))
     projections = {p.id: backfill_market(p.id) for p in list_packs()}

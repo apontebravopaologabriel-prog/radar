@@ -35,18 +35,6 @@ _HEADINGS = {
 }
 
 
-def _section_lines(lines: list[str]) -> dict[str, list[str]]:
-    sections: dict[str, list[str]] = {}
-    current = "header"
-    for line in lines:
-        heading = _HEADINGS.get(normalize_text(line).strip(": "))
-        if heading:
-            current = heading
-        else:
-            sections.setdefault(current, []).append(line)
-    return sections
-
-
 def extract_text(data: bytes, filename: str) -> str:
     if not data or len(data) > MAX_BYTES:
         raise ValueError("Adjunta un CV de hasta 8 MB.")
@@ -108,10 +96,7 @@ def dates_in(text):
     return dates
 
 
-def parse_text(text: str, career_id: str, filename="") -> dict:
-    pack = load_pack(career_id)
-    lines = [re.sub(r"\s+", " ", line).strip() for line in text.splitlines() if line.strip()]
-    sections = _section_lines(lines)
+def _parse_contact(text: str) -> dict[str, str]:
     contact = {}
     email = re.search(r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}", text)
     phone = re.search(r"(?<!\d)(?:\+51[ -]?)?9(?:[ -]?\d){8}(?!\d)", text)
@@ -122,42 +107,52 @@ def parse_text(text: str, career_id: str, filename="") -> dict:
     linkedin = re.search(r"(?:https?://)?(?:www\.)?linkedin\.com/in/[\w%-]+/?", text, re.IGNORECASE)
     if linkedin:
         contact["linkedin"] = "https://" + re.sub(r"^https?://", "", linkedin.group(), flags=re.IGNORECASE)
-    name = ""
+    return contact
+
+
+def _parse_name(lines: list[str]) -> str:
     for line in lines[:6]:
         candidate = re.sub(r"^(?:nombre(?: completo)?\s*:)\s*", "", line, flags=re.IGNORECASE)
         if 2 <= len(candidate.split()) <= 6 and len(candidate) <= 80 and not re.search(r"[\d@:/|]", candidate) and not re.search(
             r"curriculum|vitae|ingenier|bachiller|estudiant|egresad|perfil|experiencia|profesional", normalize_text(candidate)
         ):
-            name = candidate
-            break
+            return candidate
+    return ""
+
+
+def _parse_sections(lines: list[str]) -> tuple[dict[str, list[str]], list[dict], list[int]]:
+    # Keep original indices: dates, company names and bullets depend on adjacent lines.
+    sections: dict[str, list[str]] = {}
     education = []
-    academic = False
+    experience_rows = []
+    section = "header"
     institution = ""
-    for line in lines:
+    for i, line in enumerate(lines):
         norm = normalize_text(line)
-        if _HEADINGS.get(norm.strip(": ")) == "education":
-            academic = True
+        if heading := _HEADINGS.get(norm.strip(": ")):
+            section = heading
+            if section != "education":
+                institution = ""
             continue
-        if _HEADINGS.get(norm.strip(": ")) not in {None, "education"}:
-            academic = False
-            institution = ""
-        if academic and re.search(r"\b(?:universidad|instituto)\b", norm):
-            institution = line[:300]
-        if (academic or re.search(r"^(?:estudiante|egresad[oa]|bachiller|titulad[oa])\b", norm)) and any(re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", norm)
+        sections.setdefault(section, []).append(line)
+        if section == "experience":
+            experience_rows.append(i)
+        if section == "education":
+            if re.search(r"\b(?:universidad|instituto)\b", norm):
+                institution = line[:300]
+        elif not re.search(r"^(?:estudiante|egresad[oa]|bachiller|titulad[oa])\b", norm):
+            continue
+        if any(re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", norm)
                for aliases in qualification_aliases().values() for alias in aliases):
             status = re.search(r"\b(?:en curso|estudiante|egresad[oa]|bachiller|titulad[oa])\b", norm)
             education.append({"program": line[:300], "institution": institution, "status": status.group() if status else ""})
+    return sections, education, experience_rows
+
+
+def _parse_experience(lines: list[str], rows: list[int]) -> list[dict]:
     experience = []
-    section = ""
-    for i, line in enumerate(lines):
-        norm = normalize_text(line).strip(": ")
-        if _HEADINGS.get(norm) == "experience":
-            section = "experience"
-            continue
-        if _HEADINGS.get(norm) not in {None, "experience"}:
-            section = ""
-        if section != "experience":
-            continue
+    for i in rows:
+        line = lines[i]
         role_line = re.sub(r"^cargo\s*:\s*", "", line, flags=re.IGNORECASE)
         is_role = re.match(r"^(?:analista|asistente|auxiliar|ingenier[oa]|practicante|supervisor|jefe|gerente|coordinador|tecnico|desarrollador)\b", normalize_text(role_line))
         if " | " in line or " — " in line:
@@ -180,9 +175,10 @@ def parse_text(text: str, career_id: str, filename="") -> dict:
             elif entry["bullets"]:
                 break
         experience.append(entry)
-    normalized = normalize_text(text)
-    detected = [name for name, aliases in pack.skill_aliases.items()
-                if any(re.search(rf"(?<!\w){re.escape(normalize_text(alias))}(?!\w)", normalized) for alias in (name, *aliases))]
+    return experience
+
+
+def _parse_extras(sections: dict[str, list[str]]) -> dict[str, list[dict]]:
     extras: dict[str, list[dict]] = {key: [] for key in ("certifications", "projects", "languages")}
     for key, collected in extras.items():
         for line in sections.get(key, []):
@@ -212,6 +208,20 @@ def parse_text(text: str, career_id: str, filename="") -> dict:
                     item["date"] = dates[0]
             if item["name"]:
                 collected.append(item)
+    return extras
+
+
+def parse_text(text: str, career_id: str, filename="") -> dict:
+    pack = load_pack(career_id)
+    lines = [re.sub(r"\s+", " ", line).strip() for line in text.splitlines() if line.strip()]
+    sections, education, experience_rows = _parse_sections(lines)
+    experience = _parse_experience(lines, experience_rows)
+    name = _parse_name(lines)
+    contact = _parse_contact(text)
+    extras = _parse_extras(sections)
+    normalized = normalize_text(text)
+    detected = [skill for skill, aliases in pack.skill_aliases.items()
+                if any(re.search(rf"(?<!\w){re.escape(normalize_text(alias))}(?!\w)", normalized) for alias in (skill, *aliases))]
     header = sections.get("header", [])
     headline = next((line for line in header if line != name and not re.search(r"[\d@:/|]", line)
                      and not re.search(r"curriculum|vitae", normalize_text(line))), "")
