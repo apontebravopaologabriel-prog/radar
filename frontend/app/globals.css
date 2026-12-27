@@ -143,7 +143,6 @@ select:focus, label input:focus, .search-box:focus-within { border-color: #10a37
 .hidden-reason { display: block; margin-top: 8px; color: #9fe8d4; font-size: 9px; }
 /* Keep Leaflet's high-z-index panes below the floating controls and tray. */
 .map-canvas.leaflet-container { isolation: isolate; background: #212121; font: inherit; }
-.district-tooltip { border: 0; border-radius: 5px; color: #c9fff7; background: #10272bdd; box-shadow: 0 2px 8px #00000066; font-size: 10px; font-weight: 700; text-align: center; }
 .map-loading { display: grid; height: 100%; min-height: 0; place-items: center; color: var(--muted); font-size: 12px; }
 
 .maplibregl-ctrl-group { overflow: hidden; border: 1px solid #35464d; border-radius: 7px; background: #17242bcc; box-shadow: 0 2px 8px #00000066; }
@@ -471,8 +470,6 @@ select:focus, label input:focus { border-color: #bdbdbd; box-shadow: 0 0 0 2px #
 .job-popover .popover-grid strong { font-size: 11px; }
 .job-popover .popover-description { font-size: 12px; line-height: 1.55; text-align: left; }
 .job-popover .popover-description p, .job-popover .popover-description h4, .job-popover .popover-description li { text-align: left; }
-.district-tooltip { border: 0; border-radius: 0; color: #bdbdbd; background: transparent; box-shadow: none; font-size: 10px; font-weight: 500; }
-.district-tooltip::before { display: none; }
 .job-popover .hide-button, .job-popover .restore-button { font-size: 10px; }
 .popover-actions { justify-content: flex-end; }
 .popover-applied-button { position: absolute; top: 7px; right: 66px; display: grid; place-items: center; width: 22px; min-width: 22px; height: 22px; margin: 0; padding: 0; border: 1px solid #5d5d5d; background: transparent; color: #a0a0a0; font-size: 12px; line-height: 1; }
@@ -649,11 +646,7 @@ solo ícono */
 .leaflet-count-label { pointer-events: none; background: transparent; border: 0; }
 .leaflet-count-label span {
   display: inline-block; transform: translate(-50%, -50%); white-space: nowrap;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   color: #bdbdbd; font-size: 11px; font-weight: 500;
-  text-shadow: -1px -1px 0 #050505, 1px -1px 0 #050505, -1px 1px 0 #050505, 1px 1px 0 #050505, 0 0 3px #050505;
+  text-shadow: 0 1px 2px #050505;
 }
-.leaflet-tooltip.district-tooltip {
-  background: #171717f2; color: #e6e6e6; border: 1px solid #555; border-radius: 0;
-  box-shadow: 0 4px 14px #0008; font-size: 11px; padding: 4px 8px;
-}
-.leaflet-tooltip.district-tooltip::before { display: none; }

@@ -144,7 +144,7 @@ Large-company evidence uses 2025 annual individual SMV income reported in PEN, a
 ```
 
 Saving the profile recalculates scores of active offers. Events never delete earlier versions. Settings →
-Profile and the agent edit the same data (see [cv.md](cv.md#profile-editing)).
+Profile and the agent edit the same data (see [cv.md](cv.md#factual-editing-and-storage)).
 
 ## Data maintenance commands
 

@@ -15,7 +15,8 @@ const PERU_ZOOM = 5.5;
 const WORLD_CENTER: L.LatLngExpression = [15.0, -20.0];
 const WORLD_ZOOM = 2.3;
 const DARK_RASTER_TILES = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}";
-const DISTRICT_COLORS = ["#111111", "#202020", "#363636", "#555555", "#858585", "#c8c8c8"];
+const DISTRICT_STOPS: [number, string][] = [[0, "#080808"], [1, "#171717"], [3, "#303030"], [8, "#555555"], [15, "#878787"], [30, "#c8c8c8"]];
+const REGION_STOPS: [number, string][] = [[0, "#080808"], [1, "#242424"], [3, "#3c3c3c"], [10, "#626262"], [25, "#909090"], [60, "#c8c8c8"]];
 
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[ch] || ch));
@@ -23,7 +24,8 @@ function escapeHtml(value: string) {
 
 type CountLabel = { label: string; count: number; latitude: number; longitude: number };
 
-function addCountLabels(map: L.Map, items: CountLabel[]) {
+function addCountLabels(target: L.LayerGroup, map: L.Map, items: CountLabel[]) {
+  target.clearLayers();
   const placed: L.Point[] = [];
   for (const item of [...items].sort((a, b) => b.count - a.count)) {
     const pt = map.latLngToLayerPoint([item.latitude, item.longitude]);
@@ -37,13 +39,16 @@ function addCountLabels(map: L.Map, items: CountLabel[]) {
         html: `<span>${escapeHtml(item.label)} · ${item.count}</span>`,
         iconSize: [0, 0],
       }),
-    }).addTo(map);
+    }).addTo(target);
   }
 }
 
-function colorForCount(count: number, max: number) {
-  if (!count || !max) return DISTRICT_COLORS[0];
-  return DISTRICT_COLORS[Math.min(DISTRICT_COLORS.length - 1, Math.ceil((count / max) * (DISTRICT_COLORS.length - 1)))];
+function colorForCount(count: number, stops: [number, string][]) {
+  let color = stops[0][1];
+  for (const [threshold, hex] of stops) {
+    if (count >= threshold) color = hex;
+  }
+  return color;
 }
 
 function jobsByDistrict(jobs: Job[]) {
@@ -73,9 +78,14 @@ function jobsByCountry(jobs: Job[]) {
   return counts;
 }
 
-export default function LeafletMapView({ jobs, mode, radarCenter, radarRadiusKm, radarDistrictKey, selectedDistrictKey, selectedDepartmentKey = null, selectedCountryCode = null, onSelectJob, onSelectDistrict, onSelectDepartment, onSelectCountry, resetRevision = 0 }: MapViewProps) {
+export default function LeafletMapView({ jobs, mode, radarCenter, radarRadiusKm, radarDistrictKey, selectedDistrictKey, selectedDepartmentKey = null, selectedCountryCode = null, onSelectJob, onSelectDistrict, onSelectDepartment, onSelectCountry, onPickRadarCenter, resetRevision = 0 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const dataLayerRef = useRef<L.LayerGroup | null>(null);
+  const labelsLayerRef = useRef<L.LayerGroup | null>(null);
+  const labelItemsRef = useRef<CountLabel[]>([]);
+  const modeRef = useRef(mode);
+  const pickCenterRef = useRef(onPickRadarCenter);
   const districtsRef = useRef<FeatureCollection<Polygon | MultiPolygon, Record<string, unknown>> | null>(null);
   const departmentsRef = useRef<FeatureCollection<Polygon | MultiPolygon, { department_key: string; department_label: string }> | null>(null);
   const countriesRef = useRef<FeatureCollection<Polygon | MultiPolygon, { country_code: string; country_label: string }> | null>(null);
@@ -87,16 +97,47 @@ export default function LeafletMapView({ jobs, mode, radarCenter, radarRadiusKm,
   const [geoVersion, setGeoVersion] = useState(0);
 
   useEffect(() => {
+    modeRef.current = mode;
+    pickCenterRef.current = onPickRadarCenter;
+  });
+
+  useEffect(() => {
     if (!containerRef.current) return;
-    const map = L.map(containerRef.current, { minZoom: 1, maxZoom: 17, zoomControl: false, attributionControl: false, preferCanvas: true }).setView(INITIAL_CENTER, INITIAL_ZOOM);
-    L.tileLayer(DARK_RASTER_TILES, { maxZoom: 17, maxNativeZoom: 16 }).addTo(map);
-    const onZoom = () => setGeoVersion((v) => v + 1);
+    const map = L.map(containerRef.current, {
+      minZoom: 1,
+      maxZoom: 17,
+      zoomSnap: 0.25,
+      zoomDelta: 0.5,
+      wheelPxPerZoomLevel: 90,
+      zoomControl: false,
+      attributionControl: false,
+      preferCanvas: true,
+    }).setView(INITIAL_CENTER, INITIAL_ZOOM);
+    L.tileLayer(DARK_RASTER_TILES, { maxZoom: 17, maxNativeZoom: 16, opacity: 0.42 }).addTo(map);
+    const dataLayer = L.layerGroup().addTo(map);
+    const labelsLayer = L.layerGroup().addTo(map);
+    dataLayerRef.current = dataLayer;
+    labelsLayerRef.current = labelsLayer;
+    // Re-evaluate label collision on zoom without tearing down GeoJSON layers.
+    const onZoom = () => addCountLabels(labelsLayer, map, labelItemsRef.current);
+    const onClick = (event: L.LeafletMouseEvent) => {
+      if (modeRef.current !== "radar" || !pickCenterRef.current) return;
+      pickCenterRef.current({ longitude: event.latlng.lng, latitude: event.latlng.lat });
+    };
     map.on("zoomend", onZoom);
+    map.on("click", onClick);
     mapRef.current = map;
     loadDistrictGeoJson()
       .then((payload) => { districtsRef.current = payload; setGeoVersion((v) => v + 1); })
       .catch(() => undefined);
-    return () => { map.off("zoomend", onZoom); map.remove(); mapRef.current = null; };
+    return () => {
+      map.off("zoomend", onZoom);
+      map.off("click", onClick);
+      map.remove();
+      mapRef.current = null;
+      dataLayerRef.current = null;
+      labelsLayerRef.current = null;
+    };
   }, []);
 
   useEffect(() => {
@@ -109,41 +150,38 @@ export default function LeafletMapView({ jobs, mode, radarCenter, radarRadiusKm,
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
-    // Keep Leaflet's shared canvas and dark raster basemap alive across offer updates.
-    map.eachLayer((layer) => { if (!(layer instanceof L.Renderer) && !(layer instanceof L.TileLayer)) map.removeLayer(layer); });
+    const dataLayer = dataLayerRef.current;
+    const labelsLayer = labelsLayerRef.current;
+    if (!map || !dataLayer || !labelsLayer) return;
+    dataLayer.clearLayers();
+    labelsLayer.clearLayers();
+    labelItemsRef.current = [];
     const prevMode = prevModeRef.current;
     prevModeRef.current = mode;
 
     if (mode === "departments") {
       const counts = jobsByDepartment(jobs);
-      const maxCount = Math.max(0, ...Array.from(counts.values()));
       if (departmentsRef.current) {
         L.geoJSON(departmentsRef.current, {
           interactive: true,
           style: (feature) => {
             const key = feature?.properties?.department_key || null;
             const selected = key !== null && key === selectedDepartmentKey;
-            return { color: selected ? "#f4f4f4" : "#737373", weight: selected ? 3.2 : 0.9, fillColor: colorForCount(key ? counts.get(key) || 0 : 0, maxCount), fillOpacity: selected ? 0.86 : 0.62 };
+            return { color: selected ? "#f4f4f4" : "#737373", opacity: selected ? 1 : 0.65, weight: selected ? 3.2 : 0.9, fillColor: colorForCount(key ? counts.get(key) || 0 : 0, REGION_STOPS), fillOpacity: selected ? 0.86 : 0.68 };
           },
           onEachFeature: (feature, layer) => {
             const key = feature.properties?.department_key;
-            const label = feature.properties?.department_label || "";
-            const count = key ? counts.get(key) || 0 : 0;
-            if (count) layer.bindTooltip(`${label} · ${count}`, { sticky: true, className: "district-tooltip" });
             if (key) layer.on("click", () => onSelectDepartment?.(key));
           },
-        }).addTo(map);
+        }).addTo(dataLayer);
       }
       const prevDep = prevDepartmentRef.current;
       prevDepartmentRef.current = selectedDepartmentKey;
-      addCountLabels(
-        map,
-        [...counts.entries()].flatMap(([key, count]) => {
-          const meta = departmentMeta(key);
-          return meta ? [{ label: meta.name, count, latitude: meta.latitude, longitude: meta.longitude }] : [];
-        }),
-      );
+      labelItemsRef.current = [...counts.entries()].flatMap(([key, count]) => {
+        const meta = departmentMeta(key);
+        return meta ? [{ label: meta.name, count, latitude: meta.latitude, longitude: meta.longitude }] : [];
+      });
+      addCountLabels(labelsLayer, map, labelItemsRef.current);
       if (selectedDepartmentKey) {
         const meta = departmentMeta(selectedDepartmentKey);
         if (meta) map.fitBounds([[meta.bbox[1], meta.bbox[0]], [meta.bbox[3], meta.bbox[2]]], { maxZoom: 8 });
@@ -155,33 +193,27 @@ export default function LeafletMapView({ jobs, mode, radarCenter, radarRadiusKm,
 
     if (mode === "world") {
       const counts = jobsByCountry(jobs);
-      const maxCount = Math.max(0, ...Array.from(counts.values()));
       if (countriesRef.current) {
         L.geoJSON(countriesRef.current, {
           interactive: true,
           style: (feature) => {
             const code = feature?.properties?.country_code || null;
             const selected = code !== null && code === selectedCountryCode;
-            return { color: selected ? "#f4f4f4" : "#666666", weight: selected ? 2.8 : 0.7, fillColor: colorForCount(code ? counts.get(code) || 0 : 0, maxCount), fillOpacity: selected ? 0.86 : 0.62 };
+            return { color: selected ? "#f4f4f4" : "#666666", opacity: selected ? 1 : 0.6, weight: selected ? 2.8 : 0.7, fillColor: colorForCount(code ? counts.get(code) || 0 : 0, REGION_STOPS), fillOpacity: selected ? 0.86 : 0.68 };
           },
           onEachFeature: (feature, layer) => {
             const code = feature.properties?.country_code;
-            const label = feature.properties?.country_label || "";
-            const count = code ? counts.get(code) || 0 : 0;
-            if (count) layer.bindTooltip(`${label} · ${count}`, { sticky: true, className: "district-tooltip" });
             if (code) layer.on("click", () => onSelectCountry?.(code));
           },
-        }).addTo(map);
+        }).addTo(dataLayer);
       }
       const prevCountry = prevCountryRef.current;
       prevCountryRef.current = selectedCountryCode;
-      addCountLabels(
-        map,
-        [...counts.entries()].flatMap(([code, count]) => {
-          const meta = countryMeta(code);
-          return meta ? [{ label: meta.name, count, latitude: meta.latitude, longitude: meta.longitude }] : [];
-        }),
-      );
+      labelItemsRef.current = [...counts.entries()].flatMap(([code, count]) => {
+        const meta = countryMeta(code);
+        return meta ? [{ label: meta.name, count, latitude: meta.latitude, longitude: meta.longitude }] : [];
+      });
+      addCountLabels(labelsLayer, map, labelItemsRef.current);
       if (selectedCountryCode && selectedCountryCode !== "WW") {
         const meta = countryMeta(selectedCountryCode);
         if (meta) map.fitBounds([[meta.bbox[1], meta.bbox[0]], [meta.bbox[3], meta.bbox[2]]], { maxZoom: 5 });
@@ -192,29 +224,29 @@ export default function LeafletMapView({ jobs, mode, radarCenter, radarRadiusKm,
     }
 
     const counts = jobsByDistrict(jobs);
-    const maxCount = Math.max(0, ...Array.from(counts.values()));
 
     if (districtsRef.current) {
       const interactive = mode === "heatmap";
       L.geoJSON(districtsRef.current, {
         interactive,
         style: (feature) => {
-          if (!interactive) return { color: "#555555", weight: 0.8, fill: false };
+          if (!interactive) return { color: "#555555", opacity: 0.6, weight: 0.8, fill: false };
           const raw = String(feature?.properties?.distrito2 || feature?.properties?.distrito || "");
           const key = districtKey(raw);
           const selected = key !== null && key === selectedDistrictKey;
-          return { color: selected ? "#f4f4f4" : "#737373", weight: selected ? 3.2 : 0.8, fillColor: colorForCount(key ? counts.get(key) || 0 : 0, maxCount), fillOpacity: selected ? 0.86 : 0.62 };
+          return { color: selected ? "#f4f4f4" : "#737373", opacity: selected ? 1 : 0.62, weight: selected ? 3.2 : 0.8, fillColor: colorForCount(key ? counts.get(key) || 0 : 0, DISTRICT_STOPS), fillOpacity: selected ? 0.86 : 0.62 };
         },
         onEachFeature: (feature, layer) => {
           if (!interactive) return;
           const raw = String(feature.properties?.distrito2 || feature.properties?.distrito || "");
           const key = districtKey(raw);
-          const count = key ? counts.get(key) || 0 : 0;
-          if (count) layer.bindTooltip(`${raw} · ${count}`, { sticky: true, className: "district-tooltip" });
           if (key) layer.on("click", () => onSelectDistrict(key));
         },
-      }).addTo(map);
-      if (interactive) addCountLabels(map, districtGroups(jobs).map(({ district, ...point }) => ({ label: district, ...point })));
+      }).addTo(dataLayer);
+      if (interactive) {
+        labelItemsRef.current = districtGroups(jobs).map(({ district, ...point }) => ({ label: district, ...point }));
+        addCountLabels(labelsLayer, map, labelItemsRef.current);
+      }
     }
 
     if (mode === "jobs") {
@@ -223,23 +255,23 @@ export default function LeafletMapView({ jobs, mode, radarCenter, radarRadiusKm,
         const marker = L.circleMarker([job.latitude, job.longitude], { radius: 7, color: "#ffffff", weight: 2, fillColor: "#eeeeee", fillOpacity: 0.95 });
         marker.bindTooltip(job.title || "Oferta laboral");
         marker.on("click", () => onSelectJob(job.id));
-        marker.addTo(map);
+        marker.addTo(dataLayer);
       }
     }
 
     if (mode === "radar" && radarDistrictKey) {
-      for (const radius of [2, 5, 10]) L.circle([radarCenter.latitude, radarCenter.longitude], { radius: radius * 1000, color: "#858585", weight: radius === radarRadiusKm ? 3 : 1.2, opacity: radius === radarRadiusKm ? 0.95 : 0.45, dashArray: "5 5", fillColor: "#d5d5d5", fillOpacity: radius === radarRadiusKm ? 0.08 : 0.02 }).addTo(map);
-      L.circleMarker([radarCenter.latitude, radarCenter.longitude], { radius: 15, color: "#bdbdbd", weight: 1, fillColor: "#d5d5d5", fillOpacity: 0.18 }).addTo(map);
-      L.circleMarker([radarCenter.latitude, radarCenter.longitude], { radius: 6, color: "#ffffff", weight: 2, fillColor: "#eeeeee", fillOpacity: 1 }).addTo(map);
-      map.setView([radarCenter.latitude, radarCenter.longitude], 13, { animate: true, duration: 0.7 });
+      for (const radius of [2, 5, 10]) L.circle([radarCenter.latitude, radarCenter.longitude], { radius: radius * 1000, interactive: false, color: "#858585", weight: radius === radarRadiusKm ? 3 : 1.2, opacity: radius === radarRadiusKm ? 0.95 : 0.45, dashArray: "5 5", fillColor: "#d5d5d5", fillOpacity: radius === radarRadiusKm ? 0.08 : 0.02 }).addTo(dataLayer);
+      L.circleMarker([radarCenter.latitude, radarCenter.longitude], { radius: 15, interactive: false, color: "#bdbdbd", weight: 1, fillColor: "#d5d5d5", fillOpacity: 0.18 }).addTo(dataLayer);
+      L.circleMarker([radarCenter.latitude, radarCenter.longitude], { radius: 6, interactive: false, color: "#ffffff", weight: 2, fillColor: "#eeeeee", fillOpacity: 1 }).addTo(dataLayer);
+      map.setView([radarCenter.latitude, radarCenter.longitude], 13, { animate: true, duration: 0.5 });
     }
     const prevDistrict = prevDistrictRef.current;
     prevDistrictRef.current = selectedDistrictKey;
     if (selectedDistrictKey) {
       const selected = jobs.find((job) => districtKey(job.district) === selectedDistrictKey && job.latitude !== null && job.longitude !== null);
-      if (selected) map.setView([selected.latitude as number, selected.longitude as number], Math.max(map.getZoom(), 12));
+      if (selected) map.setView([selected.latitude as number, selected.longitude as number], Math.max(map.getZoom(), 12), { animate: true, duration: 0.5 });
     } else if ((prevDistrict || prevMode === "departments" || prevMode === "world") && mode !== "radar") {
-      map.setView(INITIAL_CENTER, INITIAL_ZOOM, { animate: true, duration: 0.7 });
+      map.setView(INITIAL_CENTER, INITIAL_ZOOM, { animate: true, duration: 0.5 });
     }
   }, [jobs, mode, radarCenter, radarRadiusKm, radarDistrictKey, selectedDistrictKey, selectedDepartmentKey, selectedCountryCode, onSelectDistrict, onSelectDepartment, onSelectCountry, onSelectJob, geoVersion]);
 
