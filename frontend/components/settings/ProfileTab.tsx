@@ -201,8 +201,10 @@ export default function ProfileTab({ career, onError, section = "all", middle }:
 
       {showPrefs && (
         <section className="set-section">
-          <h2>Qué buscas</h2>
-          <p className="m-sub">Define tus áreas principales en el Mapa y alimenta el puntaje de encaje. El agente MCP también edita estos campos.</p>
+          <div className="set-section-head">
+            <h2>Qué buscas</h2>
+            <details className="set-info"><summary aria-label="Cómo se usa Qué buscas">ⓘ</summary><p>Define tus áreas principales en el Mapa y alimenta el puntaje de encaje. El agente MCP también edita estos campos.</p></details>
+          </div>
           <Chips label="Áreas objetivo" items={me.areas} suggestions={areaOptions} placeholder="Añadir un área y Enter"
             onAdd={(value) => void save({ areas_add: [value] })} onRemove={(value) => void save({ areas_remove: [value] })} />
           <Chips label="Lugares donde buscas" items={me.locations} suggestions={places} placeholder="Añadir un distrito o ciudad y Enter"

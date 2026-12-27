@@ -110,17 +110,19 @@ function ExcludedCompaniesSection({ onError }: { onError: (error: unknown) => vo
   }
 
   return <section className="set-section">
-    <h2>Empresas vetadas</h2>
-    <p className="m-sub">Oculta futuras ofertas de estas empresas en tu Mapa, Favoritos y Hoy (por nombre normalizado y RUC). No borra ofertas ni cambia las cifras de Análisis.</p>
-    <form className="set-actions" onSubmit={(e) => void add(e)}>
+    <div className="set-section-head">
+      <h2>Empresas vetadas</h2>
+      <details className="set-info"><summary aria-label="Cómo funcionan las empresas vetadas">ⓘ</summary><p>Oculta futuras ofertas de estas empresas en tu Mapa, Favoritos y Hoy (por nombre normalizado y RUC). No borra ofertas ni cambia las cifras de Análisis.</p></details>
+    </div>
+    <form className="set-veto-form" onSubmit={(e) => void add(e)}>
       <input value={name} maxLength={200} placeholder="Nombre de empresa" aria-label="Empresa a vetar" onChange={(e) => setName(e.target.value)} />
       <input value={reason} maxLength={240} placeholder="Motivo (opcional)" aria-label="Motivo del veto" onChange={(e) => setReason(e.target.value)} />
-      <button type="submit" disabled={busy || !name.trim()}>Vetar</button>
+      <button type="submit" className="set-secondary" disabled={busy || !name.trim()}>Vetar</button>
     </form>
-    {items && (items.length > 0 ? <ul className="m-list">
-      {items.map((item) => <li key={item.key} className="set-actions">
-        <span><strong>{item.name}</strong>{item.ruc ? ` · RUC ${item.ruc}` : ""}{item.reason ? ` — ${item.reason}` : ""}</span>
-        <button type="button" disabled={busy} onClick={() => void remove(item.key)}>Quitar veto</button>
+    {items && (items.length > 0 ? <ul className="set-veto-list">
+      {items.map((item) => <li key={item.key}>
+        <div><strong>{item.name}</strong>{(item.ruc || item.reason) && <small>{[item.ruc && `RUC ${item.ruc}`, item.reason].filter(Boolean).join(" · ")}</small>}</div>
+        <button type="button" className="set-veto-remove" disabled={busy} onClick={() => void remove(item.key)}>Quitar</button>
       </li>)}
     </ul> : <p className="m-sub">No tienes empresas vetadas.</p>)}
   </section>;
@@ -182,14 +184,18 @@ export default function SettingsView({ onError, onClose, initialTab }: { onError
           <MarketProfileEditor key={career.active} reference={career.active} />
           <ExcludedCompaniesSection onError={onError} />
           <section className="set-section">
-            <h2>Carrera de referencia</h2>
-            <p className="m-sub">Se usa para calcular tu encaje. Para explorar otro mercado, usa los filtros del mapa.</p>
-            <select value={career.active} onChange={async (e) => {
-              try { updateCareer(await api.setCareer(e.target.value)); setNote("Carrera cambiada."); } catch (error) { onError(error); }
-            }} aria-label="Carrera de referencia">
-              {career.tracks.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select>
-            <button type="button" className="m-link" onClick={() => setShowCustom(!showCustom)}>{showCustom ? "Cancelar" : "Mi carrera no está en la lista"}</button>
+            <div className="set-section-head">
+              <h2>Carrera de referencia</h2>
+              <details className="set-info"><summary aria-label="Qué es la carrera de referencia">ⓘ</summary><p>Se usa para calcular tu encaje. Para explorar otro mercado, usa los filtros del Mapa o Análisis.</p></details>
+            </div>
+            <div className="set-actions">
+              <select className="set-market-select" value={career.active} onChange={async (e) => {
+                try { updateCareer(await api.setCareer(e.target.value)); setNote("Carrera cambiada."); } catch (error) { onError(error); }
+              }} aria-label="Carrera de referencia">
+                {career.tracks.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+              <button type="button" className="set-link-inline" onClick={() => setShowCustom(!showCustom)}>{showCustom ? "Cancelar" : "Mi carrera no está en la lista"}</button>
+            </div>
             {showCustom && <CustomCareerForm onError={onError} onCreated={(next) => { updateCareer(next); setShowCustom(false); setNote("Carrera creada."); }} />}
           </section>
           <p className="m-sub"><a className="m-link" href="#actualizaciones" onClick={selectTab("actualizaciones")}>Actualizar ofertas o cambiar la frecuencia →</a></p>
