@@ -91,6 +91,52 @@ def test_desktop_process_sync_records_application_history_atomically(monkeypatch
         assert conn.execute("SELECT status FROM applications").fetchone() == ("interview",)
 
 
+def test_direct_stage_moves_and_concurrent_edit():
+    job_id = offer()
+    track_application(job_id, "applied")
+    original_date, = client.get("/api/applications").json()["applications"]
+    assert client.patch("/api/processes/Example/stage", json={"stage": "assessment"}).status_code == 409
+    result = client.patch(f"/api/processes/{job_id}/stage", json={"stage": "assessment"}).json()
+    process_id = result["id"]
+    before, = client.get("/api/processes").json()["processes"]
+    assert before["stage"] == "assessment" and before["source_application_id"] == original_date["id"]
+    moved = client.patch(f"/api/processes/{process_id}/stage", json={"stage": "interview"}).json()
+    assert moved["previous_revision"] == result["revision"] < moved["revision"]
+    assert moved["updated_at"] == client.get("/api/processes").json()["processes"][0]["updated_at"]
+    stale = client.put(f"/api/processes/{process_id}", params={"expected_updated_at": before["updated_at"], "sync_application": True}, json=before)
+    assert stale.status_code == 409
+    track_application(job_id, "applied")
+    for stage in ("offer", "contact", "assessment", "interview"):
+        changed = client.patch(f"/api/processes/{job_id}/stage", json={"stage": stage}).json()
+        assert changed["id"] == process_id and changed["stage"] == stage
+    current, = client.get("/api/applications").json()["applications"]
+    assert current["applied_at"] == original_date["applied_at"] and current["status"] == "interview"
+
+
+def test_tracking_revision_follows_only_committed_tracking_changes():
+    job_id = offer()
+    with connection() as observer:
+        def revision():
+            return observer.execute("SELECT revision FROM tracking_revision").fetchone()[0]
+
+        start = revision()
+        set_job_favorite(job_id)
+        assert revision() == start
+        track_application(job_id, "applied")
+        submitted = revision()
+        assert submitted > start
+        process_id = client.patch(f"/api/processes/{job_id}/stage", json={"stage": "assessment"}).json()["id"]
+        assert revision() > submitted
+        moved = revision()
+        with connection() as conn:
+            conn.execute("UPDATE processes SET notes='uncommitted'")
+            assert revision() == moved
+            conn.rollback()
+        assert revision() == moved
+        client.patch(f"/api/processes/{process_id}/archive", json={"archived": True})
+        assert revision() > moved
+
+
 def test_migrate_only_responses_once_without_overwriting_edits():
     job_id = offer()
     application_id = track_application(job_id, "interview", "Nota original")

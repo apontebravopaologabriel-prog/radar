@@ -90,7 +90,7 @@ class _SelectiveGZip(GZipMiddleware):
     """Comprime las respuestas grandes (listas de ofertas ~6 MB) sin tocar el streaming del chat."""
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope["path"].startswith("/api/chat"):
+        if scope["type"] == "http" and scope["path"].startswith(("/api/chat", "/api/processes/events")):
             await self.app(scope, receive, send)
             return
         await super().__call__(scope, receive, send)

@@ -373,6 +373,23 @@ export interface paths {
         patch: operations["archive_process_api_processes__process_id__archive_patch"];
         trace?: never;
     };
+    "/api/processes/{target}/stage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Move Process */
+        patch: operations["move_process_api_processes__target__stage_patch"];
+        trace?: never;
+    };
     "/api/processes/archive": {
         parameters: {
             query?: never;
@@ -382,6 +399,23 @@ export interface paths {
         };
         /** Archive History */
         get: operations["archive_history_api_processes_archive_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tracking Events */
+        get: operations["tracking_events_api_processes_events_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -671,6 +705,10 @@ export interface components {
             profile_mode?: "market" | "saved";
             /** Province */
             province?: string | null;
+            /** Published From */
+            published_from?: string | null;
+            /** Published To */
+            published_to?: string | null;
             /** Radius Km */
             radius_km?: number | null;
             /**
@@ -684,6 +722,8 @@ export interface components {
             search?: string | null;
             /** Sector */
             sector?: string | null;
+            /** Segments */
+            segments?: string | null;
             /** Seniority */
             seniority?: string | null;
             /** Skill */
@@ -811,6 +851,19 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** CaptureCoverage */
+        CaptureCoverage: {
+            /** Failures */
+            failures: number;
+            /** First Day */
+            first_day: string | null;
+            /** Last Day */
+            last_day: string | null;
+            /** Searches */
+            searches: number;
+            /** Successful Days */
+            successful_days: number;
+        };
         /** CaptureCoverageRow */
         CaptureCoverageRow: {
             /** Created */
@@ -843,6 +896,29 @@ export interface components {
             succeeded: number;
             /** Updated */
             updated: number;
+        };
+        /** Cohort */
+        Cohort: {
+            /** Areas */
+            areas: {
+                [key: string]: number;
+            };
+            /** Employers */
+            employers: number;
+            /** End */
+            end: string;
+            /** Median Pen */
+            median_pen: number | null;
+            /** Offers */
+            offers: number;
+            /** Salary Count */
+            salary_count: number;
+            /** Skills */
+            skills: {
+                [key: string]: number;
+            };
+            /** Start */
+            start: string;
         };
         /** CompanyCandidate */
         CompanyCandidate: {
@@ -1229,6 +1305,7 @@ export interface components {
             client_detected_count?: number;
             /** Companies */
             companies: components["schemas"]["Breakdown"][];
+            coverage: components["schemas"]["CaptureCoverage"];
             /** Departments */
             departments: components["schemas"]["Breakdown"][];
             /** Districts */
@@ -1248,6 +1325,12 @@ export interface components {
             intermediary_count?: number;
             /** Labor Regimes */
             labor_regimes: components["schemas"]["Breakdown"][];
+            /** Matrix */
+            matrix: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
             /** Months */
             months: components["schemas"]["MonthSummary"][];
             /** Publications */
@@ -1277,6 +1360,10 @@ export interface components {
             sources: components["schemas"]["Breakdown"][];
             /** Start Date */
             start_date: string;
+            /** Timeline */
+            timeline: {
+                [key: string]: components["schemas"]["Cohort"][];
+            };
             /** Total */
             total: number;
             /** Work Days */
@@ -1345,12 +1432,18 @@ export interface components {
             company: string;
             /** Due Date */
             due_date?: string | null;
+            /** Due Time */
+            due_time?: string | null;
             /** Job Id */
             job_id?: string | null;
+            /** Meeting Mode */
+            meeting_mode?: string | null;
             /** Next Step */
             next_step?: string | null;
             /** Notes */
             notes?: string | null;
+            /** Recruiter */
+            recruiter?: string | null;
             /**
              * Stage
              * @default contact
@@ -1372,14 +1465,22 @@ export interface components {
             created_at: string;
             /** Due Date */
             due_date?: string | null;
+            /** Due Time */
+            due_time?: string | null;
             /** Id */
             id: string;
             /** Job Id */
             job_id?: string | null;
+            /** Meeting Mode */
+            meeting_mode?: string | null;
             /** Next Step */
             next_step?: string | null;
             /** Notes */
             notes?: string | null;
+            /** Offer Url */
+            offer_url?: string | null;
+            /** Recruiter */
+            recruiter?: string | null;
             /** Rejected At */
             rejected_at?: string | null;
             /** Source Application Id */
@@ -1527,6 +1628,10 @@ export interface components {
             currency: string;
             /** Median */
             median: number;
+            /** P25 */
+            p25: number;
+            /** P75 */
+            p75: number;
             /** Period */
             period: string;
         };
@@ -1656,6 +1761,14 @@ export interface components {
             user_status: string;
             /** Work Mode */
             work_mode: string | null;
+        };
+        /** StageChange */
+        StageChange: {
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "contact" | "assessment" | "interview" | "offer";
         };
         /** Study */
         Study: {
@@ -1795,11 +1908,14 @@ export interface operations {
                 offset?: number;
                 profile_mode?: "market" | "saved";
                 province?: string | null;
+                published_from?: string | null;
+                published_to?: string | null;
                 radius_km?: number | null;
                 relevance_tier?: string | null;
                 role?: string | null;
                 search?: string | null;
                 sector?: string | null;
+                segments?: string | null;
                 seniority?: string | null;
                 skill?: string | null;
                 source?: string | null;
@@ -1856,11 +1972,14 @@ export interface operations {
                 min_salary?: number | null;
                 profile_mode?: "market" | "saved";
                 province?: string | null;
+                published_from?: string | null;
+                published_to?: string | null;
                 radius_km?: number | null;
                 relevance_tier?: string | null;
                 role?: string | null;
                 search?: string | null;
                 sector?: string | null;
+                segments?: string | null;
                 seniority?: string | null;
                 skill?: string | null;
                 source?: string | null;
@@ -1916,11 +2035,14 @@ export interface operations {
                 min_salary?: number | null;
                 profile_mode?: "market" | "saved";
                 province?: string | null;
+                published_from?: string | null;
+                published_to?: string | null;
                 radius_km?: number | null;
                 relevance_tier?: string | null;
                 role?: string | null;
                 search?: string | null;
                 sector?: string | null;
+                segments?: string | null;
                 seniority?: string | null;
                 skill?: string | null;
                 source?: string | null;
@@ -2502,6 +2624,7 @@ export interface operations {
     update_process_api_processes__process_id__put: {
         parameters: {
             query?: {
+                expected_updated_at?: string | null;
                 sync_application?: boolean;
             };
             header?: never;
@@ -2571,6 +2694,43 @@ export interface operations {
             };
         };
     };
+    move_process_api_processes__target__stage_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StageChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     archive_history_api_processes_archive_get: {
         parameters: {
             query?: {
@@ -2600,6 +2760,24 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    tracking_events_api_processes_events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

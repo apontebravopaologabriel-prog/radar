@@ -1,4 +1,4 @@
-.mycv-profile { max-width: 760px; color: #dedede; font-size: 12px; line-height: 1.45; }
+.mycv-profile { max-width: 760px; color: #dedede; font-size: 13px; line-height: 1.5; }
 .mycv-import, .mycv-history { margin-bottom: 14px; }
 .mycv-drop { padding: 12px 14px; border: 1px dashed #3d3d3d; background: #181818; text-align: center; margin-top: 6px; }
 .mycv-drop.dragging { background: #262626; border-color: #eee; }
@@ -39,10 +39,10 @@
 .mycv-review fieldset { min-width: 0; margin: 6px 0 10px; border: 1px solid #303030; padding: 8px 10px; }
 .mycv-review legend { max-width: 100%; overflow-wrap: anywhere; padding: 0 6px; color: #bbb; font-size: 11px; }
 .mycv-section { border-bottom: 1px solid #282828; padding: 2px 0; }
-.mycv-section > summary { padding: 6px 0; cursor: pointer; color: #dcdcdc; font-size: 12px; box-sizing: border-box; }
+.mycv-section > summary { padding: 8px 0; cursor: pointer; color: #dcdcdc; font-size: 13px; box-sizing: border-box; }
 .mycv-section > summary:hover { color: #fff; }
 .mycv-section[open] { padding-bottom: 10px; }
-.mycv-section pre, .mycv-changes pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; font: inherit; font-size: 11px; color: #9a9a9a; }
+.mycv-section pre, .mycv-changes pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; font-family: var(--font-data); font-size: 11px; color: #9a9a9a; }
 .mycv-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
 .mycv-changes { margin-top: 10px; padding: 10px; border: 1px solid #3d3d3d; }
 .mycv-history h2 { font-size: 12.5px; margin: 4px 0 2px; }

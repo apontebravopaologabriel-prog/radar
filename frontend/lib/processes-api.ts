@@ -5,6 +5,16 @@ type Route = paths["/api/processes"];
 export type ProcessInput = Route["post"]["requestBody"]["content"]["application/json"];
 export type ProcessItem = Route["post"]["responses"][201]["content"]["application/json"];
 export const PROCESS_EVENT = "radar:start-process";
+
+function normalized(text: string) {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+export function matchesTracking(query: string, ...fields: (string | null | undefined)[]) {
+  if (!query.trim()) return true;
+  const text = normalized(fields.join(" "));
+  return normalized(query.trim()).split(/\s+/).every((token) => text.includes(token));
+}
 export const STAGES = { contact: "Contacto", assessment: "Prueba", interview: "Entrevista", offer: "Oferta", closed: "Archivado" } as const;
 export function applicationStatusForProcess(stage: ProcessItem["stage"]): "responded" | "interview" | "offer" | "rejected" {
   if (stage === "interview") return "interview";
@@ -15,8 +25,14 @@ export function applicationStatusForProcess(stage: ProcessItem["stage"]): "respo
 export async function fetchProcesses(signal?: AbortSignal) {
   return (await requestJson<Route["get"]["responses"][200]["content"]["application/json"]>("/api/processes", { signal })).processes;
 }
-export function saveProcess(value: ProcessInput, id?: string) {
-  return requestJson<ProcessItem>(`/api/processes${id ? `/${encodeURIComponent(id)}` : ""}?sync_application=true`, { method: id ? "PUT" : "POST", body: JSON.stringify(value) });
+export function saveProcess(value: ProcessInput, id?: string, expected?: string) {
+  const params = new URLSearchParams({ sync_application: "true" });
+  if (expected) params.set("expected_updated_at", expected);
+  return requestJson<ProcessItem>(`/api/processes${id ? `/${encodeURIComponent(id)}` : ""}?${params}`, { method: id ? "PUT" : "POST", body: JSON.stringify(value) });
+}
+export type ActiveStage = paths["/api/processes/{target}/stage"]["patch"]["requestBody"]["content"]["application/json"]["stage"];
+export function moveProcess(target: string, stage: ActiveStage) {
+  return requestJson<{ previous_revision: number; revision: number; updated_at: string }>(`/api/processes/${encodeURIComponent(target)}/stage`, { method: "PATCH", body: JSON.stringify({ stage }) });
 }
 export function updateProcessArchive(id: string, archived: boolean, rejected = false) {
   type Route = paths["/api/processes/{process_id}/archive"]["patch"];
@@ -26,7 +42,7 @@ export function updateProcessArchive(id: string, archived: boolean, rejected = f
 }
 
 export function startProcess(job: { id: string; company?: string | null; title: string; url?: string | null }) {
-  window.dispatchEvent(new CustomEvent(PROCESS_EVENT, { detail: { job_id: job.id, company: job.company ?? "", title: job.title, url: job.url ?? "", stage: "contact" } }));
+  window.dispatchEvent(new CustomEvent(PROCESS_EVENT, { detail: { job_id: job.id, company: job.company ?? "", title: job.title, stage: "contact" } }));
 }
 
 

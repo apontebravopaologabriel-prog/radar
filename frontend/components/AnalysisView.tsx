@@ -1,7 +1,9 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { ChartInfo, Evolution, Indicators, Matrix, PeriodControls, RankChange } from './AnalysisHistory';
+import { limaToday, periodRange, previousRange, rangedScope, validRange, type Panel } from '../lib/analysis-history';
 import { fetchAnalysisOffers, fetchOverview, scopeParams, type AnalysisOffers, type AnalysisScope, type AnalysisSelection, type Breakdown, type Dimension, type Overview } from "../lib/analysis-api";
 import { fetchJob, fetchJobContent } from "../lib/api";
 import { APPLIED_STATES, formatCompanyLine } from "../lib/radar-format";
@@ -27,7 +29,7 @@ const PERIODS: Record<string, string> = { month: "mes", monthly: "mes", year: "a
 type Question = { key: AnalysisSelection["dimension"]; title: string; definition: string; rows: Breakdown[] };
 const SKILL_GROUPS = { technical: "Herramientas y tecnologías", knowledge: "Conocimientos y métodos", language: "Idiomas", soft: "Habilidades blandas", other: "Otras" } as const;
 const UNKNOWN_DISTRICT = "Sin distrito";
-const RANKING_PREVIEW_ROWS = 8;
+const RANKING_PREVIEW_ROWS = 6;
 type ChartGroup = { key: string; label: string; rows: Breakdown[] };
 const YEARS_ORDER = new Map(["0–1 años", "2 años", "3–4 años", "5+ años", "No indicada"].map((key, index) => [key, index]));
 const UNIVERSITY_LEVELS = ["Estudiante / en curso", "Egresado o bachiller", "Titulado o superior"];
@@ -39,7 +41,7 @@ const CONDITION_ORDER: Partial<Record<NonNullable<Dimension>, string[]>> = {
   labor_regime: ["Régimen General explícito", "MYPE/REMYPE explícito", "Honorarios explícitos", "Sin planilla explícito"],
 };
 const UNKNOWN_LABELS = new Set(["unknown", "No indicada", "No indicado", UNKNOWN_DISTRICT]);
-type SavedView = { name: string; scope: AnalysisScope };
+type SavedView = { name: string; scope: AnalysisScope; panel?: Panel };
 
 function formatSkillMeta(row?: Breakdown | null) {
   if (!row) return "";
@@ -52,17 +54,21 @@ function formatSkillMeta(row?: Breakdown | null) {
   return parts.join(" · ");
 }
 
-function RankedBars({ rows, onSelect, limit = RANKING_PREVIEW_ROWS, selectedValue, offerTotal, expandable = false }: { rows: Breakdown[]; onSelect: (row: Breakdown) => void; limit?: number; selectedValue?: string; offerTotal?: number; expandable?: boolean }) {
+function RankedBars({ rows, onSelect, selectedValue, data, base, kind }: { rows: Breakdown[]; onSelect: (row: Breakdown) => void; selectedValue?: string; data: Overview; base: Overview | null; kind?: 'skills' | 'areas' | 'companies' }) {
+  const limit = RANKING_PREVIEW_ROWS;
+  const offerTotal = data.total;
   const [expanded, setExpanded] = useState(false);
-  const visible = expandable && expanded ? rows : rows.slice(0, limit);
+  const visible = expanded ? rows : rows.slice(0, limit);
   const max = offerTotal || Math.max(...rows.map((row) => row.count), 1);
   return <div className="analysis-ranked">{visible.map((row) => {
     const meta = formatSkillMeta(row);
-    return <button key={row.value} className="analysis-rank" aria-pressed={row.value === selectedValue} onClick={() => onSelect(row)} title={`${LABELS[row.value] || row.value}: ${row.count} ofertas${meta ? ` (${meta})` : ""}. Ver ofertas.`}>
-      <span className="analysis-rank-label">{LABELS[row.value] || row.value}{meta && <small className="analysis-rank-meta"> · {meta}</small>}</span><strong>{number(row.count)}{offerTotal ? ` · ${percent(row.count, offerTotal)}` : ""}</strong>
+    return <button key={row.value} className="analysis-rank" aria-pressed={row.value === selectedValue} onClick={() => onSelect(row)} title={`${LABELS[row.value] || row.value}: ${row.count} ofertas${meta ? ` (${meta})` : ""}. Filtrar el panel.`}>
+      <span className="analysis-rank-label">{LABELS[row.value] || (kind === 'companies' ? row.value.split(' · RUC ')[0] : row.value)}{row.is_intermediary && <small> · Consultora</small>}</span>
+      <strong className="analysis-rank-count">{number(row.count)}</strong><span className="analysis-rank-share">{percent(row.count, offerTotal)}</span>
+      {kind && <RankChange data={data} base={base} row={row} kind={kind} />}
       <span className="analysis-rank-track" aria-hidden="true"><i style={{ width: `${row.count / max * 100}%` }} /></span>
     </button>;
-  })}{expandable && rows.length > limit && <button type="button" className="analysis-coverage" onClick={() => setExpanded((v) => !v)}>{expanded ? `Mostrar principales (${limit})` : `Ver todas las herramientas (${rows.length})`}</button>}{rows.length === 0 && <p className="analysis-muted">Sin datos en esta selección.</p>}</div>;
+  })}{rows.length > limit && <button type="button" className="analysis-coverage" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>{expanded ? 'Mostrar principales' : `Ver todo (${rows.length})`}</button>}{rows.length === 0 && <p className="analysis-muted">Sin datos en esta selección.</p>}</div>;
 }
 
 function GroupPicker({ rows, groups, value, onChange }: { rows: Breakdown[]; groups?: ChartGroup[]; value: string; onChange: (row?: Breakdown) => void }) {
@@ -99,6 +105,12 @@ function GroupPicker({ rows, groups, value, onChange }: { rows: Breakdown[]; gro
   </details>;
 }
 
+function ChartHeading({ title, definition, open }: { title: string; definition: string; open: () => void }) {
+  return <div className="analysis-section-head"><h2>{title}</h2><ChartInfo text={definition} />
+    <button className="analysis-open-offers" title="Ver ofertas" aria-label={`Ver ofertas: ${title}`} onClick={open}>↗</button>
+  </div>;
+}
+
 function SalaryColumns({ rows, onSelect }: { rows: Breakdown[]; onSelect: (row: Breakdown) => void }) {
   const max = Math.max(...rows.map((row) => row.count), 1);
   return <div className="analysis-salary-columns">{rows.map((row) =>
@@ -109,27 +121,19 @@ function SalaryColumns({ rows, onSelect }: { rows: Breakdown[]; onSelect: (row: 
   )}</div>;
 }
 
-function PublicationLine({ rows, selectedValue, onSelect }: { rows: Breakdown[]; selectedValue?: string; onSelect: (row: Breakdown) => void }) {
-  const max = Math.max(...rows.map((row) => row.count), 1);
-  const points = rows.map((row) => 92 - 84 * row.count / max);
-  return <div className="analysis-timeline">
-    {points.slice(1).map((end, index) => {
-      const start = points[index];
-      return <i key={rows[index].value} aria-hidden="true" className="analysis-line-segment" style={{
-        left: `${(index + .5) / rows.length * 100}%`,
-        width: `${100 / rows.length}%`,
-        clipPath: `polygon(0 calc(${start}% - 1px), 100% calc(${end}% - 1px), 100% calc(${end}% + 1px), 0 calc(${start}% + 1px))`,
-      }} />;
-    })}
-    {rows.map((row, index) => <button type="button" key={row.value} title={`${row.value} · ${number(row.count)} ofertas`}
-      aria-label={`${row.value}: ${number(row.count)} ofertas`} aria-pressed={selectedValue === row.value} onClick={() => onSelect(row)}>
-      <span aria-hidden="true" style={{ top: `${points[index]}%` }} />
-    </button>)}
-  </div>;
-}
-
 const OTHER_TOOLS = "Otras herramientas";
 const MODE_SHADES = ["#dedede", "#b6b6b6", "#909090", "#686868", "#494949"];
+const OVERVIEW_CACHE = new Map<string, Overview>();
+const OVERVIEW_CACHE_LIMIT = 40;
+
+function cacheOverview(key: string, value: Overview) {
+  OVERVIEW_CACHE.delete(key);
+  OVERVIEW_CACHE.set(key, value);
+  if (OVERVIEW_CACHE.size > OVERVIEW_CACHE_LIMIT) {
+    const oldest = OVERVIEW_CACHE.keys().next().value;
+    if (oldest !== undefined) OVERVIEW_CACHE.delete(oldest);
+  }
+}
 
 function CompositionDonut({ rows, selectedValue, onSelect, showShare = false }: { rows: Breakdown[]; selectedValue?: string; onSelect: (row: Breakdown) => void; showShare?: boolean }) {
   const total = rows.reduce((sum, row) => sum + row.count, 0);
@@ -150,16 +154,37 @@ function CompositionDonut({ rows, selectedValue, onSelect, showShare = false }: 
   </div>;
 }
 
-export default function AnalysisView({ scope, scopeLabels, captureRevision, resetRevision, onDetailOpenChange, onRestoreScope, onFacets, onApplyChartFilter, onContextChange, onToggleFavorite, onMarkApplied, onQuickHide }: {
+export default function AnalysisView({ visible = true, scope: filters, scopeLabels, captureRevision, resetRevision, onDetailOpenChange, onRestoreScope, onFacets, panel, setPanel, filtersOpen, onFilters, onContextChange, onToggleFavorite, onMarkApplied, onQuickHide }: {
+  visible?: boolean;
+  panel: Panel; setPanel: (panel: Panel) => void; filtersOpen: boolean; onFilters: () => void;
   onFacets?: (facets: { departments: string[]; sectors: string[]; roles: string[] }) => void;
   scope: AnalysisScope; scopeLabels: string[]; captureRevision?: number; resetRevision: number; onDetailOpenChange: (open: boolean) => void;
-  onRestoreScope: (scope: AnalysisScope) => void; onApplyChartFilter: (key: "skill" | "work_mode", value: string) => void; onContextChange?: (context: AgentContext["analysis"]) => void;
+  onRestoreScope: (scope: AnalysisScope) => void; onContextChange?: (context: AgentContext["analysis"]) => void;
   onToggleFavorite: (job: Job) => Promise<Job | null>; onMarkApplied: (job: Job) => Promise<Job | null>;
   onQuickHide: (job: Job, onRestored?: () => void) => Promise<Job | null>;
 }) {
   const [tab, setTab] = useState<"overview" | "sql">("overview");
   const [compare, setCompare] = useState(false);
+  const [base, setBase] = useState<Overview | null>(null);
+  const today = limaToday();
+  const period = panel.period || String(filters.max_age_days || 30);
+  const range = panel.range ?? periodRange(period, today);
+  const reference = panel.reference ?? previousRange(validRange(range, today) ? range : periodRange('30', today), panel.compare, period);
+  const valid = validRange(range, today) && (!panel.compare || validRange(reference, today));
+  const { from, to } = range;
+  const scope = useMemo(() => rangedScope(filters, { from, to }, panel.segments), [filters, from, to, panel.segments]);
+  const comparisonKey = panel.compare ? scopeParams(rangedScope(filters, reference, panel.segments)).toString() : '';
+  function segment(next: Panel['segments']) {
+    const segments = { ...panel.segments };
+    for (const [key, value] of Object.entries(next || {})) {
+      const k = key as Question['key'];
+      if (!value || (segments[k] === value && Object.keys(next || {}).length === 1)) delete segments[k];
+      else segments[k] = value;
+    }
+    setPanel({ ...panel, segments });
+  }
   const [hideIntermediaries, setHideIntermediaries] = useState(false);
+  const [salaryGroup, setSalaryGroup] = useState('');
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -186,25 +211,49 @@ export default function AnalysisView({ scope, scopeLabels, captureRevision, rese
   const detailTrigger = useRef<HTMLElement | null>(null);
   const [loadedScope, setLoadedScope] = useState("");
   const scopeKey = scopeParams(scope).toString();
-  const currentData = loadedScope === scopeKey ? data : null;
+  const requestKey = `${scopeKey}|${comparisonKey}`;
+  const cacheEpoch = `${captureRevision ?? ""}|${offerRevision}`;
+  const isLoading = valid && loadedScope !== requestKey;
+  const currentData = valid ? data : null;
+  const currentBase = comparisonKey ? base : null;
   useEffect(() => {
     if (tab !== "overview") return;
     setOpenedJob(null); setQuestion(null); setSelection(null); setOffers(null);
-  }, [scopeKey, retry, tab]);
+  }, [requestKey, retry, tab]);
   useEffect(() => {
-    if (tab !== "overview") return;
+    if (!visible || tab !== 'overview' || !valid) return;
+    const mainKey = `${cacheEpoch}|${scopeKey}`;
+    const compKey = comparisonKey ? `${cacheEpoch}|${comparisonKey}` : "";
+    const cachedMain = retry === 0 ? OVERVIEW_CACHE.get(mainKey) : undefined;
+    const cachedComp = !comparisonKey ? null : retry === 0 ? OVERVIEW_CACHE.get(compKey) : undefined;
+    if (cachedMain && (!comparisonKey || cachedComp)) {
+      setError('');
+      setData(cachedMain);
+      setBase(cachedComp ?? null);
+      setLoadedScope(requestKey);
+      return;
+    }
     const request = new AbortController();
-    setError("");
-    fetchOverview(scopeKey, request.signal).then((next) => { if (!request.signal.aborted) { setData(next); setLoadedScope(scopeKey); } })
+    setError('');
+    Promise.all([
+      cachedMain ? Promise.resolve(cachedMain) : fetchOverview(scopeKey, request.signal),
+      !comparisonKey ? Promise.resolve(null) : cachedComp ? Promise.resolve(cachedComp) : fetchOverview(comparisonKey, request.signal),
+    ])
+      .then(([next, previous]) => {
+        if (request.signal.aborted) return;
+        cacheOverview(mainKey, next);
+        if (previous && compKey) cacheOverview(compKey, previous);
+        setData(next); setBase(previous); setLoadedScope(requestKey);
+      })
       .catch((reason) => { if (!request.signal.aborted) setError(reason instanceof Error ? reason.message : "No se pudo cargar el análisis."); });
     return () => request.abort();
-  }, [scopeKey, retry, tab, offerRevision, captureRevision]);
+  }, [visible, scopeKey, comparisonKey, requestKey, cacheEpoch, valid, retry, tab]);
   useEffect(() => {
     setQuestion(null);
     setSelection(null);
     setOpenedJob(null);
   }, [resetRevision]);
-  const detailOpen = Boolean(question || openedJob);
+  const detailOpen = visible && Boolean(question || openedJob);
   useEffect(() => { onDetailOpenChange(detailOpen); }, [detailOpen, onDetailOpenChange]);
   useEffect(() => () => onDetailOpenChange(false), [onDetailOpenChange]);
   useEffect(() => {
@@ -229,7 +278,12 @@ export default function AnalysisView({ scope, scopeLabels, captureRevision, rese
       pending = true;
       setOffersError("");
       try {
-        const next = await fetchAnalysisOffers(scopeKey, selection, offset, request.signal);
+        const params = new URLSearchParams(scopeKey);
+        if (selection?.dimension === 'publication') {
+          const [start, end] = selection.value.split('/');
+          params.set('published_from', start); params.set('published_to', end || start);
+        }
+        const next = await fetchAnalysisOffers(params.toString(), selection?.dimension === 'publication' ? null : selection, offset, request.signal);
         if (request.signal.aborted) return;
         offset += next.jobs.length;
         done = !next.jobs.length || offset >= next.total;
@@ -332,9 +386,11 @@ export default function AnalysisView({ scope, scopeLabels, captureRevision, rese
     });
   }, [currentData, onFacets]);
   useEffect(() => {
-    onContextChange?.({ scope, tab, selectedJobId: openedJob?.id, ready: Boolean(currentData) && tab === "overview", updatedAt: new Date().toISOString(),
-      windows: currentData && tab === "overview" ? [{ title: `Muestra de mercado · ${scopeLabels.join(" · ")}`, sql: "", columns: ["ofertas", "empresas", "con_sueldo"], rows: [[currentData.total, currentData.employers, currentData.salary_count]], rowCount: 1 }] : [], recentQueries: [] });
-  }, [currentData, onContextChange, openedJob?.id, scope, scopeLabels, tab]);
+    const samples = currentData && tab === 'overview' ? [currentData, ...(currentBase ? [currentBase] : [])] : [];
+    onContextChange?.({ scope: valid ? scope : undefined, tab, selectedJobId: openedJob?.id, ready: !!samples.length, updatedAt: new Date().toISOString(),
+      windows: samples.map((d, i) => ({ title: `${i ? 'Referencia' : 'Muestra'} · ${scopeLabels.join(' · ')} · ${d.start_date} – ${d.end_date}`, sql: '',
+        columns: ['ofertas', 'empresas', 'con_sueldo', 'días_con_búsquedas_globales'], rows: [[d.total, d.employers, d.salary_count, d.coverage.successful_days]], rowCount: 1 })), recentQueries: [] });
+  }, [currentBase, currentData, onContextChange, openedJob?.id, scope, scopeLabels, tab, valid]);
   function choose(key: Question["key"], row?: Breakdown, value?: string) {
     if (document.activeElement instanceof HTMLElement) detailTrigger.current = document.activeElement;
     closeJob(false); setQuestion(key); setSelection(row ? { dimension: key, value: value ?? row.value, label: LABELS[row.value] || row.value } : null);
@@ -347,8 +403,7 @@ export default function AnalysisView({ scope, scopeLabels, captureRevision, rese
     detailTrigger.current?.focus({ preventScroll: true });
   }
 
-  const chartFilter = selection?.dimension === "skill" ? "skill"
-    : selection?.dimension === "work_mode" && ["onsite", "hybrid", "remote"].includes(selection.value) ? "work_mode" : null;
+  const selectedTool = selection?.dimension === 'skill' ? currentData?.skills.find(r => r.value === selection.value) : null;
   const skillGroups = Object.entries(SKILL_GROUPS).flatMap(([key, label]) => {
     const rows = currentData?.skill_groups?.[key] ?? [];
     return rows.length ? [{ key, label, rows }] : [];
@@ -358,14 +413,17 @@ export default function AnalysisView({ scope, scopeLabels, captureRevision, rese
   const otherMentions = tools?.rows.slice(4).reduce((sum, row) => sum + row.count, 0) ?? 0;
   if (otherMentions) toolSlices.push({ value: OTHER_TOOLS, count: otherMentions });
   const salaries = currentData?.salaries ?? [];
-  const salaryLabel = (group: Overview["salaries"][number]) => `${group.currency === "unknown" ? "Moneda no indicada" : group.currency} · ${PERIODS[group.period] || group.period}`;
+  const salaryKey = (group: Overview['salaries'][number]) => `${group.currency}:${group.period}`;
+  const salaryLabel = (group: Overview['salaries'][number]) => `${group.currency === 'PEN' ? 'Soles' : group.currency === 'unknown' ? 'Moneda no indicada' : group.currency} · ${PERIODS[group.period] || group.period}`;
+  const pay = salaries.find(g => salaryKey(g) === salaryGroup) ?? salaries.find(g => salaryKey(g) === 'PEN:month') ?? salaries[0];
   const questions: Question[] = currentData ? [
     { key: "area", title: "Áreas con más ofertas", definition: "Una oferta se cuenta en su área principal del mercado seleccionado.", rows: currentData.areas },
     { key: "skill", title: "Competencias solicitadas", definition: "Ofertas que mencionan cada competencia del mercado seleccionado. Una oferta puede mencionar varias; no mide tu nivel personal.", rows: currentData.skills },
     { key: "company", title: "Empresas que publican", definition: "Empresas identificadas. Si una consultora nombra al cliente en el aviso, cuenta bajo el cliente; si no, queda marcada como consultora. Los avisos confidenciales sin nombre siguen en el total.", rows: currentData.companies },
-    scope.geo_scope
+    scope.geo_scope === 'lima_callao'
       ? { key: "district", title: "Dónde se concentran", definition: "Ofertas por distrito inferido. Ubicaciones aproximadas.", rows: currentData.districts }
       : { key: "department", title: "Departamentos en la muestra", definition: "Ubicaciones inferidas a partir del aviso; no son direcciones exactas.", rows: currentData.departments },
+    { key: 'role', title: 'Jerarquía del cargo', definition: 'Según el título del aviso, independiente de los años de experiencia.', rows: currentData.roles },
     { key: "experience_years", title: "Años de experiencia exigidos", definition: "Mínimo explícito en el texto de la oferta; si no lo dice, queda como «No indicada». El seniority se deriva de estos años.", rows: [...(currentData.experience_years ?? [])].sort((a, b) => (YEARS_ORDER.get(a.value) ?? YEARS_ORDER.size) - (YEARS_ORDER.get(b.value) ?? YEARS_ORDER.size)) },
     { key: "education", title: "Formación exigida", definition: "Cada aviso cuenta una vez. Si admite formación técnica o universitaria, se cuenta en Técnico. Los estudios en curso sin tipo claro quedan en No indicada.", rows: [...(currentData.educations ?? [])].sort((a, b) => (EDUCATION_ORDER.get(a.value) ?? EDUCATION_ORDER.size) - (EDUCATION_ORDER.get(b.value) ?? EDUCATION_ORDER.size)) },
     { key: "work_mode", title: "Modalidad de trabajo", definition: "Modalidad publicada o detectada; no se infiere una modalidad cuando falta evidencia.", rows: currentData.work_modes },
@@ -382,43 +440,43 @@ export default function AnalysisView({ scope, scopeLabels, captureRevision, rese
   const displayedJob = jobDetail ?? (openedJob?.preview ? { ...openedJob.preview, description: null } : null);
   return <>
   <div className="analysis-view">
-    <header className="analysis-header"><div><p className="analysis-eyebrow">MERCADO LABORAL</p><h1>Análisis</h1></div><nav aria-label="Modo de análisis"><button aria-pressed={tab === "overview"} onClick={() => { if (tab !== "overview") closeJob(false); setTab("overview"); }}>Panel</button><button aria-pressed={tab === "sql"} onClick={() => { closeJob(false); setQuestion(null); setSelection(null); setTab("sql"); }}>Consultas</button></nav></header>
+    <header className="analysis-header"><h1>Análisis</h1><nav aria-label="Modo de análisis"><button aria-pressed={tab === "overview"} onClick={() => { if (tab !== "overview") closeJob(false); setTab("overview"); }}>Panel</button><button aria-pressed={tab === "sql"} onClick={() => { closeJob(false); setQuestion(null); setSelection(null); setTab("sql"); }}>Consultas</button></nav></header>
     {tab === "sql" ? <SqlView /> : <>
       <div className="analysis-scope">
-        <p>{scopeLabels.join(" · ")}</p><p className="analysis-muted">Muestra capturada por Radar. Ocultar una oferta o registrar una postulación no cambia las cifras. Las barras muestran el porcentaje dentro de esta selección.</p>
-        {(scope.min_salary != null || scope.max_salary != null) && <p className="analysis-muted">Para comparar sueldos, el rango solo usa montos en soles con periodo mensual explícito.{scope.include_unlisted_salary ? " También incluyes ofertas sin monto." : ""}</p>}
+        <div className="analysis-toolbar">
+          <p className="analysis-context">{scopeLabels.slice(0, 2).join(' · ')}</p>
+          <PeriodControls panel={panel} period={period} range={range} reference={reference} today={today} change={setPanel} />
+          <button className="analysis-filter-toggle" aria-expanded={filtersOpen} aria-controls="radar-controls-panel" onClick={onFilters}>{filtersOpen ? 'Cerrar filtros' : 'Filtros'}</button>
+        </div>
+        {(scopeLabels.length > 2 || !!Object.keys(panel.segments || {}).length) && <div className="analysis-chips">{scopeLabels.slice(2).map((label, i) => <span key={`${label}:${i}`}>{label}</span>)}
+          {Object.entries(panel.segments || {}).map(([key, value]) => <button key={key} onClick={() => segment({ [key]: undefined })}>{key === 'salary' ? 'Tramo salarial' : LABELS[value!] || value} ×</button>)}
+          {!!Object.keys(panel.segments || {}).length && <button onClick={() => setPanel({ ...panel, segments: {} })}>Limpiar segmentos</button>}
+        </div>}
       </div>
-      <div className="analysis-actions"><button type="button" aria-expanded={compare} onClick={() => setCompare(!compare)}>{compare ? "Cerrar comparación" : "Comparar caminos · Industrial y Sistemas"}</button></div>
-      {compare && <CareerPaths key={scopeKey} query={scopeKey} />}
-      <details className="analysis-saved"><summary>Vistas guardadas{savedViews.length ? ` · ${savedViews.length}` : ""}</summary><p className="analysis-muted">Guarda los filtros; el periodo se calcula de nuevo al abrir la vista.</p><form className="analysis-actions" onSubmit={(e) => { e.preventDefault(); if (viewName.trim()) { saveViews([...savedViews.filter((v) => v.name !== viewName.trim()), { name: viewName.trim(), scope }]); setViewName(""); } }}><input aria-label="Nombre de la vista" placeholder="Nombre de la vista" value={viewName} maxLength={80} onChange={(e) => setViewName(e.target.value)} /><button disabled={!viewName.trim() || !currentData}>Guardar vista</button></form><ul className="analysis-saved-list">{savedViews.map((v) => <li key={v.name}><button onClick={() => onRestoreScope(v.scope)}>{v.name}</button><button aria-label={`Eliminar vista ${v.name}`} onClick={() => saveViews(savedViews.filter((item) => item.name !== v.name))}>×</button></li>)}</ul>{storageError && <p role="alert">{storageError}</p>}</details>
-      {error ? <div role="alert" className="analysis-message"><p>{error}</p><button onClick={() => setRetry((v) => v + 1)}>Reintentar</button></div> : !currentData ? <p role="status" className="analysis-message">Cargando análisis de esta selección…</p> : <>
-        <div className="analysis-kpis"><button onClick={() => choose("area")}><strong>{number(currentData.total)}</strong><span>Ofertas en la selección</span></button><button onClick={() => choose("company")}><strong>{number(currentData.employers)}</strong><span>Empresas identificadas</span></button><div><strong>{Math.round(currentData.salary_share * 100)}<small>%</small></strong><span>Publican sueldo · {number(currentData.salary_count)} de {number(currentData.total)}</span></div></div>
+      {!valid ? <p role="alert" className="analysis-message">Completa las fechas en orden, hasta hoy en Lima y con un máximo de 366 días por periodo.</p> : error ? <div role="alert" className="analysis-message"><p>{error}</p><button onClick={() => setRetry((v) => v + 1)}>Reintentar</button></div> : !currentData ? <p role="status" className="analysis-message">Cargando análisis de esta selección…</p> : <>
+        <div className={`analysis-content${isLoading ? " is-loading" : ""}`} aria-busy={isLoading || undefined}>
+        <Indicators data={currentData} base={currentBase} offers={choose} />
         {scope.empty ? <p className="analysis-message">Elige un centro en Radar para analizar las ofertas dentro del radio.</p> : currentData.total === 0 ? <p className="analysis-message">No hay ofertas con esta selección. Amplía el periodo o cambia los filtros.</p> : <>
-          <div className="analysis-grid">{questions.slice(0, 2).map((q) => <section className="analysis-chart" key={q.key}><button className="analysis-question" onClick={() => choose(q.key)}><h2>{q.key === "skill" ? "Herramientas y tecnologías" : q.title}</h2><span>Explorar ↗</span></button>
+          <div className="analysis-grid">
+          <Evolution data={currentData} base={currentBase} panel={panel} change={setPanel} open={tick => choose('publication', { value: `${tick.start} – ${tick.end}`, count: tick.offers }, `${tick.start}/${tick.end}`)} />
+          {questions.slice(0, 2).map((q) => <section className="analysis-chart" key={q.key}><ChartHeading title={q.key === 'skill' ? 'Herramientas y tecnologías' : q.title} definition={`${q.definition} Pulsa una barra para filtrar.`} open={() => choose(q.key)} />
             {q.key === "skill" ? (
-              tools ? <RankedBars rows={tools.rows} offerTotal={currentData.total} expandable selectedValue={selection?.dimension === "skill" ? selection.value : undefined} onSelect={(row) => choose("skill", row)} />
+              tools ? <RankedBars rows={tools.rows} data={currentData} base={currentBase} kind="skills" selectedValue={panel.segments?.skill} onSelect={row => segment({ skill: row.value })} />
                 : <p className="analysis-muted">Sin herramientas detectadas en esta selección.</p>
-            ) : <RankedBars rows={q.rows} offerTotal={currentData.total} selectedValue={selection?.dimension === q.key ? selection.value : undefined} onSelect={(row) => choose(q.key, row)} />}
-            {q.key === "area" && <p className="analysis-definition">{number(currentData.total)} ofertas · área principal</p>}</section>)}
-          {(scope.max_age_days ?? 7) >= 30 && <section className="analysis-chart analysis-wide"><h2>Demanda y competencias por mes</h2>
-            <div className="analysis-table-scroll"><table className="analysis-table"><thead><tr><th>Mes</th><th>Publicaciones</th><th>Competencias más mencionadas</th></tr></thead><tbody>{currentData.months.map(row => <tr key={row.value}><th><button disabled={!row.count} onClick={() => choose("month", row)}>{row.value}</button></th><td>{number(row.count)}</td><td>{row.skills.map(skill => `${LABELS[skill.value] || skill.value} (${skill.count})`).join(", ") || "—"}</td></tr>)}</tbody></table></div>
-            <p className="analysis-definition">Los meses pueden ser parciales. Para comparar publicaciones, activa la opción de incluir ofertas cerradas y vencidas. Los cambios de cobertura también afectan los conteos.</p>
-          </section>}
-          {(scope.max_age_days ?? 7) <= 90 && <section className="analysis-chart analysis-wide"><button className="analysis-question" onClick={() => choose("publication")}><h2>Publicaciones por día</h2><span>Explorar ↗</span></button>
-            <PublicationLine rows={currentData.publications} selectedValue={selection?.dimension === "publication" ? selection.value : undefined} onSelect={(day) => choose("publication", day)} />
-            <div className="analysis-axis"><span>{currentData.start_date}</span><span>{currentData.end_date}</span></div><p className="analysis-definition">Fecha de publicación en Lima · ofertas de esta selección, no crecimiento del mercado ni capturas</p>
-          </section>}
-          <section className="analysis-chart analysis-wide"><h2>Sueldos publicados</h2>
-            {salaries.length > 0 ? <>
-              <div className="analysis-salary-groups">{salaries.map((group) => <div key={`${group.currency}:${group.period}`}>
-                <h3>{salaryLabel(group)}</h3>
-                <p className="analysis-muted">Mediana {number(group.median)} · {number(group.count)} {group.count === 1 ? "oferta" : "ofertas"}</p>
-                <SalaryColumns rows={group.bins} onSelect={(row) => choose("salary", { ...row, value: `${salaryLabel(group)} · ${row.value}` }, JSON.stringify([group.currency, group.period, row.value]))} />
-              </div>)}</div>
-              <p className="analysis-definition">Ofertas por tramo salarial. Cada rango se representa por su punto medio. Monedas y periodos se muestran por separado.</p>
-            </> : <p className="analysis-muted">No hay sueldos comparables en esta selección.</p>}
+            ) : <RankedBars rows={q.rows} data={currentData} base={currentBase} kind="areas" selectedValue={panel.segments?.area} onSelect={row => segment({ area: row.value })} />}
+          </section>)}
+          <Matrix data={currentData} select={(area, skill) => segment({ area, skill })} />
+          <section className="analysis-chart analysis-wide"><div className="analysis-section-head"><h2>Distribución salarial</h2>
+            <ChartInfo text="Cada rango se representa por su punto medio. No se mezclan monedas ni periodos. P25 y P75 delimitan la mitad central de los montos." />
+            {pay && <select aria-label="Moneda y periodo del sueldo" value={salaryKey(pay)} onChange={e => setSalaryGroup(e.target.value)}>{salaries.map(group => <option key={salaryKey(group)} value={salaryKey(group)}>{salaryLabel(group)}</option>)}</select>}
+          </div>
+            {pay ? <div className="analysis-salary-chart"><div className="analysis-salary-stats">
+              {([['P25', pay.p25], ['Mediana', pay.median], ['P75', pay.p75]] as const).map(([label, value]) => <div key={label}><span>{label}</span><strong>{pay.currency === 'PEN' ? 'S/ ' : ''}{number(value)}</strong></div>)}
+            </div><SalaryColumns rows={pay.bins} onSelect={row => choose('salary', { ...row, value: `${salaryLabel(pay)} · ${row.value}` }, JSON.stringify([pay.currency, pay.period, row.value]))} />
+            <p className="analysis-muted">{number(pay.count)} {pay.count === 1 ? 'oferta con monto' : 'ofertas con monto'}</p></div> : <p className="analysis-muted">No hay sueldos comparables en esta selección.</p>}
           </section>
-          {questions.slice(2).filter((q) => (q.key !== "work_days" || currentData.work_days) && (q.key !== "labor_regime" || currentData.labor_regimes)).map((q) => {
+          {[questions.slice(2, 6), questions.slice(6)].map((group, i) => {
+            const charts = group.map(q => {
             const schedule = q.key === "work_days";
             const isCompanies = q.key === "company";
             const reportsCoverage = schedule || ["labor_regime", "education", "experience_years", "work_mode"].includes(q.key);
@@ -431,18 +489,25 @@ export default function AnalysisView({ scope, scopeLabels, captureRevision, rese
               const rank = new Map(order.map((label, index) => [label, index]));
               primary.sort((a, b) => (rank.get(a.value) ?? order.length) - (rank.get(b.value) ?? order.length));
             }
-            return <section className="analysis-chart" key={q.key}><button className="analysis-question" onClick={() => choose(q.key)}><h2>{q.title}</h2><span>Explorar ↗</span></button>
-              {reportsCoverage && <p className="analysis-muted">{number(primary.reduce((total, row) => total + row.count, 0))} de {number(currentData.total)} {schedule ? "indican días" : q.key === "labor_regime" ? "con régimen o contrato explícito" : "con información indicada"}</p>}
-              {isCompanies && (currentData.intermediary_count ?? 0) > 0 && <p className="analysis-muted">
-                {number(currentData.intermediary_count ?? 0)} de {number(currentData.total)} vía consultora
-                {(currentData.client_detected_count ?? 0) > 0 ? ` · ${number(currentData.client_detected_count ?? 0)} clientes/empresas detectados en el texto` : ""}
-              </p>}
-              <RankedBars rows={primary} offerTotal={currentData.total} selectedValue={selection?.dimension === q.key ? selection.value : undefined} onSelect={(row) => choose(q.key, row)} />
+            const known = primary.reduce((total, row) => total + row.count, 0);
+            const companyNote = isCompanies && currentData.intermediary_count ? ` ${number(currentData.intermediary_count)} avisos vía consultora; ${number(currentData.client_detected_count ?? 0)} clientes identificados en el texto.` : '';
+            return <section className="analysis-chart" key={q.key}><ChartHeading title={q.title} definition={q.definition + companyNote} open={() => choose(q.key)} />
+              <RankedBars rows={primary} data={currentData} base={currentBase} kind={isCompanies ? 'companies' : undefined} selectedValue={panel.segments?.[q.key]} onSelect={row => segment({ [q.key]: row.value })} />
               {hasIntermediaries && <button type="button" className="analysis-coverage" aria-pressed={hideIntermediaries} onClick={() => setHideIntermediaries((v) => !v)}>{hideIntermediaries ? "Mostrar consultoras en el ranking" : "Ocultar consultoras del ranking"}</button>}
-              {secondary.length > 0 && <div className="analysis-condition-notes">{secondary.map((row) => <button key={row.value} className="analysis-coverage" type="button" onClick={() => choose(q.key, row)}>{LABELS[row.value] || row.value} · {number(row.count)} · {percent(row.count, currentData.total)}</button>)}</div>}
-              <p className="analysis-definition">{q.definition}</p></section>;
-          })}</div>
+              {(reportsCoverage || secondary.length > 0) && <div className="analysis-condition-notes">
+                {reportsCoverage && <small title={`${number(known)} de ${number(currentData.total)} ofertas`}>{percent(known, currentData.total)} con datos{q.key === 'labor_regime' ? ' explícitos' : ''}</small>}
+                {secondary.map(row => <button key={row.value} className="analysis-coverage" title={`${number(row.count)} de ${number(currentData.total)} ofertas`} type="button" onClick={() => choose(q.key, row)}>{UNKNOWN_LABELS.has(row.value) ? 'Sin datos' : LABELS[row.value] || row.value} {percent(row.count, currentData.total)}</button>)}
+              </div>}</section>;
+            });
+            return i === 0 ? charts : <details className="analysis-disclosure analysis-wide" key="conditions"><summary>Formación, condiciones y portales</summary><div className="analysis-grid">{charts}</div></details>;
+          })}
+          {currentData.publications.length >= 30 && <details className="analysis-disclosure analysis-wide"><summary>Resumen mensual</summary>
+            <div className="analysis-table-scroll"><table className="analysis-table"><thead><tr><th>Mes</th><th>Publicaciones</th><th>Competencias más mencionadas</th></tr></thead><tbody>{currentData.months.map(row => <tr key={row.value}><th><button disabled={!row.count} onClick={() => choose('month', row)}>{row.value}</button></th><td>{number(row.count)}</td><td>{row.skills.map(skill => `${LABELS[skill.value] || skill.value} (${skill.count})`).join(', ') || '—'}</td></tr>)}</tbody></table></div>
+            <p className="analysis-muted">Los meses pueden ser parciales.</p>
+          </details>}
+          </div>
         </>}
+        </div>
         {question && <section className="analysis-detail" ref={detailRef} tabIndex={-1}
           style={trayHeight.current === null ? undefined : { "--analysis-tray-height": `${trayHeight.current}px` } as React.CSSProperties} aria-label="Detalle del análisis" onKeyDown={(event) => {
           if (event.key === "Escape") { event.stopPropagation(); closeDetail(); }
@@ -460,7 +525,7 @@ export default function AnalysisView({ scope, scopeLabels, captureRevision, rese
               }
             }} />
           <div className="analysis-detail-heading">
-            <h2>{activeQuestion?.title || (question === "salary" ? "Sueldos publicados" : "Publicaciones por día")}</h2>
+            <h2>{activeQuestion?.title || (question === "salary" ? "Sueldos publicados" : "Publicaciones del periodo")}</h2>
             <span>{offers ? number(offers.total) : ""}</span>
             <button type="button" aria-label="Cerrar detalle" title="Cerrar detalle" onClick={closeDetail}>×</button>
           </div>
@@ -468,13 +533,9 @@ export default function AnalysisView({ scope, scopeLabels, captureRevision, rese
             closeJob(false);
             setSelection(row ? { dimension: activeQuestion.key, value: row.value, label: LABELS[row.value] || row.value } : null);
           }} /> : selection && <p className="analysis-muted">{selection.label}</p>}
-          {chartFilter && selection && scope[chartFilter] !== selection.value &&
-            <button className="analysis-detail-apply" onClick={() => {
-              closeJob(false);
-              onApplyChartFilter(chartFilter, selection.value);
-              setQuestion(null);
-              document.querySelector<HTMLButtonElement>('.edge-menu-toggle[aria-controls="radar-controls-panel"]')?.focus({ preventScroll: true });
-            }}>Aplicar filtro al panel y al mapa</button>}
+          {selectedTool && <p className="analysis-muted">{formatSkillMeta(selectedTool)}</p>}
+          {selection && !['month', 'publication'].includes(selection.dimension) && panel.segments?.[selection.dimension] !== selection.value &&
+            <button className="analysis-detail-apply" onClick={() => { closeDetail(); segment({ [selection.dimension]: selection.value }); }}>Filtrar el panel</button>}
           <div className="analysis-detail-results" ref={resultsRef}>
             {question === "skill" && toolSlices.length > 0 && <details className="analysis-tool-composition">
               <summary>Distribución de menciones de herramientas</summary>
@@ -500,6 +561,17 @@ export default function AnalysisView({ scope, scopeLabels, captureRevision, rese
           </div>
         </section>}
       </>}
+      <details className="analysis-saved"><summary>Opciones avanzadas</summary>
+        <p className="analysis-muted">Guarda los filtros y segmentos en este navegador. Los periodos relativos se recalculan; las fechas personalizadas se conservan.</p>
+        <form className="analysis-actions" onSubmit={e => {
+          e.preventDefault();
+          if (viewName.trim()) { saveViews([...savedViews.filter(v => v.name !== viewName.trim()), { name: viewName.trim(), scope: filters, panel }]); setViewName(''); }
+        }}><input aria-label="Nombre de la vista" placeholder="Nombre de la vista" value={viewName} maxLength={80} onChange={e => setViewName(e.target.value)} /><button disabled={!viewName.trim() || !currentData}>Guardar vista</button></form>
+        <ul className="analysis-saved-list">{savedViews.map(v => <li key={v.name}><button onClick={() => { onRestoreScope(v.scope); setPanel(v.panel || {}); }}>{v.name}</button><button aria-label={`Eliminar vista ${v.name}`} onClick={() => saveViews(savedViews.filter(item => item.name !== v.name))}>×</button></li>)}</ul>
+        {storageError && <p role="alert">{storageError}</p>}
+        <button type="button" aria-expanded={compare} onClick={() => setCompare(!compare)}>{compare ? 'Cerrar comparación' : 'Comparar caminos profesionales'}</button>
+        {compare && valid && <CareerPaths key={scopeKey} query={scopeKey} />}
+      </details>
     </>}
   </div>
   {openedJob && <div className={`analysis-job-layer${question ? " has-offer-tray" : ""}`} ref={jobLayer} tabIndex={-1}

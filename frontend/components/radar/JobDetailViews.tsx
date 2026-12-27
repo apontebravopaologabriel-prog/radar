@@ -135,8 +135,11 @@ export const MapJobPopover = memo(function MapJobPopover({
         <span className="job-area">{selectedJob.primary_area || "Sin área"}</span>
         <h3>{selectedJob.url ? <a className="job-popover-title" href={selectedJob.url} target="_blank" rel="noreferrer">{selectedJob.title}</a> : selectedJob.title}</h3>
         <p className="popover-company">
-          {formatCompanyLine(selectedJob)}
-          <CompanyMapsLink job={selectedJob} />
+          <span className="company-actions">
+            {formatCompanyLine(selectedJob)}
+            <CompanyMapsLink job={selectedJob} />
+            <CompanyVetoButton key={selectedJob.id} company={selectedJob.company} />
+          </span>
         </p>
         <div className="popover-divider" />
         <JobFacts job={selectedJob} includeEvidence={false} />
@@ -177,7 +180,6 @@ export const MapJobPopover = memo(function MapJobPopover({
             {conditions && <div className="popover-kv-row"><span>Condiciones</span><div>{conditions.value}</div></div>}
             <JobEvidence job={selectedJob} />
             {!alerts.length && !conditions && !hasEvidence && <p className="popover-company">No hay avisos disponibles. Confirma las condiciones en el portal.</p>}
-            <CompanyVetoButton key={selectedJob.id} company={selectedJob.company} />
           </div>}
         </section>
         {selectedJob.user_status === "hidden" && onRestore && (

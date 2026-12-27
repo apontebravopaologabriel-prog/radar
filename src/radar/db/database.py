@@ -141,7 +141,7 @@ def _schema_section(start_marker: str, end_marker: str) -> str:
     return text[start : text.index(end_marker, start)]
 
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 
 def _relax_hidden_reason_check(conn: sqlite3.Connection) -> None:
@@ -238,7 +238,9 @@ def _ensure_runtime_schema(conn: sqlite3.Connection) -> None:
         conn.execute("CREATE TRIGGER IF NOT EXISTS agent_memories_ad AFTER DELETE ON agent_memories BEGIN INSERT INTO agent_memories_fts(agent_memories_fts, rowid, topic_key, content) VALUES ('delete', old.rowid, old.topic_key, old.content); END")
         conn.execute("CREATE TRIGGER IF NOT EXISTS agent_memories_au AFTER UPDATE ON agent_memories BEGIN INSERT INTO agent_memories_fts(agent_memories_fts, rowid, topic_key, content) VALUES ('delete', old.rowid, old.topic_key, old.content); INSERT INTO agent_memories_fts(rowid, topic_key, content) VALUES (new.rowid, new.topic_key, new.content); END")
         conn.executescript(_schema_section("-- Response-driven processes", "-- End response-driven processes"))
-        _add_missing_columns(conn, "processes", {"archived_at": "TEXT", "rejected_at": "TEXT"})
+        _add_missing_columns(conn, "processes", {
+            "archived_at": "TEXT", "rejected_at": "TEXT", "due_time": "TEXT", "meeting_mode": "TEXT", "recruiter": "TEXT",
+        })
         if current_version < 6:
             conn.execute("""INSERT OR IGNORE INTO processes
                 (job_id, source_application_id, company, title, url, stage, notes, created_at, updated_at)
@@ -264,18 +266,20 @@ def _ensure_runtime_schema(conn: sqlite3.Connection) -> None:
             )
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     _relax_hidden_reason_check(conn)
-    conn.executemany(
-        "INSERT INTO industrial_areas(name, slug) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-        _CATALOG_AREAS + _pack_areas(),
-    )
-    conn.executemany(
-        "INSERT INTO skills(name, normalized_name, category, skill_type) VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
-        _CATALOG_SKILLS + _pack_skills(),
-    )
-    conn.executemany(
-        "INSERT INTO sources(name, source_type, base_url) VALUES (%s, %s, %s) ON CONFLICT(name) DO NOTHING",
-        _CATALOG_SOURCES,
-    )
+    # A new MCP reader must not wait for the writer lock just to re-insert unchanged catalogs.
+    for table, columns, entries in (
+        ("industrial_areas", "name, slug", _CATALOG_AREAS + _pack_areas()),
+        ("skills", "name, normalized_name, category, skill_type", _CATALOG_SKILLS + _pack_skills()),
+        ("sources", "name, source_type, base_url", _CATALOG_SOURCES),
+    ):
+        keys = columns.split(", ")
+        unique = keys[:1] if table == "sources" else keys[:2]
+        existing = list(conn.execute(f"SELECT {','.join(unique)} FROM {table}"))
+        known = [set(col) for col in zip(*existing, strict=True)]
+        missing = [row for row in entries if not any(row[i] in values for i, values in enumerate(known))]
+        if missing:
+            placeholders = ",".join(["%s"] * len(keys))
+            conn.executemany(f"INSERT INTO {table}({columns}) VALUES ({placeholders}) ON CONFLICT DO NOTHING", missing)
 
 
 _SCHEMA_READY: set[str] = set()

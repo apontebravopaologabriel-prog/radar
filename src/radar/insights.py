@@ -62,7 +62,10 @@ def job_details(job_id: str, *, compact: bool = False) -> dict[str, Any]:
             "SELECT s.name, js.requirement_type FROM job_skills js JOIN skills s ON s.id=js.skill_id WHERE js.job_id=%s ORDER BY s.name",
             (job_id,),
         ).fetchall()
-        application = conn.execute("SELECT status, notes FROM applications WHERE job_id=%s", (job_id,)).fetchone()
+        application = conn.execute("""SELECT a.status, a.notes, p.stage FROM applications a
+            LEFT JOIN processes p ON p.job_id=a.job_id AND p.archived_at IS NULL AND p.stage<>'closed'
+                AND a.personal_archived_at IS NULL AND a.status IN ('responded','interview','offer')
+            WHERE a.job_id=%s""", (job_id,)).fetchone()
     profile = get_profile()
     fit = _fit(job_id, profile["id"], compact=compact) if profile else None
     if fit:
@@ -94,7 +97,8 @@ def job_details(job_id: str, *, compact: bool = False) -> dict[str, Any]:
         "skills": [{"name": s[0], "requirement": s[1]} for s in skills],
         "description": (row[17] or "")[:DESCRIPTION_LIMIT],
         "description_truncated": len(row[17] or "") > DESCRIPTION_LIMIT,
-        "your_tracking": ({"status": application[0], "notes": application[1]} if application else None),
+        "your_tracking": ({"status": application[0], "notes": application[1],
+                           **({"stage": application[2]} if application[2] else {})} if application else None),
         "fit": fit,
     }
 

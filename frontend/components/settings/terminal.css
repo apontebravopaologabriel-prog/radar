@@ -7,7 +7,7 @@
   color-scheme: dark;
   position: fixed; inset: 0; display: flex; flex-direction: column;
   background: var(--bg); color: var(--ink);
-  font: 13.5px/1.5 var(--font-mono), "JetBrains Mono", "IBM Plex Mono", "Cascadia Code", Consolas, monospace;
+  font: 13.5px/1.5 var(--font-ui);
 }
 .m-app *, .m-app *::before, .m-app *::after { box-sizing: border-box; }
 .m-main { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: max(16px, env(safe-area-inset-top)) 16px 24px; max-width: 640px; width: 100%; margin: 0 auto; }
@@ -22,7 +22,7 @@
 .m-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .m-sub { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
 .m-why { margin: 8px 0 0; font-size: 13.5px; }
-.m-score { flex: none; min-width: 48px; text-align: center; padding: 4px 8px; border: 1px solid var(--line); border-radius: 3px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.m-score { flex: none; min-width: 48px; text-align: center; padding: 4px 8px; border: 1px solid var(--line); border-radius: 3px; font-family: var(--font-data); font-weight: 700; font-variant-numeric: tabular-nums; }
 .m-empty { color: var(--muted); text-align: center; padding: 32px 8px; }
 .m-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .m-list li { display: flex; flex-direction: column; }
@@ -89,7 +89,7 @@
 .m-toast { position: fixed; left: 16px; right: 16px; bottom: calc(72px + env(safe-area-inset-bottom)); margin: 0; padding: 12px 14px; border-radius: 4px; background: var(--ink); color: var(--bg); font-size: 14px; }
 .m-login { display: flex; flex-direction: column; justify-content: center; }
 .m-login form { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
-.m-km { flex: none; min-width: 52px; text-align: center; padding: 4px 6px; border: 1px solid var(--line); border-radius: 3px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.m-km { flex: none; min-width: 52px; text-align: center; padding: 4px 6px; border: 1px solid var(--line); border-radius: 3px; font-family: var(--font-data); font-weight: 700; font-variant-numeric: tabular-nums; }
 .m-linkbtn { margin-top: 8px; }
 @media (prefers-reduced-motion: reduce) { .m-app * { transition: none !important; animation: none !important; } }
 
@@ -120,6 +120,7 @@
 .firstrun-bar button:hover { color: var(--ink); }
 
 /* Chat estilo terminal: líneas con prefijo, sin burbujas. */
+.m-chat, .term { font-family: var(--font-data); }
 .term { gap: 6px; }
 .term-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
 .term-line { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; align-items: start; }

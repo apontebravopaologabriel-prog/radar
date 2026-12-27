@@ -6,14 +6,15 @@ import json
 import math
 import re
 from collections import Counter, OrderedDict, defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
-from statistics import median
+from statistics import median, quantiles
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
 
+from radar.analysis_history import CaptureCoverage, Cohort, capture_coverage, cohorts, skill_matrix
 from radar.careers import CareerPackError, load_pack
 from radar.db.database import connection
 from radar.db.queries import list_jobs
@@ -175,6 +176,9 @@ class AnalysisScope(BaseModel):
     country: str | None = None
     profile_mode: Literal["market", "saved"] = "market"
     max_age_days: int = Field(default=7, ge=1, le=365)
+    published_from: date | None = None
+    published_to: date | None = None
+    segments: str | None = Field(default=None, max_length=4096)
     search: str | None = None
     area: str | None = None
     include_secondary: bool = False
@@ -201,8 +205,27 @@ class AnalysisScope(BaseModel):
     sector: str | None = None
     role: str | None = None
 
+    def bounds(self) -> tuple[str, str]:
+        if self.published_from and self.published_to:
+            return self.published_from.isoformat(), (self.published_to + timedelta(days=1)).isoformat()
+        return visible_date_bounds(self.max_age_days)
+
     @model_validator(mode="after")
     def validate_scope(self):
+        if (self.published_from or self.published_to) and (
+            not self.published_from or not self.published_to or self.published_from.year < 1900
+            or not 0 <= (self.published_to - self.published_from).days < 366
+            or self.published_to.isoformat() >= visible_date_bounds(1)[1]
+        ):
+            raise ValueError('Indica ambas fechas en orden, hasta hoy en Lima (máximo 366 días).')
+        if self.segments is not None:
+            segments = json.loads(self.segments)
+            allowed = {'area', 'skill', 'work_mode', 'district', 'department', 'company', 'source', 'salary',
+                       'education', 'experience_years', 'work_days', 'labor_regime', 'role', 'seniority'}
+            if not isinstance(segments, dict) or not segments.keys() <= allowed or not all(
+                isinstance(value, str) and value for value in segments.values()
+            ):
+                raise ValueError('Segmentos de análisis inválidos')
         if self.min_salary is not None and self.max_salary is not None and self.min_salary > self.max_salary:
             raise ValueError("El mínimo no puede superar el máximo")
         geo = (self.latitude, self.longitude, self.radius_km)
@@ -227,6 +250,8 @@ class SalaryGroup(BaseModel):
     period: str
     count: int
     median: float
+    p25: float
+    p75: float
     bins: list[Breakdown]
 
 
@@ -275,6 +300,9 @@ class Overview(BaseModel):
     departments: list[Breakdown]
     sectors: list[Breakdown]
     months: list[MonthSummary]
+    coverage: CaptureCoverage
+    timeline: dict[str, list[Cohort]]
+    matrix: dict[str, dict[str, int]]
 
 
 def publication_day(value: str) -> str:
@@ -292,7 +320,10 @@ def _distance(latitude: float, longitude: float, job: dict) -> float:
 
 
 def scoped_jobs(scope: AnalysisScope) -> list[dict[str, Any]]:
-    filters = scope.model_dump(exclude={"district", "province", "latitude", "longitude", "radius_km", "empty", "department", "role"})
+    filters = scope.model_dump(exclude={"district", "province", "latitude", "longitude", "radius_km", "empty", "department",
+                                        "role", "published_from", "published_to", "segments"})
+    if scope.published_from:
+        filters['publication_bounds'] = scope.bounds()
     try:
         rows = list_jobs(limit=None, market_sample=True, strict_salary_period=True, **filters)
     except (CareerPackError, ValueError) as exc:
@@ -330,8 +361,25 @@ def scoped_jobs(scope: AnalysisScope) -> list[dict[str, Any]]:
     return result
 
 
-def _annotated_jobs(scope: AnalysisScope) -> list[dict[str, Any]]:
-    rows = scoped_jobs(scope)
+_ANNOTATED_CACHE: OrderedDict[tuple, list[dict[str, Any]]] = OrderedDict()
+
+
+def _base_annotated_jobs(scope: AnalysisScope) -> list[dict[str, Any]]:
+    from radar.db.database import database_path
+    from radar.markets import _db_stamp, pack_hash
+
+    base_scope = scope.model_copy(update={"segments": None}) if scope.segments else scope
+    try:
+        version = pack_hash(load_pack(base_scope.market_id))
+    except CareerPackError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    db_file = database_path().resolve()
+    key = (str(db_file), _db_stamp(db_file), version, base_scope.bounds(), base_scope.model_dump_json())
+    cached = _ANNOTATED_CACHE.get(key)
+    if cached is not None:
+        _ANNOTATED_CACHE.move_to_end(key)
+        return cached
+    rows = scoped_jobs(base_scope)
     # Keep SQLite's variable limit safe on all supported platforms.
     with connection() as conn:
         for start in range(0, len(rows), 400):
@@ -343,7 +391,7 @@ def _annotated_jobs(scope: AnalysisScope) -> list[dict[str, Any]]:
                 for row in conn.execute(
                     f"SELECT j.id,j.salary_period,m.skills FROM jobs j JOIN job_market_classifications m "
                     f"ON m.job_id=j.id AND m.market_id=%s WHERE j.id IN ({placeholders})",
-                    [scope.market_id, *ids],
+                    [base_scope.market_id, *ids],
                 ).fetchall()
             }
             sources: dict[str, set[str]] = defaultdict(set)
@@ -366,6 +414,17 @@ def _annotated_jobs(scope: AnalysisScope) -> list[dict[str, Any]]:
                 job["salary_currency"] = job["salary_currency"] or "unknown"
                 job["education"] = _education_label(job)
                 job["experience_years"] = _experience_years_label(job.get("required_years_min"))
+    _ANNOTATED_CACHE[key] = rows
+    if len(_ANNOTATED_CACHE) > 8:
+        _ANNOTATED_CACHE.popitem(last=False)
+    return rows
+
+
+def _annotated_jobs(scope: AnalysisScope) -> list[dict[str, Any]]:
+    rows = _base_annotated_jobs(scope)
+    if scope.segments:
+        for dimension, value in json.loads(scope.segments).items():
+            rows = _matching_rows(rows, dimension, value)
     return rows
 
 
@@ -458,10 +517,11 @@ def _company_labels(rows: list[dict]) -> dict[str, str]:
     return labels
 
 
-def _company_breakdown(rows: list[dict]) -> tuple[list[Breakdown], int, int]:
+def _company_breakdown(rows: list[dict], labels: dict[str, str] | None = None) -> tuple[list[Breakdown], int, int]:
     from radar.company_identity import is_intermediary_company
 
-    labels = _company_labels(rows)
+    if labels is None:
+        labels = _company_labels(rows)
     counts: Counter[str] = Counter()
     inter_hits: Counter[str] = Counter()
     intermediary_count = 0
@@ -536,12 +596,13 @@ def role_summary(rows: list[dict]) -> list[RoleSummary]:
 
 
 def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:
-    start, end = visible_date_bounds(scope.max_age_days)
+    start, end = scope.bounds()
+    first = date.fromisoformat(start)
+    length = (date.fromisoformat(end) - first).days
     last = (datetime.fromisoformat(end) - timedelta(days=1)).date().isoformat()
     days = Counter(job["publication"] for job in rows)
-    publications = [Breakdown(value=(datetime.fromisoformat(start) + timedelta(days=i)).date().isoformat(),
-                              count=days[(datetime.fromisoformat(start) + timedelta(days=i)).date().isoformat()])
-                    for i in range(scope.max_age_days)]
+    publications = [Breakdown(value=day, count=days[day])
+                    for i in range(length) for day in [(first + timedelta(days=i)).isoformat()]]
     salaries, _ = salary_samples(rows)
     groups = []
     for (currency, period), values in sorted(salaries.items()):
@@ -549,11 +610,14 @@ def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:
         n = len(values)
         median = (values[(n - 1) // 2] + values[n // 2]) / 2
         counts = Counter(_salary_bin(v) for v in values)
-        groups.append(SalaryGroup(currency=currency, period=period, count=n, median=median,
+        p25, _, p75 = quantiles(values, n=4, method='inclusive') if n > 1 else values * 3
+        groups.append(SalaryGroup(currency=currency, period=period, count=n, median=median, p25=p25, p75=p75,
                                   bins=[Breakdown(value=label, count=counts[label]) for label in ("< 1,500", "1,500–2,499", "2,500–3,999", "4,000–5,999", "6,000+")]))
     groups.sort(key=lambda g: (-g.count, g.currency, g.period))
     salary_count = sum(g.count for g in groups)
-    companies, intermediary_count, client_detected_count = _company_breakdown(rows)
+    labels = _company_labels(rows)
+    companies, intermediary_count, client_detected_count = _company_breakdown(rows, labels)
+    skill_groups = _skill_groups(scope, rows)
     work_days_vals, shift_vals, regime_vals = [], [], []
     for job in rows:
         facts = _parsed_facts(job)
@@ -580,7 +644,9 @@ def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:
             for job in rows
             for name, (_, level, req_type) in job.get("skill_meta", {}).items()
         ]),
-        skill_groups=_skill_groups(scope, rows),
+        skill_groups=skill_groups, coverage=capture_coverage(start, end),
+        timeline={unit: cohorts(rows, labels, start, end, unit) for unit in ('day', 'week', 'month')},
+        matrix=skill_matrix(rows, [item.value for item in skill_groups.get('technical', [])[:8]]),
         seniorities=_breakdown(job["seniority"] or "unknown" for job in rows),
         educations=_ordered_breakdown((job["education"] for job in rows), EDUCATION_ORDER),
         experience_years=_ordered_breakdown((job["experience_years"] for job in rows), EXPERIENCE_YEARS_ORDER),
@@ -602,7 +668,7 @@ def _overview(scope: AnalysisScope, rows: list[dict]) -> Overview:
 def career_paths(scope: Annotated[AnalysisScope, Query()]):
     # Local profile/area filters are market-specific and would skew a two-market comparison.
     shared = scope.model_dump(include={'geo_scope', 'country', 'department', 'district', 'province', 'latitude', 'longitude',
-                                       'radius_km', 'empty', 'max_age_days', 'include_inactive'})
+                                       'radius_km', 'empty', 'max_age_days', 'include_inactive', 'published_from', 'published_to'})
     return compare_paths(AnalysisScope(**shared))
 
 
@@ -624,7 +690,7 @@ def overview(scope: Annotated[AnalysisScope, Query()]):
     except CareerPackError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     db_file = database_path().resolve()
-    key = (str(db_file), _db_stamp(db_file), version, scope.model_dump_json())
+    key = (str(db_file), _db_stamp(db_file), version, scope.bounds(), scope.model_dump_json())
     cached = _OVERVIEW_CACHE.get(key)
     if cached is not None:
         _OVERVIEW_CACHE.move_to_end(key)
@@ -638,14 +704,30 @@ def overview(scope: Annotated[AnalysisScope, Query()]):
 
 def market_report(scope: AnalysisScope, sections: list[str], limit: int) -> dict:
     """Compute requested facets from one visible market sample."""
-    rows = _annotated_jobs(scope) if {"skills", "sources", "roles"}.intersection(sections) else scoped_jobs(scope)
-    start, end = visible_date_bounds(scope.max_age_days)
+    rows = _annotated_jobs(scope) if scope.segments or {"skills", "sources", "roles", "monthly", "matrix"}.intersection(sections) else scoped_jobs(scope)
+    start, end = scope.bounds()
     limit = min(max(limit, 1), 30)
     report = {"offers_in_scope": len(rows), "published_from": start, "published_before": end,
-              "scope_type": "visible_market_sample"}
+              "scope_type": "historical_market_sample" if scope.include_inactive else "visible_market_sample"}
+    if scope.published_from or 'monthly' in sections:
+        report['global_capture'] = capture_coverage(start, end).model_dump()
     columns = {"areas": "primary_area", "districts": "district", "work_modes": "work_mode",
                "seniorities": "seniority", "sectors": "sector", "departments": "department"}
     for name in sections:
+        if name == 'monthly':
+            report[name] = []
+            for point in cohorts(rows, _company_labels(rows), start, end, 'month'):
+                item = point.model_dump()
+                for key in ('areas', 'skills'):
+                    item[key] = dict(Counter(item[key]).most_common(limit))
+                report[name].append(item)
+            continue
+        if name == 'matrix':
+            tools = _skill_groups(scope, rows).get('technical', [])[:limit]
+            matrix = skill_matrix(rows, [tool.value for tool in tools])
+            report[name] = [{'area': area, 'offers': n, 'mentions': matrix[area]} for area, n in
+                            Counter(j['primary_area'] or 'No indicada' for j in rows).most_common(limit)]
+            continue
         if name == "salaries":
             salaries, _ = salary_samples(rows)
             declared = sum(map(len, salaries.values()))
@@ -681,7 +763,10 @@ def market_report(scope: AnalysisScope, sections: list[str], limit: int) -> dict
 
 
 def matching_jobs(scope: AnalysisScope, dimension: Dimension | None, value: str | None) -> list[dict]:
-    rows = _annotated_jobs(scope)
+    return _matching_rows(_annotated_jobs(scope), dimension, value)
+
+
+def _matching_rows(rows: list[dict], dimension: Dimension | None, value: str | None) -> list[dict]:
     if dimension is None:
         return rows
     if dimension == "company":

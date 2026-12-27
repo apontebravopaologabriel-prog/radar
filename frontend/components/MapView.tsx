@@ -397,6 +397,11 @@ export default function MapView(props: MapViewProps) {
       return;
     }
     mapRef.current = map;
+    const container = containerRef.current;
+    const resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+      if (container.clientWidth > 0 && container.clientHeight > 0) map.resize();
+    }) : null;
+    resizeObserver?.observe(container);
     let loaded = false;
     const canvas = map.getCanvas();
     if (isSoftwareWebGL(canvas)) {
@@ -585,6 +590,7 @@ export default function MapView(props: MapViewProps) {
       map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
     }
     return () => {
+      resizeObserver?.disconnect();
       canvas.removeEventListener("webglcontextlost", handleContextLost);
       map.remove();
       mapRef.current = null;

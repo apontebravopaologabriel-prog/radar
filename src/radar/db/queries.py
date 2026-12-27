@@ -63,6 +63,7 @@ def list_jobs(
     include_secondary: bool = False,
     include_description: bool = True,
     preview_market: bool = False,
+    publication_bounds: tuple[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     from radar.query_context import CURRENT_QUERY
 
@@ -113,7 +114,7 @@ def list_jobs(
         if market_id
         else "LEFT JOIN job_areas ja ON ja.job_id=j.id AND ja.is_primary=1 LEFT JOIN industrial_areas ia ON ia.id=ja.area_id"
     )
-    start, end = visible_date_bounds(max_age_days)
+    start, end = publication_bounds or visible_date_bounds(max_age_days)
     pub_clause, pub_params = _publication_window_clause(start, end)
     clauses = ["j.duplicate_status = 'canonical'", "j.published_at IS NOT NULL", pub_clause]
     if not include_inactive:
@@ -709,20 +710,19 @@ def skill_overview(
     return {"total_jobs": total, "max_age_days": max_age_days, "skills": skills}
 
 
-def set_job_favorite(job_id: str) -> None:
+def change_favorites(job_ids: list[str], favorite: bool) -> None:
+    statement = ("INSERT INTO job_user_favorites(job_id) VALUES (%s) ON CONFLICT (job_id) DO NOTHING"
+                 if favorite else "DELETE FROM job_user_favorites WHERE job_id=%s")
     with connection() as conn:
-        conn.execute(
-            """INSERT INTO job_user_favorites(job_id)
-            VALUES (%s) ON CONFLICT (job_id) DO NOTHING""",
-            (job_id,),
-        )
-        conn.commit()
+        conn.executemany(statement, [(job_id,) for job_id in job_ids])
+
+
+def set_job_favorite(job_id: str) -> None:
+    change_favorites([job_id], True)
 
 
 def remove_job_favorite(job_id: str) -> None:
-    with connection() as conn:
-        conn.execute("DELETE FROM job_user_favorites WHERE job_id=%s", (job_id,))
-        conn.commit()
+    change_favorites([job_id], False)
 
 
 def market_summary() -> dict[str, Any]:
@@ -972,6 +972,7 @@ def applications(
     query: str | None = None,
     status: str | None = None,
     include_archived: bool = True,
+    compact: bool = False,
 ) -> list[dict[str, Any]]:
     archive_expression = APPLICATION_ARCHIVED_AT if include_tracking_details else "NULL"
     archive_origin = "0"
@@ -1002,14 +1003,27 @@ def applications(
             conditions.append("a.personal_archived_at IS NULL")
     elif not include_archived:
         conditions.append("a.personal_archived_at IS NULL AND a.status NOT IN ('rejected', 'ignored')")
-    search_conditions, search_params = _title_company_filter(query)
-    conditions.extend(search_conditions)
-    params.extend(search_params)
+    process_join = ""
+    if query:
+        process_join = "LEFT JOIN processes p ON p.job_id=a.job_id"
+        for token in normalize_text(query).split():
+            conditions.append("(instr(j.title_normalized, %s)>0 OR instr(c.normalized_name, %s)>0 "
+                              "OR (p.id IS NOT NULL AND instr(tracking_search(p.company || ' ' || p.title), %s)>0))")
+            params.extend([token] * 3)
     scope = f"WHERE {' AND '.join(conditions)}" if conditions else ""
     if tracking_since is None:
         params.append(min(max(limit, 1), 200))
     parameters = tuple(params)
     with connection() as conn:
+        if query:
+            conn.create_function("tracking_search", 1, normalize_text, deterministic=True)
+        if compact:
+            rows = conn.execute(f"""SELECT a.job_id, j.title, c.name, a.status, a.applied_at,
+                (SELECT source_url FROM job_sources WHERE job_id=j.id ORDER BY last_seen_at DESC LIMIT 1)
+                FROM applications a JOIN jobs j ON j.id=a.job_id LEFT JOIN companies c ON c.id=j.company_id
+                {process_join} {scope} {order}""", parameters)
+            fields = ("job_id", "title", "company", "status", "applied_at", "url")
+            return [dict(zip(fields, row, strict=True)) for row in rows]
         rows = conn.execute(
             f"""SELECT a.id, a.job_id, j.title, c.name, a.status, a.notes, a.applied_at, a.updated_at,
             (SELECT source_url FROM job_sources js WHERE js.job_id=j.id ORDER BY js.last_seen_at DESC LIMIT 1) AS source_url,
@@ -1020,7 +1034,7 @@ def applications(
             LEFT JOIN companies c ON c.id=j.company_id
             LEFT JOIN job_areas ja ON ja.job_id=j.id AND ja.is_primary=1
             LEFT JOIN industrial_areas ia ON ia.id=ja.area_id
-            {scope} {order}""",
+            {process_join} {scope} {order}""",
             parameters,
         ).fetchall()
     return [

@@ -24,8 +24,8 @@ from radar.notifications import notify
 from radar.settings import get_json_setting, get_setting, set_json_setting, set_setting
 
 DEFAULT_REPO = "apontebravopaologabriel-prog/radar"
-CACHE_TTL_SECONDS = 24 * 60 * 60
-ERROR_BACKOFF_SECONDS = 60 * 60
+CACHE_TTL_SECONDS = 15 * 60
+ERROR_BACKOFF_SECONDS = 10 * 60
 CHECK_TIMEOUT_SECONDS = 3
 DOWNLOAD_TIMEOUT_SECONDS = 30
 MAX_CHECKSUM_BYTES = 65536
@@ -200,7 +200,7 @@ def _cached_release(repo: str, *, force: bool = False) -> dict[str, Any]:
 
 
 def check_for_update(*, force: bool = False) -> dict[str, Any]:
-    """Return latest release info using a 24 h cache; notifies OS once per new version."""
+    """Return latest release info using a 15 min cache (unless forced); notifies OS once per new version."""
     if os.getenv("RADAR_UPDATE_CHECK") == "0" or (os.getenv("PYTEST_CURRENT_TEST") and not force):
         return _format_response({})
     repo = (os.getenv("RADAR_RELEASES_REPO") or DEFAULT_REPO).strip()

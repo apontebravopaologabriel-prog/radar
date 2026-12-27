@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fetchJob, fetchJobDescription } from "../lib/api";
 import { renderMarkdown } from "../lib/radar-format";
 import JobFacts from "./radar/JobFacts";
+import CompanyVetoButton from "./CompanyVetoButton";
 import type { TrackedApplication } from "../lib/applications-api";
 import "./applications.css";
 
@@ -12,9 +13,10 @@ type TrackingOffer = {
   title: string;
   company?: string | null;
   url?: string | null;
+  offer_url?: string | null;
 } & Partial<Pick<TrackedApplication, "location" | "work_mode" | "salary_min" | "salary_max" | "salary_currency" | "published_at">>;
 
-export default function TrackingOfferDetail({ item, children }: { item: TrackingOffer; children?: React.ReactNode }) {
+export default function TrackingOfferDetail({ item, children, allowVeto }: { item: TrackingOffer; children?: React.ReactNode; allowVeto?: boolean }) {
   const [job, setJob] = useState<Awaited<ReturnType<typeof fetchJob>>>(null);
   const jobId = item.job_id;
   useEffect(() => {
@@ -27,10 +29,11 @@ export default function TrackingOfferDetail({ item, children }: { item: Tracking
   }, [jobId]);
 
   const offer = job?.id === jobId ? job : null;
-  const url = item.url || offer?.url;
+  const url = "offer_url" in item ? item.offer_url || offer?.url : item.url || offer?.url;
   return <>
     <h3 className="tracking-offer-title">{url ? <a href={url} target="_blank" rel="noreferrer">{item.title} ↗</a> : item.title}</h3>
-    <p>{item.company || offer?.company || "Empresa no indicada"}</p>
+    <p><span className="company-actions">{item.company || offer?.company || "Empresa no indicada"}{allowVeto && <CompanyVetoButton company={item.company || offer?.company} />}</span></p>
+    {children}
     {(jobId || url) && <JobFacts job={offer ?? {
       district: null,
       location: item.location ?? null,
@@ -42,7 +45,6 @@ export default function TrackingOfferDetail({ item, children }: { item: Tracking
       seniority: null,
       url: url ?? null,
     }} />}
-    {children}
     {jobId && <JobDescriptionBlock key={jobId} jobId={jobId} />}
   </>;
 }

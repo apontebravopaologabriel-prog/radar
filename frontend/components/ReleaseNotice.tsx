@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { requestJson } from "../lib/http";
 
 type InstallState = {
@@ -25,21 +25,33 @@ const ACTIVE_STATES = new Set<InstallState["status"]>(["downloading", "verifying
 export default function ReleaseNotice() {
   const [release, setRelease] = useState<{ version: string; url: string; canSelfUpdate: boolean } | null>(null);
   const [install, setInstall] = useState<InstallState | null>(null);
+  const lastCheckedRef = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    requestJson<UpdateInfo>("/api/updates/check", { signal: controller.signal })
-      .then((info) => {
-        if (!info.update_available || !info.latest || !info.url) return;
-        const active = info.install && ACTIVE_STATES.has(info.install.status);
-        try {
-          if (!active && localStorage.getItem(DISMISSED_KEY) === info.latest) return;
-        } catch { /* Storage is optional. */ }
-        setRelease({ version: info.latest, url: info.url, canSelfUpdate: Boolean(info.can_self_update) });
-        if (active && info.install) setInstall(info.install);
-      })
-      .catch(() => undefined);
-    return () => controller.abort();
+    const check = () => {
+      const now = Date.now();
+      if (now - lastCheckedRef.current < 60_000) return;
+      lastCheckedRef.current = now;
+      requestJson<UpdateInfo>("/api/updates/check", { signal: controller.signal })
+        .then((info) => {
+          if (!info.update_available || !info.latest || !info.url) return;
+          const active = info.install && ACTIVE_STATES.has(info.install.status);
+          try {
+            if (!active && localStorage.getItem(DISMISSED_KEY) === info.latest) return;
+          } catch { /* Storage is optional. */ }
+          setRelease({ version: info.latest, url: info.url, canSelfUpdate: Boolean(info.can_self_update) });
+          if (active && info.install) setInstall(info.install);
+        })
+        .catch(() => undefined);
+    };
+    check();
+    const onVisible = () => { if (document.visibilityState === "visible") check(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      controller.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -80,7 +92,7 @@ export default function ReleaseNotice() {
   };
 
   const statusText = !install || install.status === "idle"
-    ? `Radar v${release.version} disponible`
+    ? `Nueva versión · Radar v${release.version}`
     : install.status === "downloading"
       ? `Descargando v${release.version}… ${install.progress > 0 ? `${install.progress} %` : ""}`.trim()
       : install.status === "verifying"
@@ -91,18 +103,25 @@ export default function ReleaseNotice() {
 
   return (
     <aside className="release-notice" role="status">
-      <span>{statusText}</span>
-      {release.canSelfUpdate && !busy && (
-        <button type="button" className="release-primary" onClick={startUpdate}>
-          {install?.status === "failed" ? "Reintentar" : "Actualizar ahora"}
-        </button>
-      )}
-      {(!release.canSelfUpdate || install?.status === "failed") && (
-        <a href={release.url} target="_blank" rel="noreferrer">Descargar</a>
-      )}
-      {!busy && (
-        <button type="button" onClick={dismiss} aria-label="Cerrar aviso de versión">Cerrar</button>
-      )}
+      <div className="release-notice-copy">
+        <strong>{statusText}</strong>
+        {(!install || install.status === "idle") && (
+          <span>{release.canSelfUpdate ? "Actualiza en 1 clic sin perder tus ofertas ni tus datos." : "Disponible en GitHub Releases."}</span>
+        )}
+      </div>
+      <div className="release-notice-actions">
+        {release.canSelfUpdate && !busy && (
+          <button type="button" className="release-primary" onClick={startUpdate}>
+            {install?.status === "failed" ? "Reintentar" : "Actualizar ahora"}
+          </button>
+        )}
+        {(!release.canSelfUpdate || install?.status === "failed") && (
+          <a href={release.url} target="_blank" rel="noreferrer">Descargar</a>
+        )}
+        {!busy && (
+          <button type="button" onClick={dismiss} aria-label="Cerrar aviso de versión">Más tarde</button>
+        )}
+      </div>
     </aside>
   );
 }

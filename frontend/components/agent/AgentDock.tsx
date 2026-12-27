@@ -7,8 +7,29 @@ import "../settings/terminal.css";
 import "./agent-window.css";
 import RadarMark from "./RadarMark";
 
-// El cuerpo del chat solo se descarga cuando el agente está activado y la ventana se abre.
+// El cuerpo del chat y Ajustes solo se descargan cuando el usuario los abre.
 const AgentWindowBody = dynamic(() => import("./AgentWindowBody"), { ssr: false });
+const SettingsView = dynamic(() => import("../settings/SettingsView"), { ssr: false });
+
+function SettingsModal({ onClose }: { onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [error, setError] = useState("");
+  const onError = useCallback((e: unknown) => setError(e instanceof Error ? e.message : "Error desconocido"), []);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    dialog.showModal();
+    return () => { if (dialog.open) dialog.close(); };
+  }, []);
+  return (
+    <dialog ref={ref} className="m-app settings-modal" role="dialog" aria-label="Ajustes"
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <SettingsView onError={onError} onClose={onClose} />
+      {error && <p className="m-toast" role="alert" onClick={() => setError("")}>{error}</p>}
+    </dialog>
+  );
+}
 
 type Geometry = { x: number; y: number; w: number; h: number };
 type Mode = "float" | "pinned";
@@ -33,6 +54,11 @@ function clamp(g: Geometry): Geometry {
 export default function AgentDock({ context }: { context?: AgentContext }) {
   const [settings, setSettings] = useState<AgentSettings | null>(null);
   const [open, setOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const closeSettings = useCallback(() => {
+    setSettingsOpen(false);
+    api.agentSettings().then(setSettings).catch(() => undefined);
+  }, []);
   const [minimized, setMinimized] = useState(false);
   const [mode, setMode] = useState<Mode>("float");
   const [pinWidth, setPinWidth] = useState(420);
@@ -169,8 +195,9 @@ export default function AgentDock({ context }: { context?: AgentContext }) {
     <>
       <div className="agent-dock" aria-label="Controles de Radar">
         {enabled && <button className="agent-launch" type="button" onClick={toggle} aria-pressed={open} aria-label={open ? "Cerrar agente" : "Abrir agente"} title={`${open ? "Cerrar" : "Abrir"} agente (Ctrl+J)`}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden="true"><path d="M2 3h12v8H7l-4 3v-3H2z" /><path d="M5 7h6" /></svg></button>}
-        <a href="/ajustes" title="Ajustes" aria-label="Ajustes">⚙</a>
+        <button type="button" onClick={() => setSettingsOpen(true)} aria-pressed={settingsOpen} title="Ajustes" aria-label="Ajustes">⚙</button>
       </div>
+      {settingsOpen && <SettingsModal onClose={closeSettings} />}
       {enabled && open && effectiveMode === "float" && geo && (
         <div ref={box} className={`agent-window m-app ${minimized ? "is-min" : ""}`} role="dialog" aria-label="Agente de Radar"
           style={{ left: geo.x, top: geo.y, width: geo.w, height: minimized ? undefined : geo.h }}>

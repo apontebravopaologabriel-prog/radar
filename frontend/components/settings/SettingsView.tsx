@@ -1,17 +1,19 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
 import type { components } from "../../lib/api-schema";
 import { api, type Career, type Doctor } from "../../lib/desktop-api";
 import { requestJson } from "../../lib/http";
 import { fetchCaptureCoverage } from "../../lib/refresh-api";
 import MarketProfileEditor from "../MarketProfileEditor";
 import MyCvProfile from "../MyCvProfile";
+import ProfileTab from "./ProfileTab";
 import AgentSettingsPanel from "./AgentSettingsPanel";
 import CustomCareerForm from "./CustomCareerForm";
 import McpConnect from "./McpConnect";
 import { SettingsRefresh } from "./RefreshPanel";
 import RefreshSchedule from "./RefreshSchedule";
+import AppUpdates from "./AppUpdates";
 import CaptureAudit from "./CaptureAudit";
 import "./settings.css";
 
@@ -124,16 +126,18 @@ function ExcludedCompaniesSection({ onError }: { onError: (error: unknown) => vo
   </section>;
 }
 
-export default function SettingsView({ onError }: { onError: (error: unknown) => void }) {
-  const [tab, setTab] = useState<SettingsTab>("perfil");
+export default function SettingsView({ onError, onClose, initialTab }: { onError: (error: unknown) => void; onClose?: () => void; initialTab?: SettingsTab }) {
+  const [tab, setTab] = useState<SettingsTab>(initialTab ?? "perfil");
   const [career, setCareer] = useState<Career | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [weights, setWeights] = useState<Record<string, number>>({});
   const [showCustom, setShowCustom] = useState(false);
   const [note, setNote] = useState("");
   const updateCareer = (next: Career) => { setCareer(next); setWeights(next.weights); };
+  const isModal = Boolean(onClose);
 
   useEffect(() => {
+    if (isModal) return;
     const navigate = () => {
       const hash = window.location.hash.slice(1);
       setTab(hash === "mercados" ? "busqueda" : hash === "agente" ? "ia" : hash === "conectar" ? "mcp" :
@@ -142,7 +146,7 @@ export default function SettingsView({ onError }: { onError: (error: unknown) =>
     navigate();
     window.addEventListener("hashchange", navigate);
     return () => window.removeEventListener("hashchange", navigate);
-  }, []);
+  }, [isModal]);
   useEffect(() => {
     let active = true;
     api.career().then((next) => { if (active) updateCareer(next); }).catch((error) => {
@@ -151,18 +155,30 @@ export default function SettingsView({ onError }: { onError: (error: unknown) =>
     return () => { active = false; };
   }, [onError]);
 
-  return <div className="m-stack settings-stack">
-    <header className="m-head"><h1>Ajustes</h1></header>
+  const selectTab = (id: SettingsTab) => (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!isModal) return;
+    event.preventDefault();
+    setTab(id);
+  };
+
+  return <div className={`m-stack settings-stack${isModal ? " is-modal" : ""}`}>
+    <header className="m-head">
+      <h1>Ajustes</h1>
+      {onClose && <button type="button" className="set-modal-close" aria-label="Cerrar ajustes" onClick={onClose}>×</button>}
+    </header>
     <div className="set-shell">
       <nav className="set-rail" aria-label="Secciones de ajustes">
-        {Object.entries(TABS).map(([id, label]) => <a key={id} href={`#${id}`} aria-current={tab === id ? "page" : undefined}>{label}</a>)}
-        <a href="/radar?guia">Guía rápida →</a>
+        {(Object.entries(TABS) as [SettingsTab, string][]).map(([id, label]) => (
+          <a key={id} href={`#${id}`} aria-current={tab === id ? "page" : undefined} onClick={selectTab(id)}>{label}</a>
+        ))}
+        <a className="set-rail-guide" href="/radar?guia">Guía rápida →</a>
       </nav>
       <div className="set-content">
         {(tab === "perfil" || tab === "busqueda" || tab === "actualizaciones") && !career && <p className="m-sub" role={loadError ? "alert" : "status"}>{loadError ? "No se pudo cargar la carrera." : "Cargando…"}</p>}
         {tab === "perfil" && career && <MyCvProfile career={career} />}
 
         {tab === "busqueda" && career && <>
+          <ProfileTab key={`prefs-${career.active}`} career={career} section="preferences" onError={onError} />
           <MarketProfileEditor key={career.active} reference={career.active} />
           <ExcludedCompaniesSection onError={onError} />
           <section className="set-section">
@@ -176,7 +192,7 @@ export default function SettingsView({ onError }: { onError: (error: unknown) =>
             <button type="button" className="m-link" onClick={() => setShowCustom(!showCustom)}>{showCustom ? "Cancelar" : "Mi carrera no está en la lista"}</button>
             {showCustom && <CustomCareerForm onError={onError} onCreated={(next) => { updateCareer(next); setShowCustom(false); setNote("Carrera creada."); }} />}
           </section>
-          <p className="m-sub"><a className="m-link" href="#actualizaciones">Actualizar ofertas o cambiar la frecuencia →</a></p>
+          <p className="m-sub"><a className="m-link" href="#actualizaciones" onClick={selectTab("actualizaciones")}>Actualizar ofertas o cambiar la frecuencia →</a></p>
           <details className="set-section set-advanced">
             <summary>Pesos del encaje · Avanzado</summary>
             {Object.entries(WEIGHT_LABELS).map(([key, label]) => <label className="m-slider" key={key}>
@@ -191,13 +207,14 @@ export default function SettingsView({ onError }: { onError: (error: unknown) =>
         </>}
 
         {tab === "actualizaciones" && <>
+          <AppUpdates />
           <RefreshSchedule />
           {career && <section className="set-section">
             <h2>Actualización manual</h2>
             <SettingsRefresh key={career.active} markets={career.tracks} initialMarket={career.active} />
           </section>}
         </>}
-        {tab === "ia" && <><AgentSettingsPanel onError={onError} /><a className="m-link" href="#mcp">Conectar un cliente MCP →</a></>}
+        {tab === "ia" && <><AgentSettingsPanel onError={onError} /><a className="m-link" href="#mcp" onClick={selectTab("mcp")}>Conectar un cliente MCP →</a></>}
         {tab === "mcp" && <McpConnect onError={onError} />}
         {tab === "datos" && <DataSettings onError={onError} />}
       </div>

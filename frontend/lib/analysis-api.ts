@@ -18,8 +18,10 @@ export function scopeParams(scope: AnalysisScope): URLSearchParams {
   return params;
 }
 
-export function fetchOverview(scopeQuery: string, signal?: AbortSignal) {
-  return requestJson<Overview>(`/api/analytics/overview?${scopeQuery}`, { signal });
+export async function fetchOverview(scopeQuery: string, signal?: AbortSignal) {
+  const result = await requestJson<Overview>(`/api/analytics/overview?${scopeQuery}`, { signal });
+  if (!result.timeline || !result.coverage) throw new Error('Reinicia Radar para habilitar el análisis histórico con la nueva versión del servidor.');
+  return result;
 }
 
 export function fetchAnalysisOffers(scopeQuery: string, selection: AnalysisSelection | null, offset: number, signal?: AbortSignal) {

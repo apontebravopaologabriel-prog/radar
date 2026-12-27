@@ -1,4 +1,11 @@
 import { expect, test } from "vitest";
+import { matchesTracking } from "../lib/processes-api";
+
+test("both lists match title and company words in any order without accents", () => {
+  expect(matchesTracking("PERU logistica", "Analista de logística", "Empresa Perú")).toBe(true);
+  expect(matchesTracking("PERU compras", "Analista de logística", null)).toBe(false);
+  expect(matchesTracking("", "Analista", null)).toBe(true);
+});
 import { formatPublicationDate, isRecentArchive, trackingDay } from "../lib/tracking-dates";
 
 test("includes today and the previous six Lima calendar days", () => {

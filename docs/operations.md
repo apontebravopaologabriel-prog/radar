@@ -269,20 +269,18 @@ nohup .venv/bin/radar-api >>~/.local/state/radar/api.log 2>&1 &
 
 ## Optional application runner
 
-Radar, its MCP server and manual tracking work without a browser automation runner. The desktop's **Mi búsqueda → Auto-postular** integration can use a separately installed, trusted `worker-assistant` executable. Set `RADAR_APPLY_RUNNER` to its absolute path. **Revisar lote** previews local favorites without calling the runner. **Confirmar y enviar** requests real submissions only for the reviewed IDs; if the batch is invalid, preview again. Never configure a runner you do not trust with personal application data.
+Radar, its MCP server and manual tracking work without a browser automation runner. The desktop's **Favoritos → Auto-postular** integration can use a separately installed, trusted `worker-assistant` executable. Set `RADAR_APPLY_RUNNER` to its absolute path. **Revisar lote** previews local favorites without calling the runner. **Confirmar y enviar** requests real submissions only for the reviewed IDs; if the batch is invalid, preview again. Never configure a runner you do not trust with personal application data.
 
 ## Saving application status and hiding offers
 
 The offer tray has a local title and company search. The map's «Formación requerida o aceptada» filter reads saved descriptions at query time, so existing offers use the current parser without a backfill. The optional «Condiciones verificadas» filter is available through the favorites API or MCP with `preferred=true`. It checks the chosen reference-market conditions and required education, not permission to submit. The tray shows all saved favorites. Configure ranking from Settings → Search, choose the reference market and save. Fields are neutral until configured. Weekday and Saturday closing times are separate optional limits in the non-rotating schedule. Empty times impose no cut-off. AI and application tracking are optional and do not block setup. Reset conditions with «Sin condiciones» and save; role, area, location, level and modality fields remain independent.
 
-Use the star for offers of interest that are not yet submitted. In **Mi búsqueda → Pegar enlace**, paste a public job URL to save it as a favorite or record an application you already sent. If the portal does not provide a title, add it manually. Recording a submission through import preserves any existing application progress and never applies on your behalf. The chat agent is not required.
+Use the star for offers of interest that are not yet submitted. In **Mi búsqueda → + Agregar → Importar desde enlace**, paste a public job URL to save it as a favorite or record an application you already sent. If the portal does not provide a title, add it manually. Recording a submission through import preserves any existing application progress and never applies on your behalf. The chat agent is not required.
 
 Marking `✓ Postulé` records the application,
 removes the offer from active map results and lists it in the personal progress view, without switching views.
-Move it through
-`Respondieron`, `Entrevista`, `Oferta` or `Cerradas` as events happen. If a recruiter responds, optional contact
-and next-step details can be added under “Me contactaron”. Archiving is a separate, reversible
-way to remove an offer from the map; it asks no reason. The map archive shows hides from the last seven Lima days; older offers stay hidden. Postulé removes the star in the same transaction. In Mi búsqueda, personal archive preserves the stage, while **Registrar rechazo recibido** records an explicit outcome. Hiding wins over the star:
+Use the row selector to move directly to `Contacto`, `Prueba`, `Entrevista` or `Oferta`. Returning a linked process to `Postulé` retains its details. Hover the company name in map or tracking details, or tab to its crossed-circle icon, to reveal the exclusion action. It stays visible on touch screens and opens a confirmation dialog. Select a process row → pencil icon (**Editar proceso**) for optional date, time (Lima), meeting mode, recruiter, action link, next step and notes. **+ Agregar** also supports an unlinked process with company and title. Archiving is a separate, reversible
+way to remove an offer from the map; it asks no reason. The map archive shows hides from the last seven Lima days; older offers stay hidden. Postulé removes the star in the same transaction. In Mi búsqueda, archived processes and applications share the same role, company and restore layout. Personal archive preserves the stage, while **Registrar rechazo recibido** records an explicit outcome. Hiding wins over the star:
 an archived offer stays out of the active listings and ★ favorites until it is restored. `jobs` is never modified.
 
 ## Remote desktop access

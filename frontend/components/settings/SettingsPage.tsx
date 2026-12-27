@@ -12,7 +12,7 @@ export default function SettingsPage() {
     <AuthGate>
     <div className="m-app">
       <main className="m-main">
-        <a className="m-link" href="/radar">← Volver al mapa</a>
+        <a className="set-back" href="/radar">← Volver al mapa</a>
         <SettingsView onError={onError} />
       </main>
       {error && <p className="m-toast" role="alert" onClick={() => setError("")}>{error}</p>}

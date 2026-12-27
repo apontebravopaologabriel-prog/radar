@@ -122,6 +122,16 @@ def test_repair_data_only_rewrites_what_changed_and_is_idempotent():
         assert conn.execute("SELECT work_mode FROM jobs WHERE id=%s", (job_id,)).fetchone()[0] == "hybrid"
 
 
+def test_cold_catalog_read_does_not_need_writer_lock():
+    from radar.db.database import _ensure_runtime_schema
+
+    with connection() as writer, connection() as reader:
+        writer.execute("BEGIN IMMEDIATE")
+        reader.execute("PRAGMA busy_timeout = 0")
+        _ensure_runtime_schema(reader)
+        assert not reader.in_transaction
+
+
 def test_old_hidden_reason_check_is_rebuilt_on_open():
     """Archivar ya no pide motivo: una base antigua reconstruye `job_user_status` al abrirse."""
     from radar.db import database as db

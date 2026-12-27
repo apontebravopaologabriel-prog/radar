@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from radar.agent.history import search_conversations
 from radar.agent.memory import save_memory, search_memories
@@ -12,11 +12,10 @@ from radar.cv import profile_edit
 from radar.db.queries import (
     applications,
     career_timeline,
+    change_favorites,
     get_job,
     get_profile,
     list_favorite_jobs,
-    remove_job_favorite,
-    set_job_favorite,
     set_job_user_status,
 )
 from radar.db.repository import (
@@ -291,9 +290,7 @@ def favorite_job(job_id: str, favorite: bool = True, job_ids: list[str] | None =
         return {"updated": 0, "ambiguous": True, "matches": candidates}
     if not targets:
         raise ValueError("No se encontró ninguna oferta coincidente; indica job_id o texto más específico.")
-    fn = set_job_favorite if favorite else remove_job_favorite
-    for target in targets:
-        fn(target)
+    change_favorites(targets, favorite)
     if len(targets) == 1:
         return {"job_id": targets[0], "is_favorite": favorite}
     return {"updated": len(targets), "is_favorite": favorite, "job_ids": targets}
@@ -333,12 +330,15 @@ def _resolve_track_targets(
 ) -> tuple[list[str], list[dict[str, Any]]]:
     if job_ids:
         return [str(item) for item in job_ids if str(item).strip()], []
-    if job_id and get_job(job_id):
-        return [job_id], []
     needle = job_id.strip()
     if not needle:
         return [], []
-    app_matches = applications(limit=10, query=needle)
+    from radar.db.database import connection
+
+    with connection() as conn:
+        if conn.execute("SELECT 1 FROM jobs WHERE id=%s", (needle,)).fetchone():
+            return [needle], []
+    app_matches = applications(limit=8, query=needle, compact=True)
     if len(app_matches) == 1:
         return [app_matches[0]["job_id"]], []
     if len(app_matches) > 1:
@@ -377,7 +377,7 @@ def track_job_application(
 ) -> dict:
     """Registra o actualiza el estado de una o varias ofertas en 1 llamada.
     `job_id` acepta ID o puesto/empresa único; `job_ids` aplica en lote.
-    Seguimiento: responded (Contacto), interview (Entrevista), offer (Oferta). rejected archiva.
+    Para etapas y detalles usa update_process en MCP. Compatibilidad: responded, interview, offer. rejected archiva.
     Otros estados: saved, applied, ignored (oculta), visible (restaura), archived/unarchived
     (archiva en Mi búsqueda conservando la etapa). No postula."""
     targets, candidates = _resolve_track_targets(job_id=job_id, job_ids=job_ids)
@@ -393,7 +393,7 @@ def track_job_application(
 
 @tool()
 def list_job_applications(limit: int = 20, compact: bool = False, query: str = "", status: str = "") -> dict:
-    """Lista postulaciones con su estado y enlace. Filtra por `query` o `status` en SQL; usa compact=true para cambios de etapa."""
+    """Historial por `query` o `status`; compact=true omite notas. Para registrar respuestas usa update_process directamente en MCP."""
     include_archived = status not in {"applied", "responded", "interview", "offer"}
     rows = applications(
         limit,
@@ -401,16 +401,64 @@ def list_job_applications(limit: int = 20, compact: bool = False, query: str = "
         query=query or None,
         status=status or None,
         include_archived=include_archived,
+        compact=compact,
     )
-    if compact:
-        fields = ("job_id", "title", "company", "status", "applied_at", "url")
-        rows = [{field: row[field] for field in fields} for row in rows]
     return {"applications": rows}
 
 
 @tool(chat=False)
+def list_company_vetoes(include_reasons: bool = False) -> dict:
+    """Lista empresas vetadas. Solo incluye motivos privados si se solicitan con include_reasons=true."""
+    from radar.company_registry import list_excluded_companies
+
+    fields = ("name", "created_at", "reason") if include_reasons else ("name", "created_at")
+    return {"companies": [{key: item.get(key) for key in fields} for item in list_excluded_companies()]}
+
+
+@tool(write=True, chat=False)
+def manage_company_veto(name: str, action: Literal["exclude", "restore"], reason: str | None = None) -> dict:
+    """Veta (exclude) o quita el veto (restore) por nombre completo, solo por petición explícita. No borra ofertas."""
+    from radar.company_registry import company_key, exclude_company, unexclude_company
+
+    name = name.strip()
+    if not name or len(name) > 200:
+        raise ValueError("Indica el nombre completo de la empresa (hasta 200 caracteres).")
+    if action == "restore":
+        return {"name": name, "action": action, "removed": unexclude_company(company_key(name))}
+    if action != "exclude":
+        raise ValueError("Usa exclude o restore.")
+    entry = exclude_company(name, reason)
+    return {"name": entry["name"], "action": action, "excluded": True}
+
+
+@tool(write=True, chat=False)
+def update_process(
+    target: str,
+    stage: Literal["contact", "assessment", "interview", "offer"] | None = None,
+    due_date: str | None = None,
+    due_time: str | None = None,
+    meeting_mode: str | None = None,
+    recruiter: str | None = None,
+    url: str | None = None,
+    next_step: str | None = None,
+    notes: str | None = None,
+) -> dict:
+    """Actualiza en una llamada por empresa/puesto o ID de proceso u oferta. Sin búsqueda previa.
+    Contacto=contact, prueba=assessment, entrevista=interview, oferta=offer. Solo seguimiento activo o postulaciones.
+    Fecha AAAA-MM-DD, hoy o mañana; hora HH:MM de Lima. notes añade texto; omite datos desconocidos.
+    Si hay varios devuelve candidatos sin escribir. No postula."""
+    from radar.freshness import visible_date_bounds
+    from radar.processes import change_process
+
+    if due_date in ("hoy", "mañana"):
+        due_date = visible_date_bounds(1)[int(due_date == "mañana")]
+    return change_process(target, stage, due_date=due_date, due_time=due_time, meeting_mode=meeting_mode,
+                          recruiter=recruiter, url=url, next_step=next_step, notes=notes)
+
+
+@tool(chat=False)
 def list_active_processes(limit: int = 20, offset: int = 0) -> dict:
-    """Procesos activos de Mi búsqueda, primero los que tienen fecha. Incluye procesos sin oferta y omite notas privadas."""
+    """Procesos activos por fecha y hora, incluso sin oferta. Omite notas, reclutador y enlace del proceso."""
     from radar.processes import active_processes
 
     limit, offset = min(max(limit, 1), 30), max(offset, 0)

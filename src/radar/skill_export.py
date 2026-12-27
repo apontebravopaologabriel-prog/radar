@@ -17,7 +17,7 @@ WORKFLOWS = """\
 2. **Explore the market:** `search_saved_jobs` defaults to Industrial and seven Lima calendar days. Override `market_id` or `max_age_days` per call. Use `near` for approximate distance or `sort=fit` for the reference score when available. For personal selection use `triage="eligible"` to exclude conflicts while retaining `verify` cases. Pass `next_offset` as `offset` with unchanged filters. `get_my_cv(preferences_only=true, market_id=...)` reads preferences without the CV.
 3. **Analyze:** request only the needed `analyze_market` sections. State market, dates, sample size and salary coverage. `offers_in_scope` is not a count of stored offers. Unknown pay periods are not monthly. See `radar://markets` for market IDs.
 4. **Prepare:** `get_interview_dossier` includes relevant evidence without loading the full CV. If the name is ambiguous, select an ID first. Use `get_my_cv` only when full factual evidence is needed and approved.
-5. **Follow up:** `list_active_processes` gives dates and next steps; `list_job_applications` gives application history. Personal reads are independent of the current market window.
+5. **Follow up:** `list_active_processes` gives dates and next steps; `list_job_applications` gives application history. Personal reads are independent of the current market window. For an explicit change call `update_process(target, stage, ...)` directly with a title/company or ID. Use `contact`, `assessment`, `interview` or `offer`. Omit unknowns. Dates: YYYY-MM-DD, hoy or mañana; time: HH:MM Lima. Notes append. Ask only to disambiguate matches; no preflight listing or verification read.
 """
 
 RULES = """\

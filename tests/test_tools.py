@@ -23,7 +23,7 @@ def test_mcp_default_is_curated_read_only_and_sql_is_opt_in(monkeypatch):
     monkeypatch.delenv("RADAR_MCP_ALLOW_LEGACY", raising=False)
     exposed = {t.name for t in asyncio.run(_mcp_instance().list_tools())}
     assert exposed == {"health", "search_saved_jobs", "list_favorites", "get_job_details", "compare_jobs",
-                       "get_interview_dossier", "get_my_cv", "list_job_applications", "list_active_processes", "analyze_market"}
+                       "get_interview_dossier", "get_my_cv", "list_job_applications", "list_active_processes", "analyze_market", "list_company_vetoes"}
     monkeypatch.setenv("RADAR_MCP_ALLOW_SQL", "1")
     assert {t.name for t in asyncio.run(_mcp_instance().list_tools())} == exposed | {"run_readonly_sql"}
     monkeypatch.setenv("RADAR_MCP_ALLOW_LEGACY", "1")
@@ -66,6 +66,11 @@ def test_mcp_window_market_overrides_and_salary_period_share_the_same_sample(mon
                                              "min": 24000, "median": 24000, "max": 24000}]
     assert tools.get_salary_stats(market_id="industrial_engineering")["groups"][0]["period"] == "year"
     assert search(max_age_days=8)["returned"] == 3
+    day = visible_date_bounds(8)[0]
+    history = registry['analyze_market'].fn(sections=['monthly', 'matrix'], published_from=day, published_to=day,
+                                            include_inactive=True, geo_scope='peru')
+    assert history['offers_in_scope'] == history['monthly'][0]['offers'] == history['matrix'][0]['offers'] == 1
+    assert history['monthly'][0]['start'] == day and 'global_capture' in history
     set_job_user_status(annual["id"], "hidden")
     leadership = registry["analyze_market"].fn(sections=["roles", "departments"])
     assert leadership["offers_in_scope"] == 2
@@ -1129,6 +1134,86 @@ def test_mcp_application_interview_and_archive_share_tracking(monkeypatch):
     assert full["notes"] == "CV enviado"
     assert compact == {key: full[key] for key in ("job_id", "title", "company", "status", "applied_at", "url")}
     assert list_processes()["processes"] == [process]
+
+
+def test_mcp_veto_is_reversible_and_reasons_are_opt_in(monkeypatch):
+    _seed_market()
+    monkeypatch.setenv("RADAR_MCP_ALLOW_WRITES", "1")
+    registry = _mcp_instance()._tool_manager._tools
+    change = registry["manage_company_veto"].fn
+    listing = registry["list_company_vetoes"].fn
+    with pytest.raises(ValueError):
+        change(name="Confidencial", action="exclude")
+    change(name="Beta", action="exclude", reason="Privado")
+    assert "reason" not in listing()["companies"][0]
+    assert listing(include_reasons=True)["companies"][0]["reason"] == "Privado"
+    assert not tools.search_saved_jobs(search="Beta")["jobs"]
+    assert not change(name="Bet", action="restore")["removed"]
+    assert change(name="Beta", action="restore")["removed"]
+    assert listing()["companies"] == [] and tools.search_saved_jobs(search="Beta")["jobs"]
+    monkeypatch.delenv("RADAR_MCP_ALLOW_WRITES")
+    with pytest.raises(ValueError, match="solo lectura"):
+        change(name="Beta", action="exclude")
+
+
+def test_mcp_favorite_batch_rolls_back_on_unknown_job():
+    import sqlite3
+
+    first = _seed_market()[0]["id"]
+    with pytest.raises(sqlite3.IntegrityError):
+        tools.favorite_job("", job_ids=[first, "invalid-job"])
+    assert tools.list_favorites()["jobs"] == []
+
+
+def test_mcp_update_process_one_call_preserves_details_and_protects_private_fields(monkeypatch):
+    from radar.freshness import visible_date_bounds
+    from radar.processes import list_processes
+
+    jobs = _seed_market()
+    tools.track_job_application("", "applied", job_ids=[job["id"] for job in jobs])
+    monkeypatch.setenv("RADAR_MCP_ALLOW_WRITES", "1")
+    change = _mcp_instance()._tool_manager._tools["update_process"].fn
+    ambiguous = change(target="acme", stage="interview")
+    assert ambiguous["updated"] == 0 and len(ambiguous["matches"]) == 2
+    assert not list_processes()["processes"]
+    assert not change(target="nonexistent", stage="contact")["updated"]
+    result = change(target="logistica, beta", stage="assessment", due_time="10:30", due_date="mañana",
+                    next_step="Prueba", url="https://example.org/private", notes="Nota 1", recruiter="Persona")
+    assert result["updated"] == 1 and result["due_date"] == visible_date_bounds(1)[1]
+    assert "private" not in str(result) and "Nota 1" not in str(result)
+    assert tools.list_job_applications(status="responded", compact=True)["applications"][0]["job_id"] == result["job_id"]
+    assert tools.get_job_details(result["job_id"])["your_tracking"] == {"status": "responded", "stage": "assessment"}
+    listed, = tools.list_active_processes()["processes"]
+    assert listed["stage"] == "assessment" and listed["due_time"] == "10:30"
+    assert "private" not in str(listed) and "recruiter" not in listed and "notes" not in listed
+    change(target=result["id"], stage="interview", meeting_mode="Meet")
+    change(target=result["job_id"], notes="Nota 2")
+    process, = list_processes()["processes"]
+    assert process["notes"] == "Nota 1\nNota 2" and process["recruiter"] == "Persona"
+    assert process["stage"] == "interview" and process["meeting_mode"] == "Meet"
+    assert process["url"] != process["offer_url"] and process["due_time"] == "10:30"
+    with pytest.raises(ValueError):
+        change(target=result["id"], stage="offer", due_time="25:30")
+    assert list_processes()["processes"] == [process]
+    monkeypatch.delenv("RADAR_MCP_ALLOW_WRITES")
+    with pytest.raises(ValueError, match="solo lectura"):
+        change(target=result["job_id"], stage="contact")
+
+
+def test_update_process_matches_edited_names_and_unlinked_records_but_not_archives():
+    from radar.processes import ProcessArchive, ProcessInput, archive_process, create_process
+
+    job = _seed_market()[0]
+    linked = create_process(ProcessInput(company="Empresa Perú", title="Operaciones", job_id=job["id"]), True)
+    other = create_process(ProcessInput(company="Empresa Perú", title="Compras"))
+    assert tools.update_process("empresa peru", "assessment")["ambiguous"]
+    assert tools.update_process("peru compras", "interview")["id"] == other["id"]
+    assert tools.update_process("operaciones peru", "assessment")["id"] == linked["id"]
+    assert tools.list_job_applications(query="empresa peru", compact=True)["applications"][0]["job_id"] == job["id"]
+    archive_process(other["id"], ProcessArchive(archived=True))
+    assert tools.update_process(other["id"], "offer")["updated"] == 0
+    assert tools.update_process("empresa peru", "contact")["id"] == linked["id"]
+    assert len(tools.list_job_applications()["applications"]) == 1
 
 
 def test_tracking_by_title_before_first_application(monkeypatch):

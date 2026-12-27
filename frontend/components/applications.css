@@ -11,28 +11,23 @@
 .applications-workspace:has(.applications-detail) { grid-template-columns: minmax(0, 1fr) minmax(280px, 34%); }
 .applications-list { min-width: 0; margin: 0; padding: 0; list-style: none; }
 .applications-list li { display: flex; align-items: center; border-bottom: 1px solid #383838; }
-.applications-action { padding: 8px 10px; border: 0; background: none; color: #777; cursor: pointer; line-height: 0; }
-.applications-action:hover { color: #fff; }
-.applications-action, .processes-list .processes-icon { opacity: 0; transition: opacity .12s; }
-li:is(:hover, :focus-within) > .applications-action, li:is(:hover, :focus-within) > .processes-icon, .applications-action:focus-visible, .processes-list .processes-icon:focus-visible { opacity: 1; }
-@media (hover: none) { .applications-action, .processes-list .processes-icon { opacity: .7; } }
-.applications-row { display: grid; grid-template-columns: 54px minmax(0, 1.6fr) minmax(0, 1fr) 48px; flex: 1; min-width: 0; align-items: center; gap: 12px; width: 100%; min-height: 49px; padding: 8px 10px; border: 0; background: transparent; color: #ccc; text-align: left; cursor: pointer; }
+.applications-row { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1.15fr) 86px; flex: 1; min-width: 0; align-items: center; gap: 12px; width: 100%; min-height: 49px; padding: 8px 10px; border: 0; background: transparent; color: #ccc; text-align: left; cursor: pointer; }
 .applications-row:hover, .applications-row[aria-pressed="true"] { color: #fff; }
 .applications-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.applications-role { font-size: 12px; font-weight: 600; }.applications-company,
-.applications-date, .applications-age { color: #aaa; font-size: 11px; }
-.applications-age { text-align: right; }
+.applications-role { font-size: 12px; font-weight: 500; }.applications-company,
+.applications-age { color: #aaa; font-size: 11px; }
+.applications-age { text-align: right; font-variant-numeric: tabular-nums; }
 .applications-date-label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
-.applications-detail { position: sticky; top: 12px; align-self: start; min-width: 0; padding: 20px; border: 1px solid #4a4a4a; background: #222; overflow-wrap: anywhere; }
+.applications-detail { position: sticky; top: 12px; align-self: start; min-width: 0; padding: 2px 0 18px 24px; border: 0; border-left: 1px solid #383838; background: transparent; overflow-wrap: anywhere; }
 .applications-detail h3 { margin: 4px 24px 7px 0; font-size: 16px; }
 .applications-detail p { margin: 0; color: #aaa; font-size: 11px; line-height: 1.6; }
 .applications-detail .applications-kicker { color: #ccc; font-size: 10px; letter-spacing: .04em; }
 .applications-detail .applications-note { margin-top: 18px; color: #ccc; white-space: pre-wrap; }
-.applications-detail .applications-close { position: absolute; top: 11px; right: 12px; padding: 0; border: 0; background: none; color: #aaa; cursor: pointer; font-size: 19px; }.applications-message{ color: #999; font-size: 11px; }
+.applications-detail .applications-close { position: absolute; top: 0; right: 0; padding: 0; border: 0; background: none; color: #aaa; cursor: pointer; font-size: 19px; line-height: 1; }.applications-message{ color: #999; font-size: 11px; }
 .applications-message { margin: 18px 0; }
 .applications-view :is(button, input):focus-visible { outline: 1px solid #ddd; outline-offset: 2px; }
-@container (max-width: 950px) { .applications-workspace:has(.applications-detail) { grid-template-columns: minmax(0, 1fr); } .applications-detail { position: static; grid-row: 1; } }
-@container (max-width: 700px) { .applications-row { grid-template-columns: 48px minmax(0, 1fr) 34px; gap: 3px 6px; } .applications-company { grid-column: 2; grid-row: 2; } .applications-age { grid-column: 3; grid-row: 1; } }
+@container (max-width: 950px) { .applications-workspace:has(.applications-detail) { grid-template-columns: minmax(0, 1fr); } .applications-detail { position: static; grid-row: 1; padding: 0 0 18px; border-left: 0; border-bottom: 1px solid #383838; } }
+@container (max-width: 700px) { .applications-row { grid-template-columns: minmax(0, 1fr); gap: 4px; } .applications-age { text-align: left; } }
 .applications-detail-actions { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .job-description-note { margin: 12px 0 0; color: #888; font-size: 10px; }
 .job-description-body { margin-top: 16px; max-height: 9.5em; overflow: hidden; color: #bbb; font-size: 11px; line-height: 1.6; }
@@ -41,12 +36,10 @@ li:is(:hover, :focus-within) > .applications-action, li:is(:hover, :focus-within
 .job-description-body :is(p, ul, ol, h1, h2, h3, h4) { margin: 0 0 8px; font-size: 11px; }
 /* Hover unificado: el fondo vive en la fila completa (li) para que el icono de archivar no quede como un cuadrado oscuro. */
 .applications-list li, .processes-list li:not(.processes-group) { transition: background-color .12s; }
-.applications-list li:hover, .applications-list li:focus-within, .applications-list li:has(> .applications-row[aria-pressed="true"]), .processes-list li:not(.processes-group):hover, .processes-list li:not(.processes-group):focus-within { background: #282828; }
-.applications-list li:hover > .applications-row, .applications-list li:hover > .applications-action,
-.processes-list li:hover > button, .processes-list li:hover > .processes-icon { background: transparent; color: #fff; }
-.applications-list .applications-action, .processes-list .processes-icon { background: transparent; }
-.applications-list .applications-action:hover, .processes-list .processes-icon:hover { background: transparent; color: #fff; }
-.applications-list .applications-action:focus-visible, .processes-list .processes-icon:focus-visible { outline-offset: -2px; }
+.applications-list li:hover, .applications-list li:focus-within, .processes-list li:not(.processes-group):hover, .processes-list li:not(.processes-group):focus-within { background: #222; }
+.applications-list li:has(> .applications-row[aria-pressed="true"]), .processes-list li:has(> button[aria-pressed="true"]) { background: #262626; box-shadow: inset 2px 0 #d8d8d8; }
+.applications-list li:hover > .applications-row, .processes-list li:hover > button { background: transparent; color: #fff; }
+.processes-list .processes-icon:focus-visible { outline-offset: -2px; }
 
 .tracking-offer-title { padding-right: 18px; }
 :is(.applications-detail, .processes-detail) a[href] { color: #fff; }

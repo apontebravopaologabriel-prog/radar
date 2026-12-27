@@ -10,7 +10,6 @@ from radar.db.repository import capture_market_snapshot
 from radar.feed import nearby, today_feed
 from radar.freshness import DEFAULT_MAX_AGE_DAYS, visible_date_bounds
 from radar.links import google_maps_search_url
-from radar.pipeline import run_ingestion
 from radar.tools.registry import tool
 
 
@@ -25,6 +24,8 @@ def ingest_jobs(
     """Busca e importa ofertas. Nunca postula ni modifica el perfil del usuario."""
     if source not in {"computrabajo", "jobspy", "bumeran", "empleos"}:
         raise ValueError("source debe ser computrabajo, jobspy, bumeran o empleos")
+    from radar.pipeline import run_ingestion
+
     return run_ingestion(source, query, location, min(limit, 100), max_age_days)
 
 
@@ -271,7 +272,7 @@ def get_screen_analysis(
         return {"error": "Abre Análisis y comparte el contexto de pantalla para consultar el panel."}
     with using_query(None):
         report = overview(query.analysis_scope)
-    result = report.model_dump(include={"scope", "start_date", "end_date", "total", "employers", "salary_count"},
+    result = report.model_dump(mode='json', include={"scope", "start_date", "end_date", "total", "employers", "salary_count", "coverage"},
                                exclude_none=True)
     dimensions = ("skills", "areas", "work_modes") if focus == "overview" else (focus,)
     for name in dimensions:
@@ -286,7 +287,7 @@ def get_screen_analysis(
 
 
 MarketSection = Literal["skills", "salaries", "areas", "districts", "companies", "work_modes",
-                        "seniorities", "sectors", "sources", "education", "experience", "roles", "departments"]
+                        "seniorities", "sectors", "sources", "education", "experience", "roles", "departments", "monthly", "matrix"]
 
 
 @tool(chat=False)
@@ -303,9 +304,13 @@ def analyze_market(
     source: str | None = None,
     sector: str | None = None,
     exclude_sector: str | None = None,
+    published_from: str | None = None,
+    published_to: str | None = None,
+    include_inactive: bool = False,
+    geo_scope: Literal['lima_callao', 'peru', 'world'] | None = None,
 ) -> dict:
-    """Resume la muestra de mercado independientemente de tu bandeja. `roles` compara jerarquía del título,
-    experiencia y mínimo mensual en soles; `departments` muestra cobertura; `salaries` separa moneda y periodo."""
+    """Muestra independiente de la bandeja. `monthly`: evolución; `matrix`: áreas × herramientas.
+    Fechas YYYY-MM-DD inclusivas en Lima sustituyen max_age_days. Para histórico usa include_inactive=true."""
     from radar.analysis import AnalysisScope, market_report
     from radar.geolocation import infer_location
     from radar.query_context import CURRENT_QUERY
@@ -313,6 +318,8 @@ def analyze_market(
     if place and infer_location(place) is None:
         raise ValueError(f"Lugar desconocido: {place}")
     scope = AnalysisScope(market_id=CURRENT_QUERY.get().values()["market_id"], max_age_days=max_age_days,
+                          published_from=published_from, published_to=published_to,
+                          include_inactive=include_inactive, geo_scope=geo_scope, sector=sector,
                           area=area, search=search, work_mode=work_mode, seniority=seniority, skill=skill, source=source)
     return market_report(scope, list(dict.fromkeys(sections or ["areas", "skills", "salaries"])), limit)
 

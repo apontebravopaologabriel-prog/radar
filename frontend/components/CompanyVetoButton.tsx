@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import type { components } from "../lib/api-schema";
 import { requestJson } from "../lib/http";
 
@@ -15,7 +16,7 @@ export default function CompanyVetoButton({ company }: { company?: string | null
   const [error, setError] = useState("");
 
   if (!name) return null;
-  if (done) return <p role="status" className="processes-note">Empresa vetada ({done.name}). Puedes quitar el veto en Ajustes → Búsqueda.</p>;
+  if (done) return <span role="status" title="Puedes quitar el veto en Ajustes → Búsqueda"> · Empresa vetada</span>;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -38,17 +39,24 @@ export default function CompanyVetoButton({ company }: { company?: string | null
     }
   }
 
-  if (!open) {
-    return <button type="button" className="archive-history-toggle" onClick={() => setOpen(true)}>Vetar empresa</button>;
-  }
-  return <form className="process-form" onSubmit={(e) => void submit(e)}>
-    <label>Motivo del veto (opcional)
-      <input value={reason} maxLength={240} placeholder="Ej. Malas reseñas de extrabajadores" onChange={(e) => setReason(e.target.value)} />
-    </label>
-    <div className="process-actions">
-      <button type="submit" disabled={busy}>{busy ? "Vetando…" : "Confirmar veto"}</button>
-      <button type="button" disabled={busy} onClick={() => { setOpen(false); setError(""); }}>Cancelar</button>
-    </div>
-    {error && <p role="alert" className="processes-message">{error}</p>}
-  </form>;
+  return <>
+    <button type="button" className="tracking-icon company-veto" title={`Vetar empresa: ${name}`} aria-label={`Vetar empresa: ${name}`} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/></svg>
+    </button>
+    {open && createPortal(<dialog className="processes-editor veto-dialog" aria-label="Vetar empresa" ref={(node) => { if (node && !node.open) node.showModal(); }}
+      onKeyDown={(event) => event.stopPropagation()} onCancel={(event) => { if (busy) event.preventDefault(); }} onClose={() => { setOpen(false); setError(""); }}>
+      <form className="process-form" onSubmit={(e) => void submit(e)}>
+        <strong>¿Vetar a {name}?</strong>
+        <p>Sus ofertas dejarán de aparecer en Mapa, Favoritos y Hoy. Tu historial se conserva. Puedes deshacerlo en Ajustes → Búsqueda.</p>
+        <label>Motivo del veto (opcional)
+          <input value={reason} maxLength={240} onChange={(e) => setReason(e.target.value)} />
+        </label>
+        <div className="process-actions">
+          <button type="button" disabled={busy} onClick={(event) => event.currentTarget.closest("dialog")?.close()}>Cancelar</button>
+          <button type="submit" disabled={busy}>{busy ? "Vetando…" : "Confirmar veto"}</button>
+        </div>
+        {error && <p role="alert" className="processes-message">{error}</p>}
+      </form>
+    </dialog>, document.body)}
+  </>;
 }

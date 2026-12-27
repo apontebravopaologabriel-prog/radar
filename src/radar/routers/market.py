@@ -259,10 +259,10 @@ def refresh_state() -> dict[str, Any]:
 
 
 @router.get("/updates/check")
-def updates_check() -> dict[str, Any]:
+def updates_check(force: bool = False) -> dict[str, Any]:
     from radar.updates import check_for_update
 
-    return check_for_update()
+    return check_for_update(force=force)
 
 
 @router.post("/updates/install", status_code=202)

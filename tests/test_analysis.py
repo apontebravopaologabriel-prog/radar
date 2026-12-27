@@ -172,6 +172,46 @@ def test_salary_groups_separate_currency_and_period_and_drill_down(offers):
     assert any(g["period"] == "unknown" for g in overview()["salaries"])
 
 
+def test_historical_ranges_and_segments_match_drilldown(offers):
+    with connection() as conn:
+        for i in range(3):
+            conn.execute("UPDATE jobs SET published_at=%s, salary_min=%s, salary_max=NULL, salary_currency='PEN', "
+                         "salary_period='month', is_active=0 WHERE id=%s",
+                         (['2024-03-01T04:59:00Z', '2024-03-01T05:00:00Z', '2024-03-09'][i], 1000 + 500 * i, offers[i]))
+        conn.execute("INSERT INTO ingestion_runs(started_at, status) VALUES ('2024-03-01T04:00:00Z', 'success'), "
+                     "('2024-03-01T05:00:00Z', 'failed')")
+    params = {'published_from': '2024-02-29', 'published_to': '2024-03-08'}
+    assert overview(params)['total'] == 0
+    params['include_inactive'] = True
+    result = overview(params)
+    assert result['total'] == 2
+    assert result['coverage']['successful_days'] == 1 and result['coverage']['failures'] == 1
+    assert len(result['publications']) == 9
+    assert [p['offers'] for p in result['timeline']['month']] == [1, 1]
+    assert [p['offers'] for p in result['timeline']['week']] == [2, 0]
+    assert result['timeline']['week'][0]['median_pen'] == 1250
+    assert result['timeline']['week'][0]['employers'] == 2
+    assert result['timeline']['week'][0]['skills']['Python'] == 2
+    assert (result['salaries'][0]['p25'], result['salaries'][0]['p75']) == (1125, 1375)
+    area = result['areas'][0]['value']
+    assert result['matrix'][area]['Python'] == 2
+    params['segments'] = json.dumps({'area': area, 'skill': 'Python', 'district': 'San Isidro'})
+    assert overview(params)['total'] == 1
+    page = client.get('/api/analytics/offers', params={**BASE, **params}).json()
+    assert [job['id'] for job in page['jobs']] == [offers[0]]
+
+
+@pytest.mark.parametrize('params', [
+    {'published_from': '2024-01-01'}, {'published_to': '2024-01-01'},
+    {'published_from': '2024-02-01', 'published_to': '2024-01-01'},
+    {'published_from': '2024-01-01', 'published_to': '2025-01-01'},
+    {'segments': 'bad'}, {'segments': '{"unknown":"x"}'}, {'segments': '{"area":[]}'},
+])
+def test_invalid_history_scope(params):
+    for route in ('offers', 'overview'):
+        assert client.get(f'/api/analytics/{route}', params={**BASE, **params}).status_code == 422
+
+
 def test_local_calendar_and_zero_days_are_not_capture_growth(offers):
     start, end = visible_date_bounds(7)
     last = (datetime.fromisoformat(end) - timedelta(days=1)).date().isoformat()
@@ -291,3 +331,28 @@ def test_classification_and_local_radius_filters():
     res = overview({"market_id": "industrial_engineering", "latitude": center.latitude, "longitude": center.longitude, "radius_km": 5})
     assert res["total"] == 1
     assert res["companies"] == [{"value": "DistCorp", "count": 1}]
+
+
+def test_annotated_base_cache_reused_for_segments_and_offers(offers, monkeypatch):
+    import radar.analysis as analysis_mod
+
+    analysis_mod._OVERVIEW_CACHE.clear()
+    analysis_mod._ANNOTATED_CACHE.clear()
+    calls = 0
+    real_scoped_jobs = analysis_mod.scoped_jobs
+
+    def counting_scoped_jobs(scope):
+        nonlocal calls
+        calls += 1
+        return real_scoped_jobs(scope)
+
+    monkeypatch.setattr(analysis_mod, "scoped_jobs", counting_scoped_jobs)
+    base = overview()
+    assert calls == 1
+    segmented = overview({"segments": json.dumps({"district": "San Isidro"})})
+    assert segmented["total"] == 4
+    assert calls == 1
+    drill = client.get("/api/analytics/offers", params={**BASE, "dimension": "district", "value": "San Isidro"}).json()
+    assert drill["total"] == 4
+    assert calls == 1
+    assert base["total"] == 6

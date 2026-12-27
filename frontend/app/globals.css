@@ -1,4 +1,6 @@
 :root {
+  --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: var(--font-mono), "JetBrains Mono", "IBM Plex Mono", "Cascadia Code", Consolas, monospace;
   --ink: #ececec;
   --muted: #a6a6a6;
   --line: #3f3f3f;
@@ -11,8 +13,9 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
-body { background: #212121; color: var(--ink); font-family: var(--font-mono), "JetBrains Mono", "IBM Plex Mono", "Cascadia Code", Consolas, monospace; }
+body { background: #212121; color: var(--ink); font-family: var(--font-ui); }
 button, input, select { font: inherit; }
+code, pre { font-family: var(--font-data); }
 button { cursor: pointer; }
 
 .radar-shell { display: flex; height: 100vh; min-height: 100vh; flex-direction: column; }
@@ -414,17 +417,17 @@ select:focus, label input:focus { border-color: #bdbdbd; box-shadow: 0 0 0 2px #
 .offer-scroll-area-line { display: flex; min-width: 0; flex: 1 1 auto; gap: 4px; }
 .offer-scroll-area-line > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .offer-scroll-date { flex: 0 0 auto; white-space: nowrap; }
-.offer-scroll-score { margin-right: 6px; padding: 1px 4px; border: 1px solid #3a3a3a; color: #d8d8d8; font-variant-numeric: tabular-nums; }
+.offer-scroll-score { margin-right: 6px; padding: 1px 4px; border: 1px solid #3a3a3a; color: #d8d8d8; font-family: var(--font-data); font-variant-numeric: tabular-nums; }
 .popover-fit-range { display: grid; gap: 6px; font-size: 11px; color: #bdbdbd; }
 .popover-fit-range > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 5px; }
-.popover-fit-range strong { color: #eee; font-size: 19px; font-variant-numeric: tabular-nums; }
+.popover-fit-range strong { color: #eee; font-family: var(--font-data); font-size: 19px; font-variant-numeric: tabular-nums; }
 .popover-fit-bar { position: relative; height: 6px; background: #343434; overflow: hidden; }
 .popover-fit-bar span { position: absolute; inset: 0 auto 0 0; background: repeating-linear-gradient(135deg, #939393 0 2px, #555 2px 4px); }
 .popover-fit-bar span + span { background: #dedede; }
 .popover-criteria { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 7px; }
 .popover-criterion { display: grid; gap: 3px; }
 .popover-criterion-row { display: grid; grid-template-columns: 84px 1fr 36px; align-items: center; gap: 8px; font-size: 11px; color: #c4c4c4; }
-.popover-criterion-row strong { text-align: right; color: #e2e2e2; font-weight: 500; font-variant-numeric: tabular-nums; }
+.popover-criterion-row strong { text-align: right; color: #e2e2e2; font-family: var(--font-data); font-weight: 500; font-variant-numeric: tabular-nums; }
 .popover-criterion-bar { height: 4px; background: #303030; overflow: hidden; }
 .popover-criterion-bar span { display: block; height: 100%; background: #cfcfcf; }
 .popover-criterion.fit-tone-warn .popover-criterion-bar span { background: #8f8f8f; }
@@ -629,7 +632,11 @@ solo ícono */
 .clear-all-filters:hover { border-color: #d8d8d8; color: #ffffff; }
 
 .release-notice, .radar-tip { position: fixed; right: 24px; z-index: 65; background: #171717; border: 1px solid #555; color: #ddd; padding: 14px; font-size: 12px; box-shadow: 0 6px 24px #0008; }
-.release-notice { bottom: 66px; right: 18px; display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+.release-notice { bottom: 66px; right: 18px; width: min(360px, calc(100vw - 24px)); display: grid; gap: 10px; padding: 14px 16px; border-color: #d8d8d8; }
+.release-notice-copy { display: grid; gap: 4px; }
+.release-notice-copy strong { color: #f4f4f4; font-size: 13px; letter-spacing: .01em; }
+.release-notice-copy span { color: #b5b5b5; font-size: 11px; line-height: 1.4; }
+.release-notice-actions { display: flex; align-items: center; gap: 8px; }
 .release-notice a { text-decoration: underline; color: #f4f4f4; }
 .radar-tip { inset: auto; margin: 0; overflow: visible; width: min(340px, calc(100vw - 24px)); color-scheme: dark; }
 .radar-tip::backdrop { background: transparent; }
@@ -646,7 +653,7 @@ solo ícono */
 .leaflet-count-label { pointer-events: none; background: transparent; border: 0; }
 .leaflet-count-label span {
   display: inline-block; transform: translate(-50%, -50%); white-space: nowrap;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   color: #bdbdbd; font-size: 11px; font-weight: 500;
   text-shadow: 0 1px 2px #050505;
 }

@@ -50,8 +50,9 @@ Si se abre el navegador, deja la terminal abierta. Puedes entrar en [Radar local
 - **Mapa:** explora Lima y Callao por distrito, Perú por departamento o puestos remotos en Mundo. Radar muestra ofertas en un radio aproximado de 2, 5 o 10 km.
 - **Filtros:** busca por cargo, empresa, área, fecha o modalidad. En **Más filtros** puedes elegir experiencia, formación, competencia, sueldo, jornada, contrato y portal. La búsqueda de la bandeja solo filtra esa lista.
 - **Ofertas:** ★ guarda una oportunidad; el ojo la oculta; **✓ Postulé** registra un envío que ya hiciste y lo mueve a Mi búsqueda. No envía una solicitud.
-- **Análisis:** compara sueldos publicados, competencias y experiencia. Tus acciones personales no alteran las estadísticas del mercado.
-- **Mi búsqueda:** registra contactos, pruebas, entrevistas, ofertas y próximos pasos. Archivar no equivale a recibir un rechazo. **Auto-postular** es una integración opcional con un ejecutor externo (`worker-assistant`, no incluido). Radar y su servidor MCP funcionan sin él. El MCP no envía postulaciones. **Revisar lote** solo lista ofertas locales. **Confirmar y enviar** postula a los IDs mostrados; si cambia la disponibilidad, vuelve a revisar el lote.
+- **Análisis:** compara periodos, sueldos y competencias. Pulsa una barra o cruza área y herramienta en la matriz para filtrar el panel. Abre con 30 días e incluye ofertas cerradas. Desde **Filtros** puedes importar los criterios del mapa sin cambiar tu búsqueda. En **Distribución salarial** elige la moneda y el periodo que quieres ver. Las cifras describen la muestra capturada, no todo el mercado.
+- **Mi búsqueda:** cambia la etapa desde cada fila y usa **Editar proceso** para añadir fecha, hora, contacto, enlace y notas. Archivar no equivale a recibir un rechazo.
+- **Favoritos → Auto-postular** es una integración opcional con un ejecutor externo (`worker-assistant`, no incluido). Radar y su servidor MCP funcionan sin él. El MCP no envía postulaciones. **Revisar lote** solo lista ofertas locales. **Confirmar y enviar** postula a los IDs mostrados; si cambia la disponibilidad, vuelve a revisar el lote.
 
 | Análisis | Mi búsqueda |
 | --- | --- |

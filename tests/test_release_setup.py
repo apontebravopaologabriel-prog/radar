@@ -221,8 +221,17 @@ def test_update_check_caches_validates_url_and_notifies_once(monkeypatch):
     second = updates.check_for_update()
     assert first['update_available'] is True and first['latest'] == '9.9.0'
     assert second == first
-    assert len(calls) == 1  # served from 24h cache on second check
+    assert len(calls) == 1  # served from 15 min cache on second check
     assert len(sent) == 1   # OS notified at most once per release
+
+    from fastapi.testclient import TestClient
+
+    from radar.api import app
+
+    forced = TestClient(app).get('/api/updates/check?force=true')
+    assert forced.status_code == 200 and forced.json()['latest'] == '9.9.0'
+    assert len(calls) == 2  # force=true bypasses the cache
+    assert len(sent) == 1   # still notifies OS only once per version
 
 
 def test_self_update_verifies_sha256_before_launching_installer(monkeypatch, tmp_path):

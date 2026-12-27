@@ -449,6 +449,9 @@ CREATE TABLE IF NOT EXISTS processes (
     stage TEXT NOT NULL DEFAULT 'contact' CHECK(stage IN ('contact','assessment','interview','offer','closed')),
     next_step TEXT,
     due_date TEXT,
+    due_time TEXT,
+    meeting_mode TEXT,
+    recruiter TEXT,
     notes TEXT,
     created_at TEXT NOT NULL DEFAULT (now()),
     updated_at TEXT NOT NULL DEFAULT (now()),
@@ -456,6 +459,16 @@ CREATE TABLE IF NOT EXISTS processes (
     rejected_at TEXT
 );
 CREATE INDEX IF NOT EXISTS processes_stage_due_idx ON processes(stage, due_date);
+
+-- One transactional revision shared by desktop, CLI and MCP processes.
+CREATE TABLE IF NOT EXISTS tracking_revision (id INTEGER PRIMARY KEY CHECK (id=1), revision INTEGER NOT NULL);
+INSERT OR IGNORE INTO tracking_revision VALUES (1, 0);
+CREATE TRIGGER IF NOT EXISTS tracking_apps_insert AFTER INSERT ON applications BEGIN UPDATE tracking_revision SET revision=revision+1; END;
+CREATE TRIGGER IF NOT EXISTS tracking_apps_update AFTER UPDATE ON applications BEGIN UPDATE tracking_revision SET revision=revision+1; END;
+CREATE TRIGGER IF NOT EXISTS tracking_apps_delete AFTER DELETE ON applications BEGIN UPDATE tracking_revision SET revision=revision+1; END;
+CREATE TRIGGER IF NOT EXISTS tracking_process_insert AFTER INSERT ON processes BEGIN UPDATE tracking_revision SET revision=revision+1; END;
+CREATE TRIGGER IF NOT EXISTS tracking_process_update AFTER UPDATE ON processes BEGIN UPDATE tracking_revision SET revision=revision+1; END;
+CREATE TRIGGER IF NOT EXISTS tracking_process_delete AFTER DELETE ON processes BEGIN UPDATE tracking_revision SET revision=revision+1; END;
 -- End response-driven processes
 
 -- Apply automation attempts
